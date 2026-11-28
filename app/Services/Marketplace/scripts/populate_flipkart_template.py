@@ -28,12 +28,16 @@ def populate_flipkart_template(excel_path, json_path):
         print("Error: No variants found in payload", file=sys.stderr)
         sys.exit(1)
 
-    # Prepare images (up to 5 images)
-    main_img = images[0] if len(images) > 0 else ""
-    img_1 = images[1] if len(images) > 1 else main_img
-    img_2 = images[2] if len(images) > 2 else img_1
-    img_3 = images[3] if len(images) > 3 else img_2
-    img_4 = images[4] if len(images) > 4 else img_3
+    # Prepare images (up to 5 images, strictly unique)
+    unique_global_imgs = []
+    for u in images:
+        if u and u not in unique_global_imgs:
+            unique_global_imgs.append(u)
+    main_img = unique_global_imgs[0] if len(unique_global_imgs) > 0 else ""
+    img_1 = unique_global_imgs[1] if len(unique_global_imgs) > 1 else ""
+    img_2 = unique_global_imgs[2] if len(unique_global_imgs) > 2 else ""
+    img_3 = unique_global_imgs[3] if len(unique_global_imgs) > 3 else ""
+    img_4 = unique_global_imgs[4] if len(unique_global_imgs) > 4 else ""
 
     pipe_name = f"fk_pop_pipe_{os.getpid()}_{int(time.time() * 1000)}"
     temp_user_dir = f"/tmp/lo_pop_{os.getpid()}_{int(time.time() * 1000)}"
@@ -120,10 +124,10 @@ def populate_flipkart_template(excel_path, json_path):
             sheet.getCellByPosition(7, r).setString(f"GRP_DS_{product.get('id', 1)}")
             sheet.getCellByPosition(8, r).setString("")
             sheet.getCellByPosition(9, r).setString("")
-            sheet.getCellByPosition(10, r).setString("ACTIVE")
+            sheet.getCellByPosition(10, r).setString("Active")
             sheet.getCellByPosition(11, r).setValue(mrp)
             sheet.getCellByPosition(12, r).setValue(sp)
-            sheet.getCellByPosition(13, r).setString("seller")
+            sheet.getCellByPosition(13, r).setString("Seller")
             sheet.getCellByPosition(14, r).setString("instock")
             sheet.getCellByPosition(15, r).setValue(2.0)
             sheet.getCellByPosition(16, r).setValue(stock)
@@ -158,16 +162,21 @@ def populate_flipkart_template(excel_path, json_path):
             var_color = variant.get('color', product.get('color', 'Multicolor'))
             var_brand_color = variant.get('brand_color', variant.get('color', product.get('brand_color', 'Multicolor')))
 
-            # Variant-specific images
+            # Variant-specific images (strictly unique, no duplicates across columns)
             var_images = variant.get('images', images)
             if not var_images:
                 var_images = images
 
-            var_main_img = var_images[0] if len(var_images) > 0 else (images[0] if len(images) > 0 else "")
-            var_img_1 = var_images[1] if len(var_images) > 1 else var_main_img
-            var_img_2 = var_images[2] if len(var_images) > 2 else ""
-            var_img_3 = var_images[3] if len(var_images) > 3 else ""
-            var_img_4 = var_images[4] if len(var_images) > 4 else ""
+            unique_var_images = []
+            for u in var_images:
+                if u and u not in unique_var_images:
+                    unique_var_images.append(u)
+
+            var_main_img = unique_var_images[0] if len(unique_var_images) > 0 else (images[0] if len(images) > 0 else "")
+            var_img_1 = unique_var_images[1] if len(unique_var_images) > 1 else ""
+            var_img_2 = unique_var_images[2] if len(unique_var_images) > 2 else ""
+            var_img_3 = unique_var_images[3] if len(unique_var_images) > 3 else ""
+            var_img_4 = unique_var_images[4] if len(unique_var_images) > 4 else ""
 
             sheet.getCellByPosition(44, r).setString("Regular")
             sheet.getCellByPosition(45, r).setString(var_style_code)
