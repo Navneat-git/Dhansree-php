@@ -36,19 +36,73 @@
 }">
 
     {{-- ─── SECTION 1: TOP BANNER (FULL-BLEED LIKE HOME PAGE HERO) ─── --}}
-    <section class="relative overflow-hidden w-full" style="background: #200407;">
+    <style>
+        .bedsheet-hero-box {
+            position: relative;
+            overflow: hidden;
+            width: 100%;
+            background: #1c0306;
+            min-height: 520px;
+        }
+        .bedsheet-hero-img-box {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            right: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            overflow: hidden;
+        }
+        .bedsheet-hero-copy-box {
+            position: relative;
+            z-index: 10;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            text-align: left;
+        }
+        @media (min-width: 1024px) {
+            .bedsheet-hero-box {
+                min-height: 580px;
+            }
+            .bedsheet-hero-img-box {
+                width: 58% !important;
+            }
+            .bedsheet-hero-copy-box {
+                width: 44% !important;
+                max-width: 560px;
+            }
+        }
+        @media (min-width: 1280px) {
+            .bedsheet-hero-box {
+                min-height: 620px;
+            }
+            .bedsheet-hero-img-box {
+                width: 60% !important;
+            }
+            .bedsheet-hero-copy-box {
+                width: 42% !important;
+                max-width: 600px;
+            }
+        }
+    </style>
+    <section class="bedsheet-hero-box">
         <!-- Right Part: Covers Complete Right Area Edge-to-Edge with Palace Bedroom Image -->
-        <div class="absolute inset-y-0 right-0 w-full lg:w-[58%] xl:w-[60%] h-full z-0 overflow-hidden">
+        <div class="bedsheet-hero-img-box">
             <picture class="w-full h-full block">
                 <source srcset="{{ asset('media/bedsheets/banner.webp') }}" type="image/webp">
                 <img src="{{ asset('media/bedsheets/banner.jpg') }}"
                      alt="Authentic Jaipuri Pure Cotton Bedsheets on Royal King Bed"
-                     class="w-full h-full object-cover object-center lg:object-left">
+                     class="w-full h-full object-cover object-center">
             </picture>
             <!-- Smooth Gradient Fade on Desktop: transitions left edge of image into dark wine background -->
-            <div class="absolute inset-y-0 left-0 w-28 sm:w-40 lg:w-56 bg-gradient-to-r from-[#200407] via-[#200407]/75 to-transparent pointer-events-none hidden lg:block"></div>
+            <div class="absolute inset-y-0 left-0 w-28 sm:w-40 lg:w-56 pointer-events-none hidden lg:block"
+                 style="background: linear-gradient(to right, #1c0306 0%, rgba(28, 3, 6, 0.85) 45%, transparent 100%);"></div>
             <!-- Mobile Dark Gradient Overlay so text is 100% readable on phones -->
-            <div class="absolute inset-0 bg-gradient-to-t from-[#200407] via-[#200407]/80 to-transparent pointer-events-none lg:hidden"></div>
+            <div class="absolute inset-0 pointer-events-none lg:hidden"
+                 style="background: linear-gradient(to top, rgba(28, 3, 6, 0.95) 0%, rgba(28, 3, 6, 0.85) 60%, rgba(28, 3, 6, 0.45) 100%);"></div>
             <!-- Subtle floating badge on right bottom -->
             <div class="absolute bottom-4 right-4 bg-black/75 backdrop-blur-md text-amber-200 text-xs px-3.5 py-1.5 rounded-full border border-amber-400/30 font-semibold shadow-lg hidden sm:flex items-center gap-1.5">
                 <span>✨</span>
@@ -58,7 +112,7 @@
 
         <!-- Left Part: Dark Royal Wine Background with Clean Typography -->
         <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 lg:py-28 min-h-[500px] lg:min-h-[580px] xl:min-h-[620px] flex items-center">
-            <div class="w-full lg:w-[48%] xl:w-[44%] space-y-6 text-left">
+            <div class="bedsheet-hero-copy-box space-y-6">
                 <!-- Jaipuri Heritage Eyebrow Badge -->
                 <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold tracking-widest uppercase shadow-md"
                      style="background: rgba(54, 7, 15, 0.95); border: 1.5px solid #d4af37; color: #fde68a;">
