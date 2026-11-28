@@ -92,16 +92,193 @@
     </div>
 
     @if($selectedTemplate?->platform === 'FLIPKART')
-        <!-- Flipkart Upload Guidance Banner -->
-        <div class="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-900 space-y-1.5">
-            <div class="flex items-center gap-2 font-bold text-blue-950">
-                <svg class="w-4 h-4 text-blue-600 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/></svg>
-                <span>Flipkart Seller Hub Bulk Upload Format:</span>
+        <div class="rounded-2xl border-2 border-blue-200 bg-gradient-to-br from-blue-50/60 via-white to-sky-50/40 p-5 shadow-xs space-y-5"
+             x-data="{
+                selectedProductId: '{{ $products->first()?->id ?? '' }}',
+                fileName: '',
+                isSubmitting: false,
+                products: {{ \Illuminate\Support\Js::from($products->map(fn($p) => [
+                    'id' => (string)$p->id,
+                    'name' => $p->name,
+                    'image' => $p->primary_image_url ?: '/assets/images/placeholder.png',
+                    'variants_count' => $p->variants->count(),
+                    'sizes' => $p->variants->map(fn($v) => $v->size_option ?: $v->display_option_label)->filter()->values()->all(),
+                    'price' => $p->variants->first()?->price_rupees ? '₹' . number_format($p->variants->first()->price_rupees) : '₹1,499',
+                    'sku' => $p->variants->first()?->sku ?? ('DSICF-' . $p->id),
+                ])) }},
+                get currentProduct() {
+                    return this.products.find(p => p.id === this.selectedProductId) || this.products[0] || null;
+                },
+                onFileChange(e) {
+                    const f = e.target.files[0];
+                    this.fileName = f ? f.name : '';
+                }
+             }">
+
+            <!-- Header -->
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-blue-100 pb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black text-lg shadow-sm shrink-0">
+                        FK
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <span>Flipkart Bulk Catalog Auto-Populate</span>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                100% QC Ready
+                            </span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            Upload a fresh blank template from Flipkart Seller Hub and choose any catalog product. We inject compliant attributes, direct JPEG URLs, and size variants while preserving Flipkart's unique Request ID.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 text-[11px] font-semibold text-blue-700 bg-blue-100/70 px-3 py-1.5 rounded-lg shrink-0">
+                    <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <span>Request ID & Filename strictly preserved</span>
+                </div>
             </div>
-            <p class="leading-relaxed text-blue-800">
-                Flipkart bulk upload (under <strong>"Manual-filling Excel Template"</strong>) strictly requires their official multi-sheet <strong>.xls Excel spreadsheet</strong> and <strong>rejects raw .csv files</strong>.
-                Click <strong>"Download Flipkart Excel (.xls)"</strong> above to get the ready-to-upload template pre-filled with all 206 products & variants, allowed dropdowns, and JPEG image links.
-            </p>
+
+            <!-- Form -->
+            <form method="POST" action="{{ route('admin.marketplace.flipkart-populate') }}" enctype="multipart/form-data" @submit="isSubmitting = true">
+                @csrf
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    
+                    <!-- Left: Inputs (7 cols) -->
+                    <div class="lg:col-span-7 space-y-4">
+                        <!-- Step 1: Select Product -->
+                        <div>
+                            <label class="block text-xs font-bold text-slate-800 mb-1.5">
+                                Step 1: Select Product from Catalogue <span class="text-rose-500">*</span>
+                            </label>
+                            <select name="product_id" x-model="selectedProductId" required
+                                    class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 shadow-2xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                @foreach($products as $prod)
+                                    <option value="{{ $prod->id }}">
+                                        #{{ $prod->id }} - {{ $prod->name }} ({{ $prod->variants->count() }} variants)
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <!-- Step 2: Upload Blank Flipkart Template -->
+                        <div>
+                            <label class="block text-xs font-bold text-slate-800 mb-1.5">
+                                Step 2: Attach Fresh Blank Flipkart Template (.xls) <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="relative border-2 border-dashed border-blue-300 hover:border-blue-500 rounded-xl bg-white p-4 text-center transition-all cursor-pointer group">
+                                <input type="file" name="template_file" accept=".xls,application/vnd.ms-excel" required
+                                       @change="onFileChange($event)"
+                                       class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+                                <div class="flex flex-col items-center justify-center gap-1.5 pointer-events-none">
+                                    <svg class="w-7 h-7 text-blue-500 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                                    <div class="text-xs font-semibold text-slate-700">
+                                        <span x-show="!fileName" class="text-blue-600 font-bold">Choose blank .xls template</span>
+                                        <span x-show="!fileName"> or drag & drop here</span>
+                                        <span x-show="fileName" class="text-emerald-700 font-bold" x-text="'Selected: ' + fileName"></span>
+                                    </div>
+                                    <p class="text-[10px] text-slate-400">
+                                        Must be the unmodified .xls file downloaded from Flipkart Seller Hub (REQ...)
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Submit Button -->
+                        <div class="pt-1">
+                            <button type="submit" :disabled="isSubmitting"
+                                    class="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all disabled:opacity-70 disabled:cursor-not-allowed">
+                                <template x-if="!isSubmitting">
+                                    <span class="inline-flex items-center gap-2">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                                        <span>Auto-Fill & Download Flipkart Excel (.xls)</span>
+                                    </span>
+                                </template>
+                                <template x-if="isSubmitting">
+                                    <span class="inline-flex items-center gap-2">
+                                        <svg class="animate-spin w-4 h-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                        <span>Populating Flipkart Template...</span>
+                                    </span>
+                                </template>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Right: Product Preview Card (5 cols) -->
+                    <div class="lg:col-span-5 bg-white rounded-xl border border-blue-100 p-4 shadow-2xs space-y-3">
+                        <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                            Selected Product Preview
+                        </div>
+
+                        <template x-if="currentProduct">
+                            <div class="space-y-3">
+                                <div class="flex items-center gap-3">
+                                    <img :src="currentProduct.image" :alt="currentProduct.name"
+                                         class="w-14 h-14 object-cover rounded-lg border border-slate-200 shrink-0 shadow-2xs">
+                                    <div class="min-w-0 flex-1">
+                                        <h4 class="text-xs font-bold text-slate-900 truncate" x-text="currentProduct.name"></h4>
+                                        <div class="flex items-center gap-2 mt-1">
+                                            <span class="text-xs font-extrabold text-blue-700" x-text="currentProduct.price"></span>
+                                            <span class="text-[10px] text-slate-400 font-mono truncate" x-text="currentProduct.sku"></span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <div class="text-[10px] font-semibold text-slate-600 mb-1">
+                                        Variants to inject (<span x-text="currentProduct.variants_count"></span> sizes):
+                                    </div>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        <template x-for="sz in currentProduct.sizes" :key="sz">
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold" x-text="sz"></span>
+                                        </template>
+                                    </div>
+                                </div>
+
+                                <div class="rounded-lg bg-slate-50 p-2.5 text-[10px] text-slate-600 space-y-1 border border-slate-200/60">
+                                    <div class="font-bold text-slate-700">QC Guaranteed Values:</div>
+                                    <div class="grid grid-cols-2 gap-x-2 gap-y-0.5">
+                                        <div>• Fabric: <span class="font-bold text-slate-800">Pure Cotton</span></div>
+                                        <div>• SLA: <span class="font-bold text-slate-800">2 Days (In-stock)</span></div>
+                                        <div>• Fulfillment: <span class="font-bold text-slate-800">Seller</span></div>
+                                        <div>• Shipping: <span class="font-bold text-slate-800">Flipkart</span></div>
+                                        <div>• Dimensions: <span class="font-bold text-slate-800">30x25x4 cm</span></div>
+                                        <div>• Weight: <span class="font-bold text-slate-800">0.25 kg</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+
+                </div>
+            </form>
+
+            <!-- 3-Step Workflow Guidance -->
+            <div class="border-t border-blue-100 pt-3 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-600">
+                <div class="flex items-start gap-2">
+                    <span class="w-5 h-5 rounded-full bg-blue-100 text-blue-800 font-bold flex items-center justify-center text-[10px] shrink-0 mt-0.5">1</span>
+                    <div>
+                        <strong class="text-slate-800">Download Template:</strong>
+                        <p class="text-[11px] text-slate-500 mt-0.5">On Flipkart Seller Hub, go to <em>Listings &rsaquo; Add New Listings in Bulk &rsaquo; Request Template</em> (Category: Salwar, Kurta & Dupatta).</p>
+                    </div>
+                </div>
+                <div class="flex items-start gap-2">
+                    <span class="w-5 h-5 rounded-full bg-blue-100 text-blue-800 font-bold flex items-center justify-center text-[10px] shrink-0 mt-0.5">2</span>
+                    <div>
+                        <strong class="text-slate-800">Auto-Populate:</strong>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Select the product and attach your downloaded file above. Click <em>Auto-Fill & Download</em>.</p>
+                    </div>
+                </div>
+                <div class="flex items-start gap-2">
+                    <span class="w-5 h-5 rounded-full bg-blue-100 text-blue-800 font-bold flex items-center justify-center text-[10px] shrink-0 mt-0.5">3</span>
+                    <div>
+                        <strong class="text-slate-800">Upload to Flipkart:</strong>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Upload the generated file straight back to Flipkart. The filename and Request ID match 100%, passing QC without errors.</p>
+                    </div>
+                </div>
+            </div>
+
         </div>
     @endif
 

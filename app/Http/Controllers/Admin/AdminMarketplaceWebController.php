@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\ProductStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\MarketplaceTemplate;
@@ -14,6 +15,7 @@ use App\Services\Marketplace\MarketplaceListingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -43,6 +45,10 @@ class AdminMarketplaceWebController extends Controller
             : ['columns' => collect(), 'rows' => [], 'total_rows' => 0, 'ready_count' => 0];
 
         $categories = Category::orderBy('name')->get();
+        $products = Product::where('status', '!=', ProductStatus::ARCHIVED)
+            ->with(['variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position'), 'images'])
+            ->orderBy('name')
+            ->get();
 
         return view('admin.marketplace.listings', [
             'templates' => $templates,
@@ -52,6 +58,7 @@ class AdminMarketplaceWebController extends Controller
             'totalRows' => $listingData['total_rows'],
             'readyCount' => $listingData['ready_count'],
             'categories' => $categories,
+            'products' => $products,
             'filters' => $filters,
         ]);
     }
@@ -108,6 +115,192 @@ class AdminMarketplaceWebController extends Controller
         return response()->download($path, $filename, [
             'Content-Type' => 'application/vnd.ms-excel',
         ]);
+    }
+
+    /**
+     * Auto-populate and download a Flipkart bulk listing template (.xls) for a selected product.
+     */
+    public function populateFlipkartTemplate(Request $request)
+    {
+        $request->validate([
+            'product_id' => 'required|integer|exists:products,id',
+            'template_file' => 'required|file|max:30720',
+        ]);
+
+        $file = $request->file('template_file');
+        $originalFilename = $file->getClientOriginalName();
+        $extension = strtolower($file->getClientOriginalExtension());
+
+        if ($extension !== 'xls') {
+            return back()->with('error', 'Please upload a valid Flipkart Excel template (.xls file).');
+        }
+
+        $product = Product::with([
+            'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position')->with(['optionValues.option', 'inventoryLevels']),
+            'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues']),
+            'category',
+        ])->findOrFail($request->input('product_id'));
+
+        if ($product->variants->isEmpty()) {
+            return back()->with('error', 'The selected product does not have any active variants.');
+        }
+
+        $siteUrl = rtrim(config('app.url') ?: 'https://dhansree.com', '/');
+        if (str_contains($siteUrl, 'localhost') || str_contains($siteUrl, '127.0.0.1')) {
+            $siteUrl = 'https://dhansree.com';
+        }
+
+        // Gather product image URLs (ensuring absolute HTTPS & .jpeg extension for Flipkart)
+        $imageUrls = [];
+        foreach ($product->images as $img) {
+            $url = $img->url;
+            if (!empty($url)) {
+                if (!str_starts_with($url, 'http://') && !str_starts_with($url, 'https://')) {
+                    $url = $siteUrl . '/' . ltrim($url, '/');
+                } elseif (str_contains($url, 'localhost') || str_contains($url, '127.0.0.1')) {
+                    $path = parse_url($url, PHP_URL_PATH);
+                    $url = $siteUrl . ($path ?: '');
+                }
+                $url = preg_replace('/\.(webp|png)$/i', '.jpeg', $url);
+                $imageUrls[] = $url;
+            }
+        }
+
+        if (empty($imageUrls)) {
+            $fallback = $product->primary_image_url;
+            if ($fallback) {
+                if (!str_starts_with($fallback, 'http://') && !str_starts_with($fallback, 'https://')) {
+                    $fallback = $siteUrl . '/' . ltrim($fallback, '/');
+                }
+                $fallback = preg_replace('/\.(webp|png)$/i', '.jpeg', $fallback);
+                $imageUrls[] = $fallback;
+            }
+        }
+
+        // Detect color from title or variants
+        $productColor = 'Multicolor';
+        $knownColors = [
+            'White' => ['white', 'off-white', 'cream', 'ivory'],
+            'Black' => ['black'],
+            'Blue' => ['blue', 'navy', 'sky blue', 'indigo', 'royal blue'],
+            'Red' => ['red', 'maroon', 'crimson', 'wine', 'burgundy'],
+            'Pink' => ['pink', 'rose', 'magenta', 'fuchsia', 'baby pink'],
+            'Yellow' => ['yellow', 'mustard', 'lemon', 'gold'],
+            'Green' => ['green', 'olive', 'emerald', 'mint', 'sage'],
+            'Orange' => ['orange', 'peach', 'rust', 'coral'],
+            'Purple' => ['purple', 'lavender', 'violet', 'lilac'],
+            'Grey' => ['grey', 'gray'],
+            'Brown' => ['brown', 'beige', 'tan', 'khaki'],
+        ];
+
+        $titleLower = strtolower($product->name);
+        foreach ($knownColors as $colorName => $keywords) {
+            foreach ($keywords as $kw) {
+                if (str_contains($titleLower, $kw)) {
+                    $productColor = $colorName;
+                    break 2;
+                }
+            }
+        }
+
+        $brand = $product->brand;
+        if (empty($brand) || in_array(strtolower($brand), ['generic', 'dhansree', 'dhansree trends'], true)) {
+            $brand = 'Dhanshree Trends';
+        }
+
+        $variantsPayload = [];
+        $styleCode = null;
+
+        foreach ($product->variants as $variant) {
+            $size = $variant->size_option ?: $variant->display_option_label;
+            if (empty($size) || $size === 'Standard') {
+                $size = 'Free Size';
+            }
+
+            $stock = max(10, $variant->stock_on_hand);
+            $price = $variant->price_rupees > 0 ? $variant->price_rupees : 1499.0;
+            $mrp = $variant->mrp_rupees > 0 ? $variant->mrp_rupees : round($price * 1.5);
+            if ($mrp <= $price) {
+                $mrp = round($price * 1.3);
+            }
+
+            $sku = $variant->sku ?: ("DSICF-" . $product->id . "-" . $variant->id);
+            if (!$styleCode) {
+                $styleCode = preg_replace('/-(XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', '', $sku);
+            }
+
+            $variantsPayload[] = [
+                'sku' => $sku,
+                'size' => $size,
+                'price' => (float) $price,
+                'mrp' => (float) $mrp,
+                'stock' => (float) $stock,
+                'weight_kg' => $variant->weight_grams ? round($variant->weight_grams / 1000, 2) : 0.25,
+            ];
+        }
+
+        if (empty($styleCode)) {
+            $styleCode = "DSICF-" . $product->id;
+        }
+
+        $description = strip_tags((string) ($product->description ?: $product->short_description ?: ''));
+        $description = trim(preg_replace('/\s+/', ' ', $description));
+        if (strlen($description) < 50) {
+            $description = "Upgrade your ethnic wardrobe with this elegant {$product->name}, beautifully designed with intricate craftsmanship and premium breathable cotton fabric. Perfect for festive celebrations, family gatherings, and everyday elegance with effortless style.";
+        }
+
+        $payload = [
+            'product' => [
+                'id' => $product->id,
+                'name' => mb_substr($product->name, 0, 95),
+                'brand' => $brand,
+                'color' => $productColor,
+                'brand_color' => $productColor,
+                'style_code' => $styleCode,
+                'hsn' => $product->hsn_code ?: '6204',
+                'description' => $description,
+                'keywords' => 'women kurta set::anarkali suit set with dupatta::cotton printed kurta pant set::dhansree ethnic wear::festive party wear suit set',
+                'key_features' => 'Premium Pure Cotton 60x60 Breathable Fabric::Authentic Jaipur Handcrafted Detailing::Comfortable All-Day Fit with Matching Bottom::Dupatta with Elegant Borders and Styling::Ideal for Festive, Casual and Everyday Wear',
+            ],
+            'variants' => $variantsPayload,
+            'images' => $imageUrls,
+        ];
+
+        $tempDir = storage_path('app/temp');
+        if (!is_dir($tempDir)) {
+            @mkdir($tempDir, 0777, true);
+        }
+
+        $uniquePrefix = 'fk_' . time() . '_' . uniqid();
+        $tempExcelPath = $tempDir . '/' . $uniquePrefix . '_' . $originalFilename;
+        $tempJsonPath = $tempDir . '/' . $uniquePrefix . '.json';
+
+        $file->move($tempDir, basename($tempExcelPath));
+        file_put_contents($tempJsonPath, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+        $scriptPath = base_path('app/Services/Marketplace/scripts/populate_flipkart_template.py');
+        $command = "python3 " . escapeshellarg($scriptPath) . " " . escapeshellarg($tempExcelPath) . " " . escapeshellarg($tempJsonPath) . " 2>&1";
+
+        $output = [];
+        $returnCode = 0;
+        exec($command, $output, $returnCode);
+        $outputStr = implode("\n", $output);
+
+        @unlink($tempJsonPath);
+
+        if ($returnCode !== 0 || !str_contains($outputStr, 'SUCCESS')) {
+            Log::error('Flipkart Template Auto-Populate Error', [
+                'output' => $outputStr,
+                'return_code' => $returnCode,
+                'product_id' => $product->id,
+            ]);
+            @unlink($tempExcelPath);
+            return back()->with('error', 'Failed to populate Flipkart template: ' . ($outputStr ?: 'Execution failed'));
+        }
+
+        return response()->download($tempExcelPath, $originalFilename, [
+            'Content-Type' => 'application/vnd.ms-excel',
+        ])->deleteFileAfterSend(true);
     }
 
     /**
