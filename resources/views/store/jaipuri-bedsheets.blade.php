@@ -35,66 +35,63 @@
     }
 }">
 
-    {{-- ─── SECTION 1: TOP BANNER (SPLIT 2-COLUMN JAIPURI THEME) ─── --}}
-    <section class="relative overflow-hidden" style="background: radial-gradient(circle at 25% 50%, #2f0408 0%, #1a0204 60%, #0d0102 100%);">
-        <!-- Subtle Royal Gold Arch Ambient Glow -->
-        <div class="absolute inset-0 pointer-events-none opacity-20"
-             style="background: radial-gradient(ellipse at 15% 40%, rgba(245, 158, 11, 0.4) 0%, transparent 60%);"></div>
+    {{-- ─── SECTION 1: TOP BANNER (FULL-BLEED LIKE HOME PAGE HERO) ─── --}}
+    <section class="relative overflow-hidden w-full" style="background: #200407;">
+        <!-- Right Part: Covers Complete Right Area Edge-to-Edge with Palace Bedroom Image -->
+        <div class="absolute inset-y-0 right-0 w-full lg:w-[58%] xl:w-[60%] h-full z-0 overflow-hidden">
+            <picture class="w-full h-full block">
+                <source srcset="{{ asset('media/bedsheets/banner.webp') }}" type="image/webp">
+                <img src="{{ asset('media/bedsheets/banner.jpg') }}"
+                     alt="Authentic Jaipuri Pure Cotton Bedsheets on Royal King Bed"
+                     class="w-full h-full object-cover object-center lg:object-left">
+            </picture>
+            <!-- Smooth Gradient Fade on Desktop: transitions left edge of image into dark wine background -->
+            <div class="absolute inset-y-0 left-0 w-28 sm:w-40 lg:w-56 bg-gradient-to-r from-[#200407] via-[#200407]/75 to-transparent pointer-events-none hidden lg:block"></div>
+            <!-- Mobile Dark Gradient Overlay so text is 100% readable on phones -->
+            <div class="absolute inset-0 bg-gradient-to-t from-[#200407] via-[#200407]/80 to-transparent pointer-events-none lg:hidden"></div>
+            <!-- Subtle floating badge on right bottom -->
+            <div class="absolute bottom-4 right-4 bg-black/75 backdrop-blur-md text-amber-200 text-xs px-3.5 py-1.5 rounded-full border border-amber-400/30 font-semibold shadow-lg hidden sm:flex items-center gap-1.5">
+                <span>✨</span>
+                <span>100% Breathable Combed Cotton • 210 TC</span>
+            </div>
+        </div>
 
-        <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24 min-h-[560px] lg:min-h-[640px] flex items-center">
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center w-full">
-                <!-- Left Column: High-Contrast Royal Typography -->
-                <div class="lg:col-span-6 space-y-6 text-left">
-                    <!-- Jaipuri Heritage Eyebrow Badge -->
-                    <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold tracking-widest uppercase shadow-md"
-                         style="background: rgba(254, 243, 199, 0.12); border: 1px solid rgba(251, 191, 36, 0.45); color: #fef3c7;">
-                        <span>🛏️</span>
-                        <span>AUTHENTIC JAIPUR TEXTILE ARTISTRY • 100% PURE COTTON</span>
-                    </div>
-
-                    <!-- Grand Headline in Pure White & Golden Amber for 100% Crisp Legibility -->
-                    <h1 class="font-serif text-3xl sm:text-5xl lg:text-6xl font-normal tracking-tight text-white leading-tight">
-                        Authentic Jaipuri<br>
-                        <span class="italic font-medium" style="color: #fbbf24; text-shadow: 0 2px 14px rgba(245, 158, 11, 0.35);">Pure Cotton Bedsheets</span>
-                    </h1>
-
-                    <!-- Heritage Description in Warm Ivory -->
-                    <p class="text-base sm:text-lg lg:text-xl font-normal leading-relaxed text-amber-100/90 max-w-xl">
-                        Handcrafted with timeless Sanganeri and Bagru handblock prints. Breathable 210+ thread count pure combed cotton for regal bedrooms and deep, restful sleep.
-                    </p>
-
-                    <!-- Quick Anchor CTA (Introductory price line removed as requested) -->
-                    <div class="pt-2 flex flex-wrap items-center gap-4">
-                        <a href="#collection-grid"
-                           class="inline-flex items-center gap-2.5 px-8 py-4 rounded-xl text-slate-950 text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all shadow-xl hover:-translate-y-0.5 hover:shadow-2xl"
-                           style="background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%); box-shadow: 0 6px 20px rgba(245, 158, 11, 0.35);">
-                            <span>Explore Bedsheet Designs</span>
-                            <span class="text-base">↓</span>
-                        </a>
-                        <span class="inline-flex items-center gap-1.5 text-xs text-amber-200/90 font-medium px-3.5 py-2 rounded-lg"
-                              style="background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(251, 191, 36, 0.25);">
-                            <span>👑</span>
-                            <span>King &amp; Queen Double Bed Sets</span>
-                        </span>
-                    </div>
+        <!-- Left Part: Dark Royal Wine Background with Clean Typography -->
+        <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 lg:py-28 min-h-[500px] lg:min-h-[580px] xl:min-h-[620px] flex items-center">
+            <div class="w-full lg:w-[48%] xl:w-[44%] space-y-6 text-left">
+                <!-- Jaipuri Heritage Eyebrow Badge -->
+                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold tracking-widest uppercase shadow-md"
+                     style="background: rgba(54, 7, 15, 0.95); border: 1.5px solid #d4af37; color: #fde68a;">
+                    <span>🛏️</span>
+                    <span>AUTHENTIC JAIPUR TEXTILE ARTISTRY • 100% PURE COTTON</span>
                 </div>
 
-                <!-- Right Column: Standalone HD Palace Bedroom Image (No Overlaid Text) -->
-                <div class="lg:col-span-6 relative">
-                    <div class="relative rounded-3xl overflow-hidden shadow-2xl transition-transform duration-500 hover:scale-[1.01]"
-                         style="border: 2px solid rgba(212, 175, 55, 0.45); box-shadow: 0 25px 60px rgba(0, 0, 0, 0.6); aspect-ratio: 4/3;">
-                        <picture class="w-full h-full block">
-                            <source srcset="{{ asset('media/bedsheets/banner.webp') }}" type="image/webp">
-                            <img src="{{ asset('media/bedsheets/banner.jpg') }}"
-                                 alt="Authentic Jaipuri Pure Cotton Bedsheets on Royal King Bed"
-                                 class="w-full h-full object-cover">
-                        </picture>
-                    </div>
-                    <!-- Subtle Floating Tag -->
-                    <div class="absolute bottom-4 right-4 bg-black/80 backdrop-blur-md text-amber-200 text-xs px-3.5 py-1.5 rounded-xl border border-amber-400/30 font-semibold shadow-lg hidden sm:flex items-center gap-1.5">
-                        <span>✨</span>
-                        <span>100% Breathable Combed Cotton • 210 TC</span>
-                    </div>
+                <!-- Grand Headline in Pure White & Golden Amber -->
+                <h1 class="font-serif text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-white leading-[1.1]"
+                    style="text-shadow: 0 2px 10px rgba(0,0,0,0.6);">
+                    Authentic Jaipuri<br>
+                    <span class="italic font-semibold" style="color: #fbbf24; text-shadow: 0 2px 14px rgba(245, 158, 11, 0.35);">Pure Cotton Bedsheets</span>
+                </h1>
+
+                <!-- Heritage Description -->
+                <p class="text-sm sm:text-base lg:text-lg font-normal leading-relaxed text-slate-100/90 max-w-lg"
+                   style="text-shadow: 0 1px 3px rgba(0,0,0,0.5);">
+                    Handcrafted with timeless Sanganeri and Bagru handblock prints. Breathable 210+ thread count pure combed cotton for regal bedrooms and deep, restful sleep.
+                </p>
+
+                <!-- Quick Anchor CTA Button matching Home Page Hero Button -->
+                <div class="pt-2 flex flex-wrap items-center gap-4">
+                    <a href="#collection-grid"
+                       class="inline-flex items-center gap-3 px-8 py-3.5 sm:py-4 rounded-md text-slate-950 text-xs sm:text-sm font-extrabold uppercase tracking-widest transition-all shadow-xl hover:-translate-y-0.5 hover:shadow-2xl"
+                       style="background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #d97706 100%); border: 1px solid #fde68a; box-shadow: 0 8px 24px -4px rgba(217, 119, 6, 0.6);">
+                        <span>Explore Bedsheet Designs</span>
+                        <span>↓</span>
+                    </a>
+                    <span class="inline-flex items-center gap-1.5 text-xs text-amber-200/90 font-semibold px-4 py-3 rounded-md"
+                          style="background: rgba(54, 7, 15, 0.85); border: 1px solid rgba(212, 175, 55, 0.4);">
+                        <span>👑</span>
+                        <span>King &amp; Queen Double Bed Sets</span>
+                    </span>
                 </div>
             </div>
         </div>
@@ -408,34 +405,36 @@
 
     {{-- ─── SECTION 5: CRAFTSMANSHIP & HERITAGE NARRATIVE ─── --}}
     <section class="py-12 sm:py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-            <div class="lg:col-span-5 relative">
-                <div class="rounded-2xl overflow-hidden border border-light-gold/80 shadow-xl bg-warm-beige/30 aspect-4/3">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+            <div class="lg:col-span-5 relative flex flex-col">
+                <div class="relative w-full h-full min-h-[380px] lg:min-h-full rounded-2xl overflow-hidden border border-light-gold/80 shadow-xl bg-warm-beige/30 flex-1">
                     <img src="{{ asset('media/bedsheets/bagru_maroon.webp') }}"
                          alt="Traditional Jaipuri Block Printing Craftsmanship"
-                         class="w-full h-full object-cover"
+                         class="w-full h-full object-cover object-center absolute inset-0"
                          loading="lazy">
-                </div>
-                <!-- Floating Heritage Tag -->
-                <div class="absolute -bottom-4 -right-4 bg-maroon-900 text-amber-300 p-4 rounded-xl shadow-xl border border-amber-400/30 max-w-xs hidden sm:block">
-                    <span class="text-xs font-bold uppercase tracking-wider block">Pink City Handcraft</span>
-                    <p class="text-[11px] text-white/80 mt-1">Carved wooden blocks stamped by hand with centuries-old precision.</p>
+                    <!-- Floating Heritage Tag Inside Bottom of Image -->
+                    <div class="absolute bottom-4 inset-x-4 bg-maroon-950/90 backdrop-blur-md text-amber-200 p-3.5 rounded-xl shadow-xl border border-amber-400/30 text-xs">
+                        <span class="font-bold uppercase tracking-wider block text-amber-300">Pink City Artisan Handcraft</span>
+                        <p class="text-[11px] text-white/85 mt-1 leading-snug">Carved wooden blocks stamped by hand with centuries-old precision.</p>
+                    </div>
                 </div>
             </div>
 
-            <div class="lg:col-span-7 space-y-5">
-                <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gold-400/20 text-maroon-800 text-xs font-bold uppercase tracking-wider border border-gold-400/40">
-                    <span>✨</span>
-                    <span>The Jaipur Textile Heritage</span>
+            <div class="lg:col-span-7 space-y-5 flex flex-col justify-between">
+                <div>
+                    <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gold-400/20 text-maroon-800 text-xs font-bold uppercase tracking-wider border border-gold-400/40">
+                        <span>✨</span>
+                        <span>The Jaipur Textile Heritage</span>
+                    </div>
+
+                    <h2 class="font-serif text-2xl sm:text-4xl text-maroon-900 leading-tight mt-3">
+                        Why Authentic Jaipur Cotton Bedsheets Are Loved Worldwide
+                    </h2>
+
+                    <p class="text-sm text-rich-black/80 leading-relaxed mt-3">
+                        Originating in Sanganer and Bagru villages on the outskirts of Jaipur, Rajasthani handblock printing represents over 500 years of living artisan heritage. Every flower, leaf vine, and Mughal border is hand-stamped onto pure cotton fabric using hand-carved teak wooden blocks.
+                    </p>
                 </div>
-
-                <h2 class="font-serif text-2xl sm:text-4xl text-maroon-900 leading-tight">
-                    Why Authentic Jaipur Cotton Bedsheets Are Loved Worldwide
-                </h2>
-
-                <p class="text-sm text-rich-black/80 leading-relaxed">
-                    Originating in Sanganer and Bagru villages on the outskirts of Jaipur, Rajasthani handblock printing represents over 500 years of living artisan heritage. Every flower, leaf vine, and Mughal border is hand-stamped onto pure cotton fabric using hand-carved teak wooden blocks.
-                </p>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                     <div class="p-4 rounded-xl bg-white border border-light-gold/60 shadow-xs space-y-1">
