@@ -97,6 +97,7 @@
                 selectedProductId: '{{ $products->first()?->id ?? '' }}',
                 fileName: '',
                 isSubmitting: false,
+                downloadDone: false,
                 products: {{ \Illuminate\Support\Js::from($products->map(fn($p) => [
                     'id' => (string)$p->id,
                     'name' => $p->name,
@@ -112,6 +113,7 @@
                 onFileChange(e) {
                     const f = e.target.files[0];
                     this.fileName = f ? f.name : '';
+                    this.downloadDone = false;
                 }
              }">
 
@@ -140,8 +142,24 @@
                 </div>
             </div>
 
+            <!-- Download Confirmation Alert -->
+            <div x-show="downloadDone" x-cloak
+                 class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-start justify-between gap-3 shadow-xs">
+                <div class="flex items-start gap-2.5">
+                    <svg class="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
+                    <div>
+                        <div class="font-bold text-emerald-950">Template Populated & Downloaded!</div>
+                        <p class="text-emerald-800 mt-0.5 leading-relaxed">
+                            Check your browser's Downloads folder for your populated file. If your browser saved it as <strong><code>(1).xls</code></strong>, make sure to rename it to remove the <strong><code> (1)</code></strong> before uploading to Flipkart!
+                        </p>
+                    </div>
+                </div>
+                <button type="button" @click="downloadDone = false" class="text-emerald-600 hover:text-emerald-900 font-bold text-base">&times;</button>
+            </div>
+
             <!-- Form -->
-            <form method="POST" action="{{ route('admin.marketplace.flipkart-populate') }}" enctype="multipart/form-data" @submit="isSubmitting = true">
+            <form method="POST" action="{{ route('admin.marketplace.flipkart-populate') }}" enctype="multipart/form-data"
+                  @submit="isSubmitting = true; setTimeout(() => { isSubmitting = false; downloadDone = true; }, 4000)">
                 @csrf
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                     
@@ -182,6 +200,14 @@
                                         Must be the unmodified .xls file downloaded from Flipkart Seller Hub (REQ...)
                                     </p>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- Warning Callout for Filename -->
+                        <div class="p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-start gap-2">
+                            <svg class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
+                            <div class="leading-relaxed">
+                                <strong>Flipkart Exact Name Requirement:</strong> Flipkart strictly verifies the Request ID from the filename. If your browser downloads the file as <span class="font-mono font-bold bg-amber-100 text-amber-950 px-1 py-0.5 rounded">... (1).xls</span>, rename it to remove the <code class="font-bold">" (1)"</code> before uploading, otherwise Flipkart rejects it with <em>"Incorrect template"</em>.
                             </div>
                         </div>
 
