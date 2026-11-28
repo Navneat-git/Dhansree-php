@@ -104,9 +104,12 @@
     </section>
 
     {{-- ─── TRUST FEATURE STRIP JUST AFTER BANNER (STRICTLY ONE CLEAN LINE) ─── --}}
-    <div class="bg-white border-b border-light-gold/60 py-3.5 shadow-xs overflow-x-auto no-scrollbar">
+    <div class="bg-white border-b border-light-gold/60 py-3.5 shadow-xs overflow-x-auto" style="scrollbar-width: none; -ms-overflow-style: none;">
+        <style>
+            .bedsheet-feature-strip::-webkit-scrollbar { display: none; }
+        </style>
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between gap-6 sm:gap-8 text-xs sm:text-sm font-semibold text-rich-black/90 whitespace-nowrap min-w-max mx-auto">
+            <div class="bedsheet-feature-strip flex items-center justify-between gap-4 sm:gap-6 lg:gap-8 text-xs sm:text-sm font-semibold text-rich-black/90 whitespace-nowrap min-w-max mx-auto overflow-x-auto" style="scrollbar-width: none; -ms-overflow-style: none;">
                 <div class="flex items-center gap-2">
                     <span class="text-base text-amber-600">🌿</span>
                     <span>100% Breathable Cotton (210 TC)</span>
@@ -119,7 +122,7 @@
                 <div class="text-light-gold/80">•</div>
                 <div class="flex items-center gap-2">
                     <span class="text-base text-amber-600">👑</span>
-                    <span>King &amp; Queen Double Bed Sizes</span>
+                    <span>King &amp; Queen Sizes</span>
                 </div>
                 <div class="text-light-gold/80">•</div>
                 <div class="flex items-center gap-2">
@@ -129,7 +132,7 @@
                 <div class="text-light-gold/80">•</div>
                 <div class="flex items-center gap-2">
                     <span class="text-base text-amber-600">🚚</span>
-                    <span>Express Delivery &amp; COD Available</span>
+                    <span>Express Delivery &amp; COD</span>
                 </div>
             </div>
         </div>
