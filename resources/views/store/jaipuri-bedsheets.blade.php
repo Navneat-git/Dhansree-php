@@ -36,18 +36,15 @@
 }">
 
     {{-- ─── SECTION 1: TOP BANNER (JAIPURI THEME) ─── --}}
-    <section class="relative overflow-hidden bg-[#faf7f2]">
-        <!-- Background Hero Image with Jaipuri Palace Bedroom Aesthetic (Fully Visible) -->
+    <section class="relative overflow-hidden bg-warm-beige">
+        <!-- Background Hero Image with Jaipuri Palace Bedroom Aesthetic (100% Crisp & Sharp, No Hazy Overlay) -->
         <div class="absolute inset-0 z-0">
             <picture class="w-full h-full block">
                 <source srcset="{{ asset('media/bedsheets/banner.webp') }}" type="image/webp">
                 <img src="{{ asset('media/bedsheets/banner.jpg') }}"
                      alt="Authentic Jaipuri Pure Cotton Bedsheets on Royal King Bed"
-                     class="w-full h-full object-cover object-center"
-                     style="opacity: 0.95; filter: contrast(1.04) brightness(1.0);">
+                     class="w-full h-full object-cover object-center">
             </picture>
-            <!-- Very soft luminous center aura to keep the beautiful image visible while guaranteeing 100% text clarity -->
-            <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(circle at 50% 50%, rgba(255, 253, 248, 0.75) 0%, rgba(255, 251, 242, 0.5) 60%, rgba(255, 251, 242, 0.2) 100%);"></div>
         </div>
 
         <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 md:py-24 text-center">
@@ -68,25 +65,6 @@
                 Handcrafted with timeless Sanganeri and Bagru handblock prints. Breathable 210+ thread count cotton for regal bedrooms and deep, restful sleep.
             </p>
 
-            <!-- Key Feature Badges Strip (Clean White Frosted Cards with Gold Accents) -->
-            <div class="mt-8 flex flex-wrap justify-center items-center gap-2.5 sm:gap-4 max-w-4xl mx-auto text-xs sm:text-sm font-semibold">
-                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #2b0408; backdrop-filter: blur(6px);">
-                    <span class="text-amber-600">🌿</span> 100% Breathable Cotton (210 TC)
-                </span>
-                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #2b0408; backdrop-filter: blur(6px);">
-                    <span class="text-amber-600">🖨️</span> Sanganeri &amp; Bagru Block Prints
-                </span>
-                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #2b0408; backdrop-filter: blur(6px);">
-                    <span class="text-amber-600">👑</span> King (108"×108") &amp; Queen (90"×100")
-                </span>
-                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #2b0408; backdrop-filter: blur(6px);">
-                    <span class="text-amber-600">✨</span> Includes 2 Matching Pillow Covers
-                </span>
-                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #2b0408; backdrop-filter: blur(6px);">
-                    <span class="text-amber-600">🚚</span> Free Shipping &amp; COD Available
-                </span>
-            </div>
-
             <!-- Price Guarantee & Quick Anchor CTA -->
             <div class="mt-8 flex flex-wrap justify-center items-center gap-4">
                 <a href="#collection-grid"
@@ -104,6 +82,38 @@
         <!-- Decorative Bottom Jharokha Wave Border -->
         <div class="h-2" style="background: linear-gradient(90deg, #d97706 0%, #fbbf24 50%, #d97706 100%);"></div>
     </section>
+
+    {{-- ─── TRUST FEATURE STRIP JUST AFTER BANNER (IN ONE CLEAN LINE) ─── --}}
+    <div class="bg-white border-b border-light-gold/60 py-3.5 shadow-2xs">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-wrap items-center justify-center lg:justify-between gap-y-2 gap-x-4 sm:gap-x-6 text-xs sm:text-sm font-semibold text-rich-black/90">
+                <div class="flex items-center gap-2">
+                    <span class="text-base text-amber-600">🌿</span>
+                    <span>100% Breathable Cotton (210 TC)</span>
+                </div>
+                <div class="hidden lg:block text-light-gold/80">•</div>
+                <div class="flex items-center gap-2">
+                    <span class="text-base text-amber-600">🖨️</span>
+                    <span>Sanganeri &amp; Bagru Block Prints</span>
+                </div>
+                <div class="hidden lg:block text-light-gold/80">•</div>
+                <div class="flex items-center gap-2">
+                    <span class="text-base text-amber-600">👑</span>
+                    <span>King (108"×108") &amp; Queen (90"×100")</span>
+                </div>
+                <div class="hidden lg:block text-light-gold/80">•</div>
+                <div class="flex items-center gap-2">
+                    <span class="text-base text-amber-600">✨</span>
+                    <span>Includes 2 Matching Pillow Covers</span>
+                </div>
+                <div class="hidden lg:block text-light-gold/80">•</div>
+                <div class="flex items-center gap-2">
+                    <span class="text-base text-amber-600">🚚</span>
+                    <span>Free Shipping &amp; COD Available</span>
+                </div>
+            </div>
+        </div>
+    </div>
 
     {{-- ─── SECTION 2: BROWSE & FILTER BAR ─── --}}
     <div id="collection-grid" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14">
