@@ -529,13 +529,22 @@
 
                 <!-- Free Shipping Progress Tracker -->
                 <div class="px-4 sm:px-6 py-3 bg-warm-beige/40 border-b border-light-gold text-xs">
-                    <template x-if="cart.is_free_shipping">
+                    <template x-if="cart.has_bedsheet">
+                        <div class="flex items-center justify-between text-rich-black/90 font-medium">
+                            <div class="flex items-center gap-1.5">
+                                <span>🛏️</span>
+                                <span>Bedsheet courier delivery: <strong>₹<span x-text="cart.shipping_rupees"></span></strong></span>
+                            </div>
+                            <span class="text-[10px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded">Heavy Item</span>
+                        </div>
+                    </template>
+                    <template x-if="!cart.has_bedsheet && cart.is_free_shipping">
                         <div class="flex items-center gap-1.5 text-emerald-800 font-medium">
                             <span>🎉</span>
                             <span>You've unlocked <strong>FREE Express Shipping</strong>!</span>
                         </div>
                     </template>
-                    <template x-if="!cart.is_free_shipping">
+                    <template x-if="!cart.has_bedsheet && !cart.is_free_shipping">
                         <div>
                             <div class="flex justify-between items-center mb-1.5">
                                 <span class="text-rich-black/80 font-medium">
@@ -648,7 +657,7 @@
                         </div>
                     </template>
                     <div class="flex items-center justify-between text-xs text-rich-black/60">
-                        <span class="font-medium">Shipping</span>
+                        <span class="font-medium" x-text="cart.shipping_label || 'Shipping'">Shipping</span>
                         <span class="font-semibold whitespace-nowrap" :class="cart.is_free_shipping ? 'text-emerald-700 font-bold' : 'text-rich-black'" x-text="cart.is_free_shipping ? 'FREE' : '₹' + cart.shipping_rupees"></span>
                     </div>
                     <p class="text-[0.6875rem] text-rich-black/50 text-center">Taxes included. Discounts applied at checkout.</p>

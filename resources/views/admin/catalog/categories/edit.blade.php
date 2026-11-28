@@ -93,6 +93,18 @@
                         <option value="wide" {{ old('card_shape', $category->card_shape) === 'wide' ? 'selected' : '' }}>Wide (16:9 - Home Lifestyle)</option>
                     </select>
                 </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Custom Category Delivery Fee (₹)</label>
+                    <div class="relative">
+                        <span class="absolute left-3 top-2.5 text-slate-400 text-xs font-mono">₹</span>
+                        <input type="number" step="1" min="0" name="shipping_fee_rupees"
+                               placeholder="Store Default (e.g. 50 or 160)"
+                               value="{{ old('shipping_fee_rupees', $category->shipping_fee_paise !== null ? $category->shipping_fee_paise / 100 : '') }}"
+                               class="w-full pl-7 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-mono text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1">Special shipping fee for this category (e.g. ₹160 for Jaipuri Bedsheets).</p>
+                </div>
             </div>
 
             <!-- Switches -->

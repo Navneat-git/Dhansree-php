@@ -1050,7 +1050,11 @@
                         <span x-text="activeTab === 'shipping' ? '−' : '+'" class="text-base text-gold-600 font-bold"></span>
                     </button>
                     <div x-show="activeTab === 'shipping'" class="p-4 pt-0 text-rich-black/75 leading-relaxed space-y-1.5">
-                        <p>• <strong>Free Shipping:</strong> On all orders above ₹999.</p>
+                        @if(((int) $product->category_id === 11) || str_contains(strtolower($product->slug), 'bedsheet') || str_contains(strtolower($product->name), 'bedsheet'))
+                            <p>• <strong>Express Delivery:</strong> ₹{{ number_format(($product->shipping_fee_paise ?? 16000) / 100, 0) }} courier shipping for safe multi-layer parcel packaging direct from Jaipur.</p>
+                        @else
+                            <p>• <strong>Free Shipping:</strong> On all orders above ₹999.</p>
+                        @endif
                         <p>• <strong>COD Available:</strong> Pay in cash at the time of delivery.</p>
                         <p>• <strong>Hassle-Free Returns:</strong> Initiate returns or size exchanges within 7 days of delivery.</p>
                     </div>

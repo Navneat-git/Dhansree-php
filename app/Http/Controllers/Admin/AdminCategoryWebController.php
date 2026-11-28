@@ -128,8 +128,16 @@ class AdminCategoryWebController extends Controller
             'seo_description' => 'nullable|string|max:320',
             'quick_links_mode' => 'nullable|string|in:INHERIT,CUSTOM,CUSTOM_PLUS_GLOBAL,HIDE,NONE',
             'quick_link_group_id' => 'nullable|integer|exists:quick_link_groups,id',
+            'shipping_fee_rupees' => 'nullable|numeric|min:0',
             'version' => 'nullable|integer',
         ]);
+
+        if ($request->has('shipping_fee_rupees')) {
+            $val = $request->input('shipping_fee_rupees');
+            $validated['shipping_fee_paise'] = ($val !== null && trim((string)$val) !== '')
+                ? (int) round(((float) $val) * 100)
+                : null;
+        }
 
         $adminUser = $request->attributes->get('admin_user');
 

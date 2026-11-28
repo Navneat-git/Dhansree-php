@@ -58,7 +58,7 @@ class CartService
             return $this->formatEmptyCart();
         }
 
-        $variants = ProductVariant::with(['product.images', 'product.primaryImage', 'optionValues', 'inventoryLevels'])
+        $variants = ProductVariant::with(['product.images', 'product.primaryImage', 'product.category', 'optionValues', 'inventoryLevels'])
             ->whereIn('id', $variantIds)
             ->whereNull('archived_at')
             ->get()
@@ -117,11 +117,21 @@ class CartService
             // Pick image
             $image = $variant->product->primary_image_url ?? $variant->product->images->first()?->url;
 
+            $isBedsheet = ((int) $variant->product->category_id === 11)
+                || str_contains(strtolower($variant->product->category?->slug ?? ''), 'bedsheet')
+                || str_contains(strtolower($variant->product->slug ?? ''), 'bedsheet')
+                || str_contains(strtolower($variant->product->name ?? ''), 'bedsheet');
+
+            $itemShippingFee = $variant->product->shipping_fee_paise
+                ?? $variant->product->category?->shipping_fee_paise;
+
             $items[] = [
                 'variant_id' => $variant->id,
                 'product_id' => $variant->product->id,
                 'product_name' => $variant->product->name,
                 'product_slug' => $variant->product->slug,
+                'is_bedsheet' => $isBedsheet,
+                'shipping_fee_paise' => $itemShippingFee,
                 'variant_title' => $variantTitle,
                 'sku' => $variant->sku,
                 'image_url' => $image,
@@ -160,17 +170,61 @@ class CartService
         }
         $effectiveSubtotalPaise = max(0, $subtotalPaise - $discountPaise);
 
-        $freeShippingThresholdPaise = $store->free_shipping_threshold_paise !== null ? (int) $store->free_shipping_threshold_paise : null;
-        $flatShippingPaise = (int) ($store->shipping_flat_rate_paise ?? 5000);
+        // Shipping resolution: check for bedsheets or custom category/product delivery charges
+        $hasBedsheet = false;
+        $highestCustomFeePaise = 0;
+        foreach ($items as $it) {
+            if (!empty($it['is_bedsheet'])) {
+                $hasBedsheet = true;
+                $fee = $it['shipping_fee_paise'] ?? ($store->bedsheet_shipping_fee_paise ?? 16000);
+                $highestCustomFeePaise = max($highestCustomFeePaise, (int) $fee);
+            } elseif (!empty($it['shipping_fee_paise'])) {
+                $highestCustomFeePaise = max($highestCustomFeePaise, (int) $it['shipping_fee_paise']);
+            }
+        }
 
-        $isFreeShipping = ($freeShippingThresholdPaise !== null && $effectiveSubtotalPaise >= $freeShippingThresholdPaise);
-        $shippingPaise = $isFreeShipping || $subtotalPaise === 0 ? 0 : $flatShippingPaise;
+        $standardFlatRatePaise = (int) ($store->shipping_flat_rate_paise ?? 5000);
+        $applicableFlatRatePaise = max($standardFlatRatePaise, $highestCustomFeePaise);
+
+        if ($subtotalPaise === 0) {
+            $shippingPaise = 0;
+            $isFreeShipping = false;
+            $freeShippingThresholdPaise = (int) ($store->free_shipping_threshold_paise ?? 99900);
+            $remainingForFreeShippingPaise = $freeShippingThresholdPaise;
+            $progress = 0;
+        } elseif ($hasBedsheet) {
+            // Bedsheet shipping: courier cost is at least ₹160
+            $bedsheetThreshold = $store->bedsheet_free_shipping_threshold_paise;
+            if ($bedsheetThreshold !== null && $bedsheetThreshold > 0 && $effectiveSubtotalPaise >= $bedsheetThreshold) {
+                $isFreeShipping = true;
+                $shippingPaise = 0;
+                $freeShippingThresholdPaise = $bedsheetThreshold;
+                $remainingForFreeShippingPaise = 0;
+                $progress = 100;
+            } else {
+                $isFreeShipping = false;
+                $shippingPaise = $applicableFlatRatePaise;
+                $freeShippingThresholdPaise = $bedsheetThreshold;
+                if ($bedsheetThreshold !== null && $bedsheetThreshold > 0) {
+                    $remainingForFreeShippingPaise = max(0, $bedsheetThreshold - $effectiveSubtotalPaise);
+                    $progress = (int) min(100, round(($effectiveSubtotalPaise / $bedsheetThreshold) * 100));
+                } else {
+                    $remainingForFreeShippingPaise = 0;
+                    $progress = 0;
+                }
+            }
+        } else {
+            // Standard apparel shipping: free above threshold
+            $freeShippingThresholdPaise = $store->free_shipping_threshold_paise !== null ? (int) $store->free_shipping_threshold_paise : null;
+            $isFreeShipping = ($freeShippingThresholdPaise !== null && $effectiveSubtotalPaise >= $freeShippingThresholdPaise);
+            $shippingPaise = $isFreeShipping ? 0 : $applicableFlatRatePaise;
+            $remainingForFreeShippingPaise = max(0, ($freeShippingThresholdPaise ?? 0) - $effectiveSubtotalPaise);
+            $progress = ($freeShippingThresholdPaise ?? 0) > 0
+                ? (int) min(100, round(($effectiveSubtotalPaise / $freeShippingThresholdPaise) * 100))
+                : 100;
+        }
+
         $totalPaise = $effectiveSubtotalPaise + $shippingPaise;
-
-        $remainingForFreeShippingPaise = max(0, $freeShippingThresholdPaise - $effectiveSubtotalPaise);
-        $progress = $freeShippingThresholdPaise > 0
-            ? (int) min(100, round(($effectiveSubtotalPaise / $freeShippingThresholdPaise) * 100))
-            : 100;
 
         return [
             'items' => $items,
@@ -182,8 +236,10 @@ class CartService
             'effective_subtotal_paise' => $effectiveSubtotalPaise,
             'effective_subtotal_rupees' => round($effectiveSubtotalPaise / 100, 2),
             'coupon_code' => $defaultCoupon?->code,
+            'has_bedsheet' => $hasBedsheet,
+            'shipping_label' => $hasBedsheet ? 'Bedsheet / Heavy Item Delivery' : 'Standard Delivery',
             'free_shipping_threshold_paise' => $freeShippingThresholdPaise,
-            'free_shipping_threshold_rupees' => round($freeShippingThresholdPaise / 100, 2),
+            'free_shipping_threshold_rupees' => $freeShippingThresholdPaise !== null ? round($freeShippingThresholdPaise / 100, 2) : null,
             'remaining_for_free_shipping_paise' => $remainingForFreeShippingPaise,
             'remaining_for_free_shipping_rupees' => round($remainingForFreeShippingPaise / 100, 2),
             'free_shipping_progress_percentage' => $progress,
@@ -302,6 +358,8 @@ class CartService
             'effective_subtotal_paise' => 0,
             'effective_subtotal_rupees' => 0.0,
             'coupon_code' => null,
+            'has_bedsheet' => false,
+            'shipping_label' => 'Standard Delivery',
             'free_shipping_threshold_paise' => $freeShippingThresholdPaise,
             'free_shipping_threshold_rupees' => round($freeShippingThresholdPaise / 100, 2),
             'remaining_for_free_shipping_paise' => $freeShippingThresholdPaise,

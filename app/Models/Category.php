@@ -17,6 +17,7 @@ class Category extends Model
 
     protected $casts = [
         'position' => 'integer',
+        'shipping_fee_paise' => 'integer',
         'is_visible' => 'boolean',
         'show_in_browse' => 'boolean',
         'archived_at' => 'datetime',

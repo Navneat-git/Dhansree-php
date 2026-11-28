@@ -54,7 +54,15 @@
                 
                 <!-- Free Shipping Progress Banner -->
                 <div class="p-4 sm:p-5 rounded-2xl bg-warm-beige/40 border border-light-gold space-y-2">
-                    @if($cart['is_free_shipping'])
+                    @if(!empty($cart['has_bedsheet']))
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm">
+                            <div class="flex items-center gap-2 text-rich-black/90 font-medium">
+                                <span class="text-base text-amber-700">🛏️</span>
+                                <span><strong>Bedsheet Delivery:</strong> ₹{{ number_format($cart['shipping_rupees'], 0) }} courier shipping applied for secure multi-layer packing &amp; Jaipur dispatch.</span>
+                            </div>
+                            <span class="font-bold text-amber-950 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-md text-xs self-start sm:self-auto whitespace-nowrap">₹{{ number_format($cart['shipping_rupees'], 0) }} Shipping</span>
+                        </div>
+                    @elseif($cart['is_free_shipping'])
                         <div class="flex items-center gap-2 text-emerald-800 text-xs sm:text-sm font-semibold">
                             <span>🎉</span>
                             <span>Congratulations! Your order qualifies for <strong>FREE Express Shipping</strong>!</span>
@@ -241,7 +249,7 @@
                     @endif
 
                     <div class="flex justify-between py-2 text-rich-black/70">
-                        <span>Estimated Shipping</span>
+                        <span>{{ $cart['shipping_label'] ?? 'Estimated Shipping' }}</span>
                         @if($cart['is_free_shipping'])
                             <span class="font-bold text-emerald-700 uppercase">FREE</span>
                         @else

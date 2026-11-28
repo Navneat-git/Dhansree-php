@@ -111,6 +111,18 @@ class AdminSettingsWebController extends Controller
                 if ($request->has('shipping_flat_rate_rupees')) {
                     $settings->shipping_flat_rate_paise = (int) round(((float) $request->input('shipping_flat_rate_rupees')) * 100);
                 }
+                if ($request->has('bedsheet_shipping_fee_rupees')) {
+                    $settings->bedsheet_shipping_fee_paise = (int) round(((float) $request->input('bedsheet_shipping_fee_rupees')) * 100);
+                    // Keep bedsheet category and products synced with the master setting
+                    \App\Models\Category::where('id', 11)->orWhere('slug', 'jaipuri-bedsheets')->update(['shipping_fee_paise' => $settings->bedsheet_shipping_fee_paise]);
+                    \App\Models\Product::where('category_id', 11)->orWhere('slug', 'like', '%bedsheet%')->update(['shipping_fee_paise' => $settings->bedsheet_shipping_fee_paise]);
+                }
+                if ($request->has('bedsheet_free_shipping_threshold_rupees')) {
+                    $bThreshold = $request->input('bedsheet_free_shipping_threshold_rupees');
+                    $settings->bedsheet_free_shipping_threshold_paise = ($bThreshold !== null && trim((string)$bThreshold) !== '' && (float)$bThreshold > 0)
+                        ? (int) round(((float) $bThreshold) * 100)
+                        : null;
+                }
                 $settings->shiprocket_enabled = $request->boolean('shiprocket_enabled');
                 $settings->shiprocket_pickup_location = $request->input('shiprocket_pickup_location', $settings->shiprocket_pickup_location);
             }

@@ -237,6 +237,7 @@ class CategoryService
                 'is_visible' => array_key_exists('is_visible', $data) ? (bool) $data['is_visible'] : $current->is_visible,
                 'show_in_browse' => array_key_exists('show_in_browse', $data) ? (bool) $data['show_in_browse'] : $current->show_in_browse,
                 'card_shape' => array_key_exists('card_shape', $data) ? $data['card_shape'] : $current->card_shape,
+                'shipping_fee_paise' => array_key_exists('shipping_fee_paise', $data) ? $data['shipping_fee_paise'] : $current->shipping_fee_paise,
                 'seo_title' => array_key_exists('seo_title', $data) ? $data['seo_title'] : $current->seo_title,
                 'seo_description' => array_key_exists('seo_description', $data) ? $data['seo_description'] : $current->seo_description,
                 'version' => $current->version + 1,

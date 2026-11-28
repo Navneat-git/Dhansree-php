@@ -382,7 +382,47 @@
                                    value="{{ old('shipping_flat_rate_rupees', ($settings->shipping_flat_rate_paise ?? 9900) / 100) }}"
                                    class="w-full pl-7 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
                         </div>
-                        <p class="text-[11px] text-slate-400 mt-1">Applied to orders below the free shipping threshold.</p>
+                        <p class="text-[11px] text-slate-400 mt-1">Applied to apparel/standard orders below free shipping threshold.</p>
+                    </div>
+
+                    <!-- BEDSHEET & HEAVY ITEMS SHIPPING SETTINGS -->
+                    <div class="sm:col-span-2 p-5 rounded-xl border border-amber-300 bg-amber-50/40 space-y-4">
+                        <div class="flex items-center gap-2 border-b border-amber-200/80 pb-2.5">
+                            <span class="text-lg">🛏️</span>
+                            <div>
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-amber-950">Jaipuri Bedsheets &amp; Heavy Home Decor Shipping</h3>
+                                <p class="text-[11px] text-amber-800">Heavier parcel delivery courier rates (cotton bedsheets with 2 pillow covers weigh ~1.2kg–1.5kg).</p>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-1">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-800 mb-1.5">
+                                    Bedsheet Delivery Fee (₹) <span class="text-amber-800 font-bold">*</span>
+                                </label>
+                                <div class="relative">
+                                    <span class="absolute left-3 top-2.5 text-slate-400 text-xs font-mono">₹</span>
+                                    <input type="number" step="1" min="0" name="bedsheet_shipping_fee_rupees"
+                                           value="{{ old('bedsheet_shipping_fee_rupees', ($settings->bedsheet_shipping_fee_paise ?? 16000) / 100) }}"
+                                           class="w-full pl-7 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none font-semibold">
+                                </div>
+                                <p class="text-[11px] text-slate-500 mt-1">Applied to any cart containing a bedsheet (e.g. ₹160 minimum shipping fee).</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-800 mb-1.5">
+                                    Bedsheet Free Shipping Threshold (₹)
+                                </label>
+                                <div class="relative">
+                                    <span class="absolute left-3 top-2.5 text-slate-400 text-xs font-mono">₹</span>
+                                    <input type="number" step="1" min="0" name="bedsheet_free_shipping_threshold_rupees"
+                                           placeholder="Leave empty to always charge shipping"
+                                           value="{{ old('bedsheet_free_shipping_threshold_rupees', ($settings->bedsheet_free_shipping_threshold_paise !== null && $settings->bedsheet_free_shipping_threshold_paise > 0) ? ($settings->bedsheet_free_shipping_threshold_paise / 100) : '') }}"
+                                           class="w-full pl-7 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
+                                </div>
+                                <p class="text-[11px] text-slate-500 mt-1">Leave blank to always charge the ₹160 shipping fee on bedsheets (prevents free shipping waiver).</p>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="sm:col-span-2 p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">

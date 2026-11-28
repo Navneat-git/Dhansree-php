@@ -109,7 +109,7 @@
                 <div class="hidden lg:block text-light-gold/80">•</div>
                 <div class="flex items-center gap-2">
                     <span class="text-base text-amber-600">🚚</span>
-                    <span>Free Shipping &amp; COD Available</span>
+                    <span>Express Delivery &amp; COD Available</span>
                 </div>
             </div>
         </div>

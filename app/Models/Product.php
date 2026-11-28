@@ -18,6 +18,7 @@ class Product extends Model
 
     protected $casts = [
         'ranking' => 'integer',
+        'shipping_fee_paise' => 'integer',
         'status' => \App\Enums\ProductStatus::class,
         'gst_rate_bps' => 'integer',
         'published_at' => 'datetime',

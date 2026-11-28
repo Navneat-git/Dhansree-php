@@ -24,6 +24,8 @@ class StoreSettings extends Model
         'cod_min_order_paise' => 'integer',
         'free_shipping_threshold_paise' => 'integer',
         'shipping_flat_rate_paise' => 'integer',
+        'bedsheet_shipping_fee_paise' => 'integer',
+        'bedsheet_free_shipping_threshold_paise' => 'integer',
         'razorpay_enabled' => 'boolean',
         'package_breadth_cm' => 'integer',
         'package_height_cm' => 'integer',

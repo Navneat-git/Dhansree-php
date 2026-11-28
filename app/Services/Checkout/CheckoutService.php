@@ -81,7 +81,7 @@ class CheckoutService
         }
 
         $variantIds = array_column($cartLines, 'variant_id');
-        $variants = ProductVariant::with(['product.images', 'product.primaryImage', 'optionValues', 'inventoryLevels'])
+        $variants = ProductVariant::with(['product.images', 'product.primaryImage', 'product.category', 'optionValues', 'inventoryLevels'])
             ->whereIn('id', $variantIds)
             ->whereNull('archived_at')
             ->get()
@@ -113,6 +113,14 @@ class CheckoutService
             $subtotalPaise += $lineSubtotal;
             $itemCount += $qty;
 
+            $isBedsheet = ((int) $variant->product->category_id === 11)
+                || str_contains(strtolower($variant->product->category?->slug ?? ''), 'bedsheet')
+                || str_contains(strtolower($variant->product->slug ?? ''), 'bedsheet')
+                || str_contains(strtolower($variant->product->name ?? ''), 'bedsheet');
+
+            $itemShippingFee = $variant->product->shipping_fee_paise
+                ?? $variant->product->category?->shipping_fee_paise;
+
             $items[] = [
                 'variant' => $variant,
                 'quantity' => $qty,
@@ -120,6 +128,8 @@ class CheckoutService
                 'unit_price_paise' => $pricePaise,
                 'line_subtotal_paise' => $lineSubtotal,
                 'gst_rate_bps' => (int) ($variant->product->gst_rate_bps ?? 500),
+                'is_bedsheet' => $isBedsheet,
+                'shipping_fee_paise' => $itemShippingFee,
             ];
         }
 
@@ -155,12 +165,37 @@ class CheckoutService
             }
         }
 
-        // Shipping resolution: free shipping threshold applies after coupon discount
-        $freeShippingThreshold = $store->free_shipping_threshold_paise !== null ? (int) $store->free_shipping_threshold_paise : null;
-        $flatShipping = (int) ($store->shipping_flat_rate_paise ?? 5000);
+        // Shipping resolution: check for bedsheets or custom category/product delivery charges
+        $hasBedsheet = false;
+        $highestCustomFeePaise = 0;
+        foreach ($items as $it) {
+            if (!empty($it['is_bedsheet'])) {
+                $hasBedsheet = true;
+                $fee = $it['shipping_fee_paise'] ?? ($store->bedsheet_shipping_fee_paise ?? 16000);
+                $highestCustomFeePaise = max($highestCustomFeePaise, (int) $fee);
+            } elseif (!empty($it['shipping_fee_paise'])) {
+                $highestCustomFeePaise = max($highestCustomFeePaise, (int) $it['shipping_fee_paise']);
+            }
+        }
+
+        $standardFlatRatePaise = (int) ($store->shipping_flat_rate_paise ?? 5000);
+        $applicableFlatRatePaise = max($standardFlatRatePaise, $highestCustomFeePaise);
         $netSubtotalPaise = max(0, $subtotalPaise - $discountPaise);
-        $isFreeShipping = ($freeShippingThreshold !== null && $netSubtotalPaise >= $freeShippingThreshold);
-        $shippingPaise = $isFreeShipping ? 0 : $flatShipping;
+
+        if ($hasBedsheet) {
+            $bedsheetThreshold = $store->bedsheet_free_shipping_threshold_paise;
+            if ($bedsheetThreshold !== null && $bedsheetThreshold > 0 && $netSubtotalPaise >= $bedsheetThreshold) {
+                $isFreeShipping = true;
+                $shippingPaise = 0;
+            } else {
+                $isFreeShipping = false;
+                $shippingPaise = $applicableFlatRatePaise;
+            }
+        } else {
+            $freeShippingThreshold = $store->free_shipping_threshold_paise !== null ? (int) $store->free_shipping_threshold_paise : null;
+            $isFreeShipping = ($freeShippingThreshold !== null && $netSubtotalPaise >= $freeShippingThreshold);
+            $shippingPaise = $isFreeShipping ? 0 : $applicableFlatRatePaise;
+        }
 
         // Discounted taxable calculations per line
         $itemsTaxable = 0;
@@ -224,6 +259,8 @@ class CheckoutService
             'discount_paise' => $discountPaise,
             'discount_rupees' => round($discountPaise / 100, 2),
             'coupon' => $coupon,
+            'has_bedsheet' => $hasBedsheet,
+            'shipping_label' => $hasBedsheet ? 'Bedsheet Delivery' : 'Standard Delivery',
             'shipping_paise' => $shippingPaise,
             'shipping_rupees' => round($shippingPaise / 100, 2),
             'shipping_gst_rate_bps' => $shippingRateBps,
