@@ -154,22 +154,37 @@ def populate_flipkart_template(excel_path, json_path):
             sheet.getCellByPosition(41, r).setString("Cotton")
             sheet.getCellByPosition(42, r).setString("Ethnic Wear")
             sheet.getCellByPosition(43, r).setString(size)
+            var_style_code = variant.get('style_code', product.get('style_code', f"DSICF-{product.get('id', 1)}"))
+            var_color = variant.get('color', product.get('color', 'Multicolor'))
+            var_brand_color = variant.get('brand_color', variant.get('color', product.get('brand_color', 'Multicolor')))
+
+            # Variant-specific images
+            var_images = variant.get('images', images)
+            if not var_images:
+                var_images = images
+
+            var_main_img = var_images[0] if len(var_images) > 0 else (images[0] if len(images) > 0 else "")
+            var_img_1 = var_images[1] if len(var_images) > 1 else var_main_img
+            var_img_2 = var_images[2] if len(var_images) > 2 else ""
+            var_img_3 = var_images[3] if len(var_images) > 3 else ""
+            var_img_4 = var_images[4] if len(var_images) > 4 else ""
+
             sheet.getCellByPosition(44, r).setString("Regular")
-            sheet.getCellByPosition(45, r).setString(product.get('style_code', f"DSICF-{product.get('id', 1)}"))
-            sheet.getCellByPosition(46, r).setString(product.get('color', 'White'))
-            sheet.getCellByPosition(47, r).setString(product.get('brand_color', product.get('color', 'Off White')))
-            sheet.getCellByPosition(48, r).setString(main_img)
-            sheet.getCellByPosition(49, r).setString(img_1)
-            sheet.getCellByPosition(50, r).setString(img_2)
-            sheet.getCellByPosition(51, r).setString(img_3)
-            sheet.getCellByPosition(52, r).setString(img_4)
-            sheet.getCellByPosition(53, r).setString(main_img)
+            sheet.getCellByPosition(45, r).setString(var_style_code)
+            sheet.getCellByPosition(46, r).setString(var_color)
+            sheet.getCellByPosition(47, r).setString(var_brand_color)
+            sheet.getCellByPosition(48, r).setString(var_main_img)
+            sheet.getCellByPosition(49, r).setString(var_img_1)
+            sheet.getCellByPosition(50, r).setString(var_img_2)
+            sheet.getCellByPosition(51, r).setString(var_img_3)
+            sheet.getCellByPosition(52, r).setString(var_img_4)
+            sheet.getCellByPosition(53, r).setString(var_main_img)
             sheet.getCellByPosition(54, r).setString("Kurta")
             sheet.getCellByPosition(55, r).setString("Trouser")
             sheet.getCellByPosition(56, r).setString("Round Neck")
             sheet.getCellByPosition(57, r).setString("Cotton")
             sheet.getCellByPosition(58, r).setString("Cotton")
-            sheet.getCellByPosition(59, r).setString("Multicolor")
+            sheet.getCellByPosition(59, r).setString(var_color)
             sheet.getCellByPosition(60, r).setString(model_name)
             sheet.getCellByPosition(61, r).setString("Hand Wash, Gentle Machine Wash")
             sheet.getCellByPosition(62, r).setString("")

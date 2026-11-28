@@ -137,7 +137,7 @@ class AdminMarketplaceWebController extends Controller
 
         $product = Product::with([
             'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position')->with(['optionValues.option', 'inventoryLevels']),
-            'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues']),
+            'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues.optionValue']),
             'category',
         ])->findOrFail($request->input('product_id'));
 
@@ -208,8 +208,12 @@ class AdminMarketplaceWebController extends Controller
             $brand = 'Dhanshree Trends';
         }
 
+        $allowedColors = [
+            'Beige', 'Black', 'Blue', 'Brown', 'Dark Blue', 'Dark Green', 'Gold', 'Green', 'Grey',
+            'Light Blue', 'Light Green', 'Maroon', 'Multicolor', 'Orange', 'Pink', 'Purple', 'Red', 'Silver', 'White', 'Yellow'
+        ];
+
         $variantsPayload = [];
-        $styleCode = null;
 
         foreach ($product->variants as $variant) {
             $size = $variant->size_option ?: $variant->display_option_label;
@@ -225,22 +229,87 @@ class AdminMarketplaceWebController extends Controller
             }
 
             $sku = $variant->sku ?: ("DSICF-" . $product->id . "-" . $variant->id);
-            if (!$styleCode) {
-                $styleCode = preg_replace('/-(XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', '', $sku);
+            $variantStyleCode = preg_replace('/-(XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', '', $sku);
+            if (empty($variantStyleCode)) {
+                $variantStyleCode = "DSICF-" . $product->id;
+            }
+
+            // Variant-specific color resolution
+            $variantColorName = null;
+            foreach ($variant->optionValues as $ov) {
+                $optName = strtolower($ov->option?->name ?? '');
+                if (in_array($optName, ['color', 'colour', 'shade'])) {
+                    $variantColorName = $ov->value;
+                    break;
+                }
+            }
+            if (!$variantColorName) {
+                $standardSizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL', '5XL', 'FREE'];
+                foreach ($variant->optionValues as $ov) {
+                    if (!in_array(strtoupper($ov->value), $standardSizes)) {
+                        $variantColorName = $ov->value;
+                        break;
+                    }
+                }
+            }
+            if (!$variantColorName && preg_match('/-([A-Z]{2,5})-(?:XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', $sku, $cm)) {
+                $code = strtoupper($cm[1]);
+                $codeMap = [
+                    'RED' => 'Red', 'YLW' => 'Yellow', 'MRN' => 'Maroon', 'TEA' => 'Teal',
+                    'GRN' => 'Dark Green', 'OFWHT' => 'Off White', 'WHT' => 'White', 'BLK' => 'Black',
+                    'BLU' => 'Blue', 'PNK' => 'Pink', 'PRP' => 'Purple', 'MST' => 'Mustard'
+                ];
+                $variantColorName = $codeMap[$code] ?? null;
+            }
+
+            $fkColor = $this->mapToFlipkartColor($variantColorName, $productColor, $allowedColors);
+            $brandColor = $variantColorName ?: $fkColor;
+
+            // Match variant-specific images
+            $matchedImages = $product->images->filter(function ($img) use ($variant, $variantColorName) {
+                if ($img->productImageVariants->contains('variant_id', $variant->id)) {
+                    return true;
+                }
+                if ($variantColorName) {
+                    return $img->productImageOptionValues->contains(fn($iov) => strcasecmp($iov->optionValue?->value ?? '', $variantColorName) === 0);
+                }
+                return false;
+            })->values();
+
+            if ($matchedImages->isEmpty()) {
+                $matchedImages = $product->images;
+            }
+
+            $variantImageUrls = [];
+            foreach ($matchedImages as $mImg) {
+                $mUrl = $mImg->url;
+                if (!empty($mUrl)) {
+                    if (!str_starts_with($mUrl, 'http://') && !str_starts_with($mUrl, 'https://')) {
+                        $mUrl = $siteUrl . '/' . ltrim($mUrl, '/');
+                    } elseif (str_contains($mUrl, 'localhost') || str_contains($mUrl, '127.0.0.1')) {
+                        $path = parse_url($mUrl, PHP_URL_PATH);
+                        $mUrl = $siteUrl . ($path ?: '');
+                    }
+                    $mUrl = preg_replace('/\.(webp|png)$/i', '.jpeg', $mUrl);
+                    $variantImageUrls[] = $mUrl;
+                }
+            }
+            if (empty($variantImageUrls)) {
+                $variantImageUrls = $imageUrls;
             }
 
             $variantsPayload[] = [
                 'sku' => $sku,
                 'size' => $size,
+                'color' => $fkColor,
+                'brand_color' => $brandColor,
+                'style_code' => $variantStyleCode,
+                'images' => $variantImageUrls,
                 'price' => (float) $price,
                 'mrp' => (float) $mrp,
                 'stock' => (float) $stock,
                 'weight_kg' => $variant->weight_grams ? round($variant->weight_grams / 1000, 2) : 0.25,
             ];
-        }
-
-        if (empty($styleCode)) {
-            $styleCode = "DSICF-" . $product->id;
         }
 
         $description = strip_tags((string) ($product->description ?: $product->short_description ?: ''));
@@ -364,5 +433,40 @@ class AdminMarketplaceWebController extends Controller
         }
 
         return back()->with('success', 'Marketplace listing attributes saved.');
+    }
+
+    /**
+     * Map raw color string to Flipkart allowed standard colors.
+     */
+    private function mapToFlipkartColor(?string $rawColor, string $defaultColor, array $allowed): string
+    {
+        if (empty($rawColor)) {
+            return in_array($defaultColor, $allowed, true) ? $defaultColor : 'Multicolor';
+        }
+        foreach ($allowed as $ac) {
+            if (strcasecmp($rawColor, $ac) === 0) {
+                return $ac;
+            }
+        }
+        $c = strtolower($rawColor);
+        if (str_contains($c, 'yellow')) return 'Yellow';
+        if (str_contains($c, 'maroon')) return 'Maroon';
+        if (str_contains($c, 'red')) return 'Red';
+        if (str_contains($c, 'teal')) return 'Blue';
+        if (str_contains($c, 'dark green')) return 'Dark Green';
+        if (str_contains($c, 'light green') || str_contains($c, 'mint') || str_contains($c, 'sage')) return 'Light Green';
+        if (str_contains($c, 'green') || str_contains($c, 'olive')) return 'Green';
+        if (str_contains($c, 'navy') || str_contains($c, 'dark blue')) return 'Dark Blue';
+        if (str_contains($c, 'sky') || str_contains($c, 'light blue')) return 'Light Blue';
+        if (str_contains($c, 'blue') || str_contains($c, 'indigo')) return 'Blue';
+        if (str_contains($c, 'pink') || str_contains($c, 'rose')) return 'Pink';
+        if (str_contains($c, 'white') || str_contains($c, 'ivory')) return 'White';
+        if (str_contains($c, 'beige') || str_contains($c, 'cream')) return 'Beige';
+        if (str_contains($c, 'brown') || str_contains($c, 'tan')) return 'Brown';
+        if (str_contains($c, 'grey') || str_contains($c, 'gray')) return 'Grey';
+        if (str_contains($c, 'orange') || str_contains($c, 'peach') || str_contains($c, 'rust')) return 'Orange';
+        if (str_contains($c, 'purple') || str_contains($c, 'lavender')) return 'Purple';
+
+        return in_array($defaultColor, $allowed, true) ? $defaultColor : 'Multicolor';
     }
 }
