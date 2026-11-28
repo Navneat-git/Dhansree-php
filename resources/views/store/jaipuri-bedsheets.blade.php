@@ -42,7 +42,6 @@
             overflow: hidden;
             width: 100%;
             background: #1c0306;
-            min-height: 520px;
         }
         .bedsheet-hero-img-box {
             position: absolute;
@@ -60,9 +59,22 @@
             width: 100%;
             display: flex;
             flex-direction: column;
-            align-items: flex-start;
-            text-align: left;
+            align-items: center;
+            text-align: center;
         }
+        /* Mobile specific adjustments matching home page hero banner */
+        @media (max-width: 1023px) {
+            .bedsheet-hero-box {
+                aspect-ratio: 4 / 5;
+                min-height: 480px;
+                max-height: 580px;
+            }
+            .bedsheet-hero-copy-box {
+                padding-top: 1.25rem;
+                padding-bottom: 0.5rem;
+            }
+        }
+        /* Desktop specific adjustments */
         @media (min-width: 1024px) {
             .bedsheet-hero-box {
                 min-height: 580px;
@@ -73,6 +85,8 @@
             .bedsheet-hero-copy-box {
                 width: 44% !important;
                 max-width: 560px;
+                align-items: flex-start;
+                text-align: left;
             }
         }
         @media (min-width: 1280px) {
@@ -100,48 +114,48 @@
             <!-- Smooth Gradient Fade on Desktop: transitions left edge of image into dark wine background -->
             <div class="absolute inset-y-0 left-0 w-28 sm:w-40 lg:w-56 pointer-events-none hidden lg:block"
                  style="background: linear-gradient(to right, #1c0306 0%, rgba(28, 3, 6, 0.85) 45%, transparent 100%);"></div>
-            <!-- Mobile Dark Gradient Overlay so text is 100% readable on phones -->
-            <div class="absolute inset-0 pointer-events-none lg:hidden"
-                 style="background: linear-gradient(to top, rgba(28, 3, 6, 0.95) 0%, rgba(28, 3, 6, 0.85) 60%, rgba(28, 3, 6, 0.45) 100%);"></div>
+            <!-- Mobile Top Gradient Overlay: covers ONLY top 48% so text is 100% readable and bed is 100% visible below -->
+            <div class="absolute inset-x-0 top-0 h-[50%] pointer-events-none lg:hidden"
+                 style="background: linear-gradient(to bottom, rgba(20, 2, 4, 0.94) 0%, rgba(20, 2, 4, 0.75) 45%, rgba(20, 2, 4, 0.15) 80%, transparent 100%);"></div>
             <!-- Subtle floating badge on right bottom -->
-            <div class="absolute bottom-4 right-4 bg-black/75 backdrop-blur-md text-amber-200 text-xs px-3.5 py-1.5 rounded-full border border-amber-400/30 font-semibold shadow-lg hidden sm:flex items-center gap-1.5">
+            <div class="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 bg-black/75 backdrop-blur-md text-amber-200 text-[10.5px] sm:text-xs px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full border border-amber-400/30 font-semibold shadow-lg flex items-center gap-1.5">
                 <span>✨</span>
-                <span>100% Breathable Combed Cotton • 210 TC</span>
+                <span>100% Combed Cotton • 210 TC</span>
             </div>
         </div>
 
         <!-- Left Part: Dark Royal Wine Background with Clean Typography -->
-        <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 lg:py-28 min-h-[500px] lg:min-h-[580px] xl:min-h-[620px] flex items-center">
-            <div class="bedsheet-hero-copy-box space-y-6">
+        <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-16 lg:py-28 h-full flex items-start lg:items-center">
+            <div class="bedsheet-hero-copy-box space-y-3 sm:space-y-4 lg:space-y-6">
                 <!-- Jaipuri Heritage Eyebrow Badge -->
-                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold tracking-widest uppercase shadow-md"
+                <div class="inline-flex items-center gap-1.5 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full text-[10px] sm:text-xs font-bold tracking-widest uppercase shadow-md"
                      style="background: rgba(54, 7, 15, 0.95); border: 1.5px solid #d4af37; color: #fde68a;">
                     <span>🛏️</span>
-                    <span>AUTHENTIC JAIPUR TEXTILE ARTISTRY • 100% PURE COTTON</span>
+                    <span>AUTHENTIC JAIPUR • 100% PURE COTTON</span>
                 </div>
 
                 <!-- Grand Headline in Pure White & Golden Amber -->
-                <h1 class="font-serif text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-white leading-[1.1]"
-                    style="text-shadow: 0 2px 10px rgba(0,0,0,0.6);">
+                <h1 class="font-serif text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight text-white leading-[1.15]"
+                    style="text-shadow: 0 2px 10px rgba(0,0,0,0.7);">
                     Authentic Jaipuri<br>
-                    <span class="italic font-semibold" style="color: #fbbf24; text-shadow: 0 2px 14px rgba(245, 158, 11, 0.35);">Pure Cotton Bedsheets</span>
+                    <span class="italic font-semibold" style="color: #fbbf24; text-shadow: 0 2px 14px rgba(245, 158, 11, 0.4);">Pure Cotton Bedsheets</span>
                 </h1>
 
-                <!-- Heritage Description -->
-                <p class="text-sm sm:text-base lg:text-lg font-normal leading-relaxed max-w-lg"
+                <!-- Heritage Description (Hidden on mobile to keep bedroom photo clear and uncluttered, matching home page) -->
+                <p class="hidden sm:block text-sm sm:text-base lg:text-lg font-normal leading-relaxed max-w-lg"
                    style="color: #fef3c7; text-shadow: 0 1px 3px rgba(0,0,0,0.5);">
                     Handcrafted with timeless Sanganeri and Bagru handblock prints. Breathable 210+ thread count pure combed cotton for regal bedrooms and deep, restful sleep.
                 </p>
 
                 <!-- Quick Anchor CTA Button matching Home Page Hero Button -->
-                <div class="pt-2 flex flex-wrap items-center gap-4">
+                <div class="pt-1 sm:pt-2 flex flex-wrap items-center justify-center lg:justify-start gap-3 sm:gap-4">
                     <a href="#collection-grid"
-                       class="inline-flex items-center gap-3 px-8 py-3.5 sm:py-4 rounded-md text-slate-950 text-xs sm:text-sm font-extrabold uppercase tracking-widest transition-all shadow-xl hover:-translate-y-0.5 hover:shadow-2xl"
-                       style="background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #d97706 100%); border: 1px solid #fde68a; box-shadow: 0 8px 24px -4px rgba(217, 119, 6, 0.6);">
-                        <span>Explore Bedsheet Designs</span>
+                       class="inline-flex items-center gap-2 px-6 py-2.5 sm:px-8 sm:py-3.5 rounded-md text-slate-950 text-xs sm:text-sm font-extrabold uppercase tracking-widest transition-all shadow-xl hover:-translate-y-0.5 hover:shadow-2xl"
+                       style="background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #d97706 100%); border: 1px solid #fde68a; box-shadow: 0 6px 20px -2px rgba(217, 119, 6, 0.65);">
+                        <span>Explore Designs</span>
                         <span>↓</span>
                     </a>
-                    <span class="inline-flex items-center gap-1.5 text-xs text-amber-200/90 font-semibold px-4 py-3 rounded-md"
+                    <span class="hidden sm:inline-flex items-center gap-1.5 text-xs text-amber-200/90 font-semibold px-4 py-3 rounded-md"
                           style="background: rgba(54, 7, 15, 0.85); border: 1px solid rgba(212, 175, 55, 0.4);">
                         <span>👑</span>
                         <span>King &amp; Queen Double Bed Sets</span>
@@ -149,9 +163,6 @@
                 </div>
             </div>
         </div>
-
-        <!-- Decorative Bottom Jharokha Wave Border -->
-        <div class="h-2 w-full" style="background: linear-gradient(90deg, #d97706 0%, #fbbf24 50%, #d97706 100%);"></div>
     </section>
 
     {{-- ─── TRUST FEATURE STRIP JUST AFTER BANNER (STRICTLY ONE CLEAN LINE) ─── --}}
