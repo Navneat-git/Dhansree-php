@@ -107,8 +107,12 @@
                     'price' => $p->variants->first()?->price_rupees ? '₹' . number_format($p->variants->first()->price_rupees) : '₹1,499',
                     'sku' => $p->variants->first()?->sku ?? ('DSICF-' . $p->id),
                 ])) }},
-                get currentProduct() {
-                    return this.products.find(p => p.id === this.selectedProductId) || this.products[0] || null;
+                currentProduct: null,
+                init() {
+                    this.updateCurrent();
+                },
+                updateCurrent() {
+                    this.currentProduct = this.products.find(p => String(p.id) === String(this.selectedProductId)) || this.products[0] || null;
                 },
                 onFileChange(e) {
                     const f = e.target.files[0];
@@ -170,7 +174,7 @@
                             <label class="block text-xs font-bold text-slate-800 mb-1.5">
                                 Step 1: Select Product from Catalogue <span class="text-rose-500">*</span>
                             </label>
-                            <select name="product_id" x-model="selectedProductId" required
+                            <select name="product_id" x-model="selectedProductId" @change="updateCurrent()" required
                                     class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 shadow-2xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
                                 @foreach($products as $prod)
                                     <option value="{{ $prod->id }}">

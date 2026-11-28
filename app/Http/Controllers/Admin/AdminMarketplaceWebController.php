@@ -213,6 +213,12 @@ class AdminMarketplaceWebController extends Controller
             'Light Blue', 'Light Green', 'Maroon', 'Multicolor', 'Orange', 'Pink', 'Purple', 'Red', 'Silver', 'White', 'Yellow'
         ];
 
+        $firstSku = $product->variants->first()?->sku;
+        $baseStyleCode = $firstSku ? preg_replace('/-(XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', '', $firstSku) : ('DSICF-' . $product->id);
+        if (empty($baseStyleCode)) {
+            $baseStyleCode = 'DSICF-' . $product->id;
+        }
+
         $variantsPayload = [];
 
         foreach ($product->variants as $variant) {
@@ -325,7 +331,7 @@ class AdminMarketplaceWebController extends Controller
                 'brand' => $brand,
                 'color' => $productColor,
                 'brand_color' => $productColor,
-                'style_code' => $styleCode,
+                'style_code' => $baseStyleCode,
                 'hsn' => $product->hsn_code ?: '6204',
                 'description' => $description,
                 'keywords' => 'women kurta set::anarkali suit set with dupatta::cotton printed kurta pant set::dhansree ethnic wear::festive party wear suit set',
