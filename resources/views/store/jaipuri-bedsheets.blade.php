@@ -36,74 +36,67 @@
 }">
 
     {{-- ─── SECTION 1: TOP BANNER (JAIPURI THEME) ─── --}}
-    <section class="relative overflow-hidden text-white" style="background-color: #180305;">
-        <!-- Background Hero Image with Jaipuri Palace Bedroom Aesthetic -->
+    <section class="relative overflow-hidden bg-[#faf7f2]">
+        <!-- Background Hero Image with Jaipuri Palace Bedroom Aesthetic (Fully Visible) -->
         <div class="absolute inset-0 z-0">
             <picture class="w-full h-full block">
                 <source srcset="{{ asset('media/bedsheets/banner.webp') }}" type="image/webp">
                 <img src="{{ asset('media/bedsheets/banner.jpg') }}"
                      alt="Authentic Jaipuri Pure Cotton Bedsheets on Royal King Bed"
                      class="w-full h-full object-cover object-center"
-                     style="opacity: 0.6; filter: contrast(1.15) brightness(0.9);">
+                     style="opacity: 0.95; filter: contrast(1.04) brightness(1.0);">
             </picture>
-            <!-- Deep Royal Maroon Gradient Overlay for High Contrast & Crystal Clear Text -->
-            <div class="absolute inset-0" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.82) 0%, rgba(38, 5, 10, 0.86) 50%, rgba(16, 2, 4, 0.96) 100%);"></div>
-            <!-- Radial Center Focus Overlay -->
-            <div class="absolute inset-0" style="background: radial-gradient(circle at center, rgba(30, 4, 8, 0.4) 0%, rgba(16, 2, 4, 0.88) 100%);"></div>
-            <!-- Traditional Rajasthani Block Print Dot Pattern Grid -->
-            <div class="absolute inset-0 pointer-events-none" style="background-image: radial-gradient(#d4af37 1px, transparent 1px); background-size: 28px 28px; opacity: 0.12;"></div>
-            <!-- Palace Lantern Glow Accents -->
-            <div class="absolute -top-32 -left-32 w-96 h-96 rounded-full pointer-events-none" style="background: radial-gradient(circle, rgba(245, 158, 11, 0.25) 0%, transparent 70%); filter: blur(50px);"></div>
-            <div class="absolute -bottom-32 -right-32 w-96 h-96 rounded-full pointer-events-none" style="background: radial-gradient(circle, rgba(225, 29, 72, 0.2) 0%, transparent 70%); filter: blur(50px);"></div>
+            <!-- Very soft luminous center aura to keep the beautiful image visible while guaranteeing 100% text clarity -->
+            <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(circle at 50% 50%, rgba(255, 253, 248, 0.75) 0%, rgba(255, 251, 242, 0.5) 60%, rgba(255, 251, 242, 0.2) 100%);"></div>
         </div>
 
         <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 md:py-24 text-center">
             <!-- Jaipuri Heritage Eyebrow Badge -->
-            <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-amber-300 text-xs sm:text-sm font-bold tracking-widest uppercase shadow-lg mb-6" style="background: rgba(0, 0, 0, 0.65); border: 1px solid rgba(245, 158, 11, 0.55); backdrop-filter: blur(8px);">
+            <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold tracking-widest uppercase shadow-sm mb-6" style="background: rgba(255, 255, 255, 0.92); border: 1.5px solid #b45309; color: #451a03; backdrop-filter: blur(8px);">
                 <span>🛏️</span>
                 <span>AUTHENTIC JAIPUR TEXTILE ARTISTRY • 100% PURE COMBED COTTON</span>
             </div>
 
-            <!-- Grand Headline with Jaipuri Serif Charm -->
-            <h1 class="font-serif text-3xl sm:text-5xl md:text-6xl font-normal tracking-tight text-white max-w-4xl mx-auto leading-tight" style="text-shadow: 0 4px 18px rgba(0, 0, 0, 0.95), 0 1px 3px rgba(0, 0, 0, 0.9);">
+            <!-- Grand Headline in Deep Royal Maroon for High Visibility -->
+            <h1 class="font-serif text-3xl sm:text-5xl md:text-6xl font-normal tracking-tight max-w-4xl mx-auto leading-tight" style="color: #2b0408; text-shadow: 0 1px 3px rgba(255, 255, 255, 0.9);">
                 Authentic Jaipuri<br class="hidden sm:inline">
-                <span class="text-amber-300 italic font-medium" style="text-shadow: 0 4px 18px rgba(0, 0, 0, 0.95), 0 0 25px rgba(245, 158, 11, 0.4);">Pure Cotton Bedsheets</span>
+                <span class="italic font-semibold" style="color: #831843; text-shadow: 0 1px 3px rgba(255, 255, 255, 0.9);">Pure Cotton Bedsheets</span>
             </h1>
 
-            <!-- Heritage Tagline -->
-            <p class="mt-4 sm:mt-6 text-base sm:text-lg md:text-xl text-rose-100 max-w-2xl mx-auto font-normal leading-relaxed" style="text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);">
+            <!-- Heritage Tagline in High-Contrast Deep Charcoal Tone -->
+            <p class="mt-4 sm:mt-6 text-base sm:text-lg md:text-xl max-w-2xl mx-auto font-medium leading-relaxed" style="color: #3b1712; text-shadow: 0 1px 2px rgba(255, 255, 255, 0.9);">
                 Handcrafted with timeless Sanganeri and Bagru handblock prints. Breathable 210+ thread count cotton for regal bedrooms and deep, restful sleep.
             </p>
 
-            <!-- Key Feature Badges Strip -->
-            <div class="mt-8 flex flex-wrap justify-center items-center gap-2.5 sm:gap-4 max-w-4xl mx-auto text-xs sm:text-sm font-medium text-amber-100">
-                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-md" style="background: rgba(0, 0, 0, 0.65); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(6px); text-shadow: 0 1px 3px rgba(0,0,0,0.7);">
-                    <span class="text-amber-400">🌿</span> 100% Breathable Cotton (210 TC)
+            <!-- Key Feature Badges Strip (Clean White Frosted Cards with Gold Accents) -->
+            <div class="mt-8 flex flex-wrap justify-center items-center gap-2.5 sm:gap-4 max-w-4xl mx-auto text-xs sm:text-sm font-semibold">
+                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #2b0408; backdrop-filter: blur(6px);">
+                    <span class="text-amber-600">🌿</span> 100% Breathable Cotton (210 TC)
                 </span>
-                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-md" style="background: rgba(0, 0, 0, 0.65); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(6px); text-shadow: 0 1px 3px rgba(0,0,0,0.7);">
-                    <span class="text-amber-400">🖨️</span> Sanganeri &amp; Bagru Block Prints
+                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #2b0408; backdrop-filter: blur(6px);">
+                    <span class="text-amber-600">🖨️</span> Sanganeri &amp; Bagru Block Prints
                 </span>
-                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-md" style="background: rgba(0, 0, 0, 0.65); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(6px); text-shadow: 0 1px 3px rgba(0,0,0,0.7);">
-                    <span class="text-amber-400">👑</span> King (108"×108") &amp; Queen (90"×100")
+                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #2b0408; backdrop-filter: blur(6px);">
+                    <span class="text-amber-600">👑</span> King (108"×108") &amp; Queen (90"×100")
                 </span>
-                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-md" style="background: rgba(0, 0, 0, 0.65); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(6px); text-shadow: 0 1px 3px rgba(0,0,0,0.7);">
-                    <span class="text-amber-400">✨</span> Includes 2 Matching Pillow Covers
+                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #2b0408; backdrop-filter: blur(6px);">
+                    <span class="text-amber-600">✨</span> Includes 2 Matching Pillow Covers
                 </span>
-                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-md" style="background: rgba(0, 0, 0, 0.65); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(6px); text-shadow: 0 1px 3px rgba(0,0,0,0.7);">
-                    <span class="text-amber-400">🚚</span> Free Shipping &amp; COD Available
+                <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #2b0408; backdrop-filter: blur(6px);">
+                    <span class="text-amber-600">🚚</span> Free Shipping &amp; COD Available
                 </span>
             </div>
 
             <!-- Price Guarantee & Quick Anchor CTA -->
             <div class="mt-8 flex flex-wrap justify-center items-center gap-4">
                 <a href="#collection-grid"
-                   class="px-8 py-3.5 rounded-xl text-slate-950 text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all shadow-xl hover:-translate-y-0.5 flex items-center gap-2"
-                   style="background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%); box-shadow: 0 4px 18px rgba(245, 158, 11, 0.35);">
+                   class="px-8 py-3.5 rounded-xl text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all shadow-lg hover:-translate-y-0.5 flex items-center gap-2"
+                   style="background: linear-gradient(135deg, #480c12 0%, #2b0408 100%); box-shadow: 0 4px 14px rgba(43, 4, 8, 0.35);">
                     <span>Explore Bedsheet Designs</span>
                     <span>↓</span>
                 </a>
-                <span class="text-xs text-amber-200/90 font-medium px-3.5 py-2 rounded-lg" style="background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(245, 158, 11, 0.3); text-shadow: 0 1px 3px rgba(0,0,0,0.7);">
-                    Special Introductory Price: Starting at <strong class="text-amber-300">₹699</strong> (MRP ₹1,399)
+                <span class="text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm" style="background: rgba(255, 255, 255, 0.92); border: 1px solid #d4af37; color: #431407;">
+                    Special Introductory Price: Starting at <strong style="color: #991b1b;">₹699</strong> (MRP ₹1,399)
                 </span>
             </div>
         </div>
