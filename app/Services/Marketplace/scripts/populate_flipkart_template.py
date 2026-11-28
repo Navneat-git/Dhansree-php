@@ -46,7 +46,9 @@ def populate_flipkart_template(excel_path, json_path):
         "--nofirststartwizard",
         f"--accept=pipe,name={pipe_name};urp;"
     ]
-    proc = subprocess.Popen(cmd)
+    env = os.environ.copy()
+    env["HOME"] = "/tmp"
+    proc = subprocess.Popen(cmd, cwd="/tmp", env=env)
     time.sleep(2.5)
 
     try:
