@@ -128,8 +128,8 @@
                 </h1>
 
                 <!-- Heritage Description -->
-                <p class="text-sm sm:text-base lg:text-lg font-normal leading-relaxed text-slate-100/90 max-w-lg"
-                   style="text-shadow: 0 1px 3px rgba(0,0,0,0.5);">
+                <p class="text-sm sm:text-base lg:text-lg font-normal leading-relaxed max-w-lg"
+                   style="color: #fef3c7; text-shadow: 0 1px 3px rgba(0,0,0,0.5);">
                     Handcrafted with timeless Sanganeri and Bagru handblock prints. Breathable 210+ thread count pure combed cotton for regal bedrooms and deep, restful sleep.
                 </p>
 
