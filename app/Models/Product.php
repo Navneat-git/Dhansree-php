@@ -347,22 +347,35 @@ class Product extends Model
         $text = strtolower($this->name . ' ' . $this->slug . ' ' . ($this->description ?? ''));
         $sizes = StoreSettings::current()->getBedsheetSizes();
 
+        $normalize = function (array $arr): array {
+            $arr['key'] = $arr['key'] ?? $arr['name'] ?? '';
+            $arr['name'] = $arr['name'] ?? $arr['key'] ?? '';
+            $arr['pillow'] = $arr['pillow'] ?? $arr['pillow_covers'] ?? '2 Pillow Covers (18 × 27 Inches)';
+            $arr['description'] = $arr['description'] ?? $arr['mattress'] ?? 'Fits standard mattress with ample drape.';
+            return $arr;
+        };
+
         foreach ($sizes as $s) {
             $sizeKey = $s['key'] ?? $s['name'] ?? '';
             if ($sizeKey !== '') {
                 $nameClean = str_replace(['x', 'X', ' ', '-'], '', strtolower($sizeKey));
-                if (str_contains($text, strtolower($sizeKey)) || str_contains($text, $nameClean)) {
-                    return $s;
+                if (str_contains($text, strtolower($sizeKey)) || str_contains($text, $nameClean) || str_contains(str_replace([' ', '×', '*'], ['x', 'x', 'x'], $text), strtolower($sizeKey))) {
+                    return $normalize($s);
                 }
             }
             if (!empty($s['badge']) && str_contains($text, strtolower($s['badge']))) {
-                return $s;
+                return $normalize($s);
             }
         }
 
         if (str_contains($text, '120')) {
+            $match120 = collect($sizes)->first(fn($s) => ($s['key'] ?? '') === '120x120');
+            if ($match120) {
+                return $normalize($match120);
+            }
             return [
                 'name' => '120x120',
+                'key' => '120x120',
                 'label' => 'Super Jumbo (120" × 120")',
                 'badge' => 'Super Jumbo King',
                 'description' => 'Fits thick mattresses up to 12 inches with ample drape.',
@@ -371,20 +384,62 @@ class Product extends Model
             ];
         }
 
-        if (str_contains($text, '108')) {
+        if (str_contains($text, '100x108') || str_contains($text, '100 x 108') || str_contains($text, '100')) {
+            $matchKing = collect($sizes)->first(fn($s) => ($s['key'] ?? '') === '100x108' || str_contains(strtolower($s['label'] ?? ''), 'king'));
+            if ($matchKing) {
+                return $normalize($matchKing);
+            }
+            return [
+                'name' => '100x108',
+                'key' => '100x108',
+                'label' => 'King Size (100" × 108")',
+                'badge' => 'King Size 100" × 108"',
+                'description' => 'Ideal for standard King mattresses (72 × 78 in).',
+                'dimensions' => '100 × 108 Inches (254 × 274 cm)',
+                'pillow' => '2 Pillow Covers (18 × 27 Inches)',
+            ];
+        }
+
+        if (str_contains($text, '108x108') || str_contains($text, '108 x 108')) {
+            $match108 = collect($sizes)->first(fn($s) => ($s['key'] ?? '') === '108x108');
+            if ($match108) {
+                return $normalize($match108);
+            }
             return [
                 'name' => '108x108',
+                'key' => '108x108',
                 'label' => 'King Size (108" × 108")',
-                'badge' => 'King Size',
+                'badge' => 'King Size 108" × 108"',
                 'description' => 'Ideal for standard King mattresses (72 × 78 in).',
                 'dimensions' => '108 × 108 Inches (274 × 274 cm)',
                 'pillow' => '2 Pillow Covers (18 × 28 Inches)',
             ];
         }
 
+        if (str_contains($text, '108') || str_contains($text, 'king')) {
+            $matchKing = collect($sizes)->first(fn($s) => in_array($s['key'] ?? '', ['100x108', '108x108'], true) || str_contains(strtolower($s['label'] ?? ''), 'king'));
+            if ($matchKing) {
+                return $normalize($matchKing);
+            }
+            return [
+                'name' => '100x108',
+                'key' => '100x108',
+                'label' => 'King Size (100" × 108")',
+                'badge' => 'King Size 100" × 108"',
+                'description' => 'Ideal for standard King mattresses (72 × 78 in).',
+                'dimensions' => '100 × 108 Inches (254 × 274 cm)',
+                'pillow' => '2 Pillow Covers (18 × 27 Inches)',
+            ];
+        }
+
         if (str_contains($text, 'queen') || str_contains($text, '90')) {
+            $matchQueen = collect($sizes)->first(fn($s) => ($s['key'] ?? '') === '90x100' || str_contains(strtolower($s['label'] ?? ''), 'queen'));
+            if ($matchQueen) {
+                return $normalize($matchQueen);
+            }
             return [
                 'name' => '90x100',
+                'key' => '90x100',
                 'label' => 'Queen Size (90" × 100")',
                 'badge' => 'Queen Size',
                 'description' => 'Standard Queen bed fit (60 × 78 in).',

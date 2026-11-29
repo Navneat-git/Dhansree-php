@@ -104,17 +104,18 @@ class BedsheetDetailGalleryAndCardShapeTest extends TestCase
         $this->assertEquals('120x120', $sizeInfo['key'] ?? $sizeInfo['name']);
         $this->assertStringContainsString('Super Jumbo', $sizeInfo['badge']);
 
-        $p108 = Product::create([
-            'name' => 'Traditional King Size Bedsheet 108 × 108',
-            'slug' => 'king-size-bedsheet-108-108',
+        $pKing = Product::create([
+            'name' => 'Traditional King Size Bedsheet 100 × 108',
+            'slug' => 'king-size-bedsheet-100-108',
             'category_id' => $category->id,
             'status' => ProductStatus::ACTIVE,
             'published_at' => now(),
         ]);
 
-        $sizeInfo108 = $p108->getBedsheetSizeInfo();
-        $this->assertNotNull($sizeInfo108);
-        $this->assertEquals('108x108', $sizeInfo108['key'] ?? $sizeInfo108['name']);
+        $sizeInfoKing = $pKing->getBedsheetSizeInfo();
+        $this->assertNotNull($sizeInfoKing);
+        $this->assertEquals('100x108', $sizeInfoKing['key'] ?? $sizeInfoKing['name']);
+        $this->assertStringContainsString('King Size', $sizeInfoKing['badge']);
     }
 
     public function test_admin_can_set_and_update_product_card_shape(): void

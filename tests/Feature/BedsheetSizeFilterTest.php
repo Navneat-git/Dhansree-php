@@ -19,7 +19,7 @@ class BedsheetSizeFilterTest extends TestCase
 {
     use DatabaseTransactions;
 
-    public function test_store_settings_returns_default_bedsheet_sizes_including_120x120(): void
+    public function test_store_settings_returns_default_bedsheet_sizes_including_120x120_and_100x108(): void
     {
         $settings = StoreSettings::current();
         $sizes = $settings->getBedsheetSizes();
@@ -28,25 +28,31 @@ class BedsheetSizeFilterTest extends TestCase
         $this->assertCount(3, $sizes);
         $this->assertEquals('120x120', $sizes[0]['key']);
         $this->assertStringContainsString('120" × 120"', $sizes[0]['label']);
-        $this->assertEquals('108x108', $sizes[1]['key']);
+        $this->assertEquals('100x108', $sizes[1]['key']);
+        $this->assertStringContainsString('100" × 108"', $sizes[1]['label']);
+        $this->assertEquals('100" × 108" (254 × 274 cm)', $sizes[1]['dimensions']);
         $this->assertEquals('90x100', $sizes[2]['key']);
     }
 
-    public function test_jaipuri_bedsheets_storefront_renders_120x120_filter_pill_and_guide(): void
+    public function test_jaipuri_bedsheets_storefront_renders_100x108_filter_pill_and_guide(): void
     {
         Category::firstOrCreate(
             ['slug' => 'jaipuri-bedsheets'],
             ['name' => 'Jaipuri Bedsheets', 'is_visible' => true]
         );
 
+        $expectedKingPrice = StoreSettings::current()->calculateDiscountedPrice(1299)['formatted_price'];
+
         $response = $this->get('/jaipuri-bedsheets');
 
         $response->assertStatus(200);
         $response->assertSee('Super Jumbo (120&quot; × 120&quot;)', false);
-        $response->assertSee('King (108&quot; × 108&quot;)', false);
+        $response->assertSee('King (100&quot; × 108&quot;)', false);
         $response->assertSee('Queen (90&quot; × 100&quot;)', false);
         $response->assertSee('Choose The Perfect Bedsheet For Your Mattress');
         $response->assertSee('120&quot; × 120&quot; (305 × 305 cm)', false);
+        $response->assertSee('100&quot; × 108&quot; (254 × 274 cm)', false);
+        $response->assertSee($expectedKingPrice);
     }
 
     public function test_admin_can_update_bedsheet_sizes_via_settings(): void

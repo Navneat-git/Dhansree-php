@@ -451,7 +451,7 @@
                             <div class="flex items-center justify-between">
                                 <div>
                                     <h4 class="text-xs font-bold uppercase tracking-wider text-amber-950">Storefront Bedsheet Size Filters &amp; Dimensions</h4>
-                                    <p class="text-[11px] text-amber-800">Manage the size filter buttons (e.g. 120×120, 108×108, 90×100) shown on the Jaipuri Bedsheets collection page.</p>
+                                    <p class="text-[11px] text-amber-800">Manage the size filter buttons (e.g. 120×120, 100×108, 90×100) shown on the Jaipuri Bedsheets collection page.</p>
                                 </div>
                                 <button type="button" @click="addSize()"
                                         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-800 text-white text-xs font-semibold hover:bg-amber-900 transition-colors shadow-2xs">
@@ -475,32 +475,37 @@
                                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                             <div>
                                                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Filter Key (Internal)</label>
-                                                <input type="text" x-model="s.key" placeholder="120x120"
+                                                <input type="text" x-model="s.key" placeholder="100x108"
                                                        class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded text-xs font-mono text-slate-800 focus:bg-white focus:border-amber-500 focus:outline-none">
                                             </div>
                                             <div>
                                                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Filter Button Label (Storefront)</label>
-                                                <input type="text" x-model="s.label" placeholder="Super Jumbo (120&quot; × 120&quot;)"
+                                                <input type="text" x-model="s.label" placeholder="King (100&quot; × 108&quot;)"
                                                        class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none font-semibold">
                                             </div>
                                             <div>
                                                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Product Card Badge</label>
-                                                <input type="text" x-model="s.badge" placeholder="Super Jumbo 120&quot; × 120&quot;"
+                                                <input type="text" x-model="s.badge" placeholder="King Size 100&quot; × 108&quot;"
                                                        class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none">
                                             </div>
                                             <div>
                                                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Dimensions Text</label>
-                                                <input type="text" x-model="s.dimensions" placeholder="120&quot; × 120&quot; (305 × 305 cm)"
+                                                <input type="text" x-model="s.dimensions" placeholder="100&quot; × 108&quot; (254 × 274 cm)"
                                                        class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none">
                                             </div>
                                             <div>
                                                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Best Suited Bed Size</label>
-                                                <input type="text" x-model="s.bed_size" placeholder="6.5×6.5 ft, 7×7 ft Super King Bed"
+                                                <input type="text" x-model="s.bed_size" placeholder="6×6 ft, 6×6.5 ft King Bed"
                                                        class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none">
                                             </div>
                                             <div>
                                                 <label class="block text-[11px] font-semibold text-slate-700 mb-1">Mattress Depth Guide</label>
-                                                <input type="text" x-model="s.mattress" placeholder="Up to 10–12 inches deep"
+                                                <input type="text" x-model="s.mattress" placeholder="Up to 8–10 inches deep"
+                                                       class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none">
+                                            </div>
+                                            <div>
+                                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Price Hint / Base MRP (e.g. ₹1,299)</label>
+                                                <input type="text" x-model="s.price_hint" placeholder="₹1,299"
                                                        class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none">
                                             </div>
                                         </div>

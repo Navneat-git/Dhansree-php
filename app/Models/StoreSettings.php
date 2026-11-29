@@ -129,13 +129,20 @@ class StoreSettings extends Model
     {
         $raw = $this->bedsheet_sizes;
         if (!empty($raw)) {
-            if (is_string($raw)) {
-                $decoded = json_decode($raw, true);
-                if (is_array($decoded) && !empty($decoded)) {
-                    return $decoded;
-                }
-            } elseif (is_array($raw) && !empty($raw)) {
-                return $raw;
+            $decoded = is_string($raw) ? json_decode($raw, true) : $raw;
+            if (is_array($decoded) && !empty($decoded)) {
+                return array_map(function ($s) {
+                    if (($s['key'] ?? '') === '108x108') {
+                        $s['key'] = '100x108';
+                        $s['label'] = str_replace('108" × 108"', '100" × 108"', $s['label'] ?? 'King (100" × 108")');
+                        $s['badge'] = str_replace('108" × 108"', '100" × 108"', $s['badge'] ?? 'King Size 100" × 108"');
+                        $s['dimensions'] = '100" × 108" (254 × 274 cm)';
+                        if (empty($s['price_hint']) || $s['price_hint'] === '₹799') {
+                            $s['price_hint'] = '₹1,299';
+                        }
+                    }
+                    return $s;
+                }, $decoded);
             }
         }
 
@@ -143,31 +150,34 @@ class StoreSettings extends Model
             [
                 'key' => '120x120',
                 'label' => 'Super Jumbo (120" × 120")',
-                'badge' => 'Super Jumbo 120" × 120"',
+                'badge' => 'Super Jumbo King',
                 'dimensions' => '120" × 120" (305 × 305 cm)',
                 'bed_size' => '6.5×6.5 ft, 7×7 ft Super King Bed',
                 'mattress' => 'Up to 10–12 inches deep',
                 'pillow_covers' => '18" × 27" (46 × 69 cm)',
+                'pillow' => '2 Pillow Covers (18 × 27 Inches)',
                 'price_hint' => '₹1,599',
             ],
             [
-                'key' => '108x108',
-                'label' => 'King (108" × 108")',
-                'badge' => 'King Size 108" × 108"',
-                'dimensions' => '108" × 108" (274 × 274 cm)',
+                'key' => '100x108',
+                'label' => 'King (100" × 108")',
+                'badge' => 'King Size',
+                'dimensions' => '100" × 108" (254 × 274 cm)',
                 'bed_size' => '6×6 ft, 6×6.5 ft King Bed',
                 'mattress' => 'Up to 8–10 inches deep',
                 'pillow_covers' => '18" × 27" (46 × 69 cm)',
-                'price_hint' => '₹799',
+                'pillow' => '2 Pillow Covers (18 × 27 Inches)',
+                'price_hint' => '₹1,299',
             ],
             [
                 'key' => '90x100',
                 'label' => 'Queen (90" × 100")',
-                'badge' => 'Queen Size 90" × 100"',
+                'badge' => 'Queen Size',
                 'dimensions' => '90" × 100" (228 × 254 cm)',
                 'bed_size' => '5×6 ft, 5×6.5 ft Queen Bed',
                 'mattress' => 'Up to 6–8 inches deep',
                 'pillow_covers' => '18" × 27" (46 × 69 cm)',
+                'pillow' => '2 Pillow Covers (18 × 27 Inches)',
                 'price_hint' => '₹699',
             ],
         ];

@@ -27,17 +27,45 @@
         }
 
         // Match by keywords/key in search text
+        // Pass 1: exact key or dimension match
         foreach ($sizesList as $s) {
             $k = strtolower($s['key']);
+            $kClean = str_replace(['x', 'X', ' ', '-'], '', $k);
             if (
                 str_contains($search, $k) ||
-                str_contains(str_replace([' ', '×'], ['x', 'x'], $search), $k) ||
-                ($k === '120x120' && (str_contains($search, '120') || str_contains($search, 'jumbo'))) ||
-                ($k === '108x108' && (str_contains($search, '108') || str_contains($search, 'king'))) ||
-                ($k === '90x100' && (str_contains($search, '90') || str_contains($search, 'queen')))
+                str_contains(str_replace([' ', '×', '*'], ['x', 'x', 'x'], $search), $k) ||
+                str_contains($search, $kClean)
             ) {
                 return [$s['key'], $s['badge']];
             }
+        }
+
+        // Pass 2: size dimension numbers (120, 100, 108, 90)
+        if (str_contains($search, '120')) {
+            $match = collect($sizesList)->first(fn($s) => ($s['key'] ?? '') === '120x120');
+            if ($match) return [$match['key'], $match['badge']];
+        }
+        if (str_contains($search, '100x108') || str_contains($search, '100') || str_contains($search, '108')) {
+            $match = collect($sizesList)->first(fn($s) => in_array($s['key'] ?? '', ['100x108', '108x108'], true) || str_contains(strtolower($s['label'] ?? ''), 'king'));
+            if ($match) return [$match['key'], $match['badge']];
+        }
+        if (str_contains($search, '90')) {
+            $match = collect($sizesList)->first(fn($s) => ($s['key'] ?? '') === '90x100' || str_contains(strtolower($s['label'] ?? ''), 'queen'));
+            if ($match) return [$match['key'], $match['badge']];
+        }
+
+        // Pass 3: generic keywords (jumbo, king, queen)
+        if (str_contains($search, 'jumbo')) {
+            $match = collect($sizesList)->first(fn($s) => ($s['key'] ?? '') === '120x120');
+            if ($match) return [$match['key'], $match['badge']];
+        }
+        if (str_contains($search, 'king')) {
+            $match = collect($sizesList)->first(fn($s) => in_array($s['key'] ?? '', ['100x108', '108x108'], true) || str_contains(strtolower($s['label'] ?? ''), 'king'));
+            if ($match) return [$match['key'], $match['badge']];
+        }
+        if (str_contains($search, 'queen')) {
+            $match = collect($sizesList)->first(fn($s) => ($s['key'] ?? '') === '90x100' || str_contains(strtolower($s['label'] ?? ''), 'queen'));
+            if ($match) return [$match['key'], $match['badge']];
         }
 
         return [$sizesList[0]['key'] ?? '120x120', $sizesList[0]['badge'] ?? 'Super Jumbo 120" × 120"'];
@@ -458,7 +486,7 @@
                                                     :class="selectedVariants['{{ $cardKey }}'] == '{{ $kingVariant->id }}' ? 'border-maroon-800 bg-maroon-50 text-maroon-900 font-bold ring-1 ring-maroon-800' : 'border-light-gold text-rich-black/70 hover:border-maroon-800/40'"
                                                     class="px-2 py-1.5 rounded-lg border text-center transition-all text-xs">
                                                 <div class="font-semibold">King Size</div>
-                                                <div class="text-[10px] text-rich-black/60">108" × 108"</div>
+                                                <div class="text-[10px] text-rich-black/60">100" × 108"</div>
                                             </button>
                                         @endif
 
@@ -738,7 +766,7 @@
                     <span class="text-maroon-800 text-lg" x-text="openFaq === 1 ? '−' : '+'">+</span>
                 </div>
                 <div x-show="openFaq === 1" x-collapse class="mt-2 text-xs sm:text-sm text-rich-black/75 leading-relaxed pt-2 border-t border-light-gold/40">
-                    Each package contains 1 double bedsheet (King Size: 108" × 108" or Queen Size: 90" × 100") and 2 matching pillow covers (18" × 27") with envelope flap closures.
+                    Each package contains 1 double bedsheet (Super Jumbo: 120" × 120", King Size: 100" × 108" or Queen Size: 90" × 100") and 2 matching pillow covers (18" × 27") with envelope flap closures.
                 </div>
             </div>
 
