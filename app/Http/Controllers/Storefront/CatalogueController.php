@@ -31,8 +31,11 @@ class CatalogueController extends Controller
         $allProducts = Product::query()
             ->where('status', 'ACTIVE')
             ->whereHas('category', function ($q) {
-                $q->whereNotIn('slug', CatalogBrowsingService::SMART_LIVING_SLUGS);
+                $q->whereNotIn('slug', CatalogBrowsingService::SMART_LIVING_SLUGS)
+                  ->whereNotIn('slug', CatalogBrowsingService::BEDSHEET_SLUGS)
+                  ->where('slug', 'not like', '%bedsheet%');
             })
+            ->where('slug', 'not like', '%bedsheet%')
             ->with([
                 'category',
                 'options.values',

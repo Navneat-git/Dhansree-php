@@ -329,12 +329,23 @@
     <div id="collection-grid" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-light-gold/60">
             <div>
-                <span class="text-xs font-bold uppercase tracking-widest text-maroon-800">Jaipur Heritage Collection</span>
+                @if(!empty($activeSubcatBadge))
+                    <div class="mb-1.5 flex items-center gap-2">
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-maroon-900 border border-amber-300 shadow-2xs">
+                            🌸 {{ $activeSubcatBadge }}
+                        </span>
+                        <a href="{{ url('/jaipuri-bedsheets') }}" class="text-xs text-maroon-800 hover:underline font-semibold">
+                            (View All Bedsheets)
+                        </a>
+                    </div>
+                @else
+                    <span class="text-xs font-bold uppercase tracking-widest text-maroon-800">Jaipur Heritage Collection</span>
+                @endif
                 <h2 class="font-serif text-2xl sm:text-3xl text-rich-black mt-0.5">
-                    Handcrafted Cotton Bedsheet Designs
+                    {{ !empty($isSubcat) && !empty($category) ? $category->name : 'Handcrafted Cotton Bedsheet Designs' }}
                 </h2>
                 <p class="text-xs sm:text-sm text-rich-black/70 mt-1">
-                    Showing {{ isset($productCards) ? count($productCards) : $products->count() }} authentic Jaipuri patterns • Each double bedsheet includes 2 matching pillow covers
+                    {{ (!empty($isSubcat) && !empty($category->description)) ? $category->description : ('Showing ' . (isset($productCards) ? count($productCards) : $products->count()) . ' authentic Jaipuri patterns • Each double bedsheet includes 2 matching pillow covers') }}
                 </p>
             </div>
 

@@ -35,6 +35,12 @@ class CatalogBrowsingService
         'jaipuri-bedsheets',
         'bedsheets',
         'home-textiles',
+        'sanganeri-bedsheets',
+        'bagru-bedsheets',
+        'mughal-bedsheets',
+        'phoolkali-bedsheets',
+        'super-jumbo-bedsheets',
+        'king-size-bedsheets',
     ];
 
     /** Slugs or names identifying Smart Living / Essentials categories */

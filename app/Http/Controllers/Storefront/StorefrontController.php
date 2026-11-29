@@ -78,25 +78,37 @@ class StorefrontController extends Controller
     /**
      * Dedicated Jaipuri Bedsheets Collection Page
      */
-    public function jaipuriBedsheets(Request $request): View
+    public function jaipuriBedsheets(Request $request, ?string $subcategorySlug = null): View
     {
-        $category = Category::whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->first();
-        $catIds = Category::whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])
-            ->orWhere('parent_id', $category?->id)
+        $rootCategory = Category::whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->first();
+        $targetCategory = $rootCategory;
+        $isSubcat = false;
+
+        $slugToMatch = $subcategorySlug ?: $request->query('category');
+        if ($slugToMatch && !in_array($slugToMatch, ['jaipuri-bedsheets', 'bedsheets', 'jaipuri-cotton-bedsheets'], true)) {
+            $foundSub = Category::where('slug', $slugToMatch)->whereNull('archived_at')->first();
+            if ($foundSub) {
+                $targetCategory = $foundSub;
+                $isSubcat = true;
+            }
+        }
+
+        $allBedsheetCatIds = Category::whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])
+            ->orWhere('parent_id', $rootCategory?->id)
             ->pluck('id')
             ->filter()
             ->all();
-        if ($category && !in_array($category->id, $catIds)) {
-            $catIds[] = $category->id;
+        if ($rootCategory && !in_array($rootCategory->id, $allBedsheetCatIds)) {
+            $allBedsheetCatIds[] = $rootCategory->id;
         }
 
         $store = StoreSettings::current();
         $bedsheetSizes = $store->getBedsheetSizes();
 
-        $products = Product::where('status', \App\Enums\ProductStatus::ACTIVE)
-            ->where(function($q) use ($catIds) {
-                if (!empty($catIds)) {
-                    $q->whereIn('category_id', $catIds);
+        $allProducts = Product::where('status', \App\Enums\ProductStatus::ACTIVE)
+            ->where(function($q) use ($allBedsheetCatIds) {
+                if (!empty($allBedsheetCatIds)) {
+                    $q->whereIn('category_id', $allBedsheetCatIds);
                 }
                 $q->orWhere('slug', 'like', '%bedsheet%');
             })
@@ -115,16 +127,46 @@ class StorefrontController extends Controller
             ->orderByDesc('id')
             ->get();
 
+        $products = $allProducts;
+        $activeSubcatBadge = null;
+
+        if ($isSubcat && $targetCategory) {
+            $subProducts = $allProducts->filter(function($p) use ($targetCategory) {
+                if ($p->category_id === $targetCategory->id) {
+                    return true;
+                }
+                $tSlug = str_replace('-bedsheets', '', $targetCategory->slug);
+                $keywords = array_filter(explode('-', $tSlug));
+                $search = strtolower($p->name . ' ' . $p->slug . ' ' . ($p->short_description ?? ''));
+                foreach ($keywords as $kw) {
+                    if (strlen($kw) > 3 && str_contains($search, $kw)) {
+                        return true;
+                    }
+                }
+                return false;
+            });
+
+            if ($subProducts->isNotEmpty()) {
+                $products = $subProducts;
+                $activeSubcatBadge = $targetCategory->name;
+            } else {
+                $activeSubcatBadge = $targetCategory->name . ' • Fresh Designs Arriving Soon';
+            }
+        }
+
         $productCards = $this->catalogService->expandProductsForListing($products);
 
         return view('store.jaipuri-bedsheets', [
-            'category' => $category,
+            'category' => $targetCategory ?? $rootCategory,
+            'rootCategory' => $rootCategory,
+            'isSubcat' => $isSubcat,
+            'activeSubcatBadge' => $activeSubcatBadge,
             'products' => $products,
             'productCards' => $productCards,
             'store' => $store,
             'bedsheetSizes' => $bedsheetSizes,
-            'seoTitle' => 'Authentic Jaipuri Pure Cotton Bedsheets | Dhansree Trends',
-            'seoDescription' => 'Shop 100% pure cotton handcrafted Jaipuri bedsheets online. Discover traditional Sanganeri & Bagru handblock prints, 210 TC softness, king & queen sizes with matching pillow covers. Free shipping & COD.',
+            'seoTitle' => $targetCategory?->seo_title ?: 'Authentic Jaipuri Pure Cotton Bedsheets | Dhansree Trends',
+            'seoDescription' => $targetCategory?->seo_description ?: 'Shop 100% pure cotton handcrafted Jaipuri bedsheets online. Discover traditional Sanganeri & Bagru handblock prints, 210 TC softness, king & queen sizes with matching pillow covers. Free shipping & COD.',
         ]);
     }
 
@@ -147,9 +189,17 @@ class StorefrontController extends Controller
             return redirect()->to($redirect->destination_path, $redirect->status_code ?? 301);
         }
 
-        // Dedicated handler for Jaipuri Bedsheets
-        if (in_array($slug, ['jaipuri-bedsheets', 'bedsheets', 'jaipuri-cotton-bedsheets'], true)) {
-            return $this->jaipuriBedsheets($request);
+        // Dedicated handler for Jaipuri Bedsheets & all bedsheet subcategories
+        $bedsheetRoot = Category::whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->first();
+        $isBedsheetCategory = in_array($slug, ['jaipuri-bedsheets', 'bedsheets', 'jaipuri-cotton-bedsheets'], true);
+        if (!$isBedsheetCategory && $bedsheetRoot) {
+            $cat = Category::where('slug', $slug)->first();
+            if ($cat && ($cat->parent_id === $bedsheetRoot->id || str_contains($cat->slug, 'bedsheet'))) {
+                $isBedsheetCategory = true;
+            }
+        }
+        if ($isBedsheetCategory) {
+            return $this->jaipuriBedsheets($request, $slug);
         }
 
         // 2. Redirect non-women's fashion categories to homepage (only direct product links remain accessible)

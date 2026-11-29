@@ -1079,89 +1079,106 @@
                        class="px-6 py-3.5 rounded-xl text-xs sm:text-sm font-semibold uppercase tracking-wider transition-all shadow-sm flex items-center gap-1.5"
                        style="background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(245, 158, 11, 0.45); color: #fde68a;">
                         <span>Starting from</span>
-                        <strong class="text-white">₹699</strong>
+                        <strong class="text-white">₹1,039</strong>
                     </a>
                 </div>
             </div>
 
             <!-- Right Preview Showcase Grid -->
             <div class="lg:col-span-5">
+                @php
+                    $activeBedsheetProducts = \App\Models\Product::with(['images', 'variants.optionValues.option', 'category'])
+                        ->where('status', \App\Enums\ProductStatus::ACTIVE)
+                        ->where(function($q) {
+                            $q->whereHas('category', fn($cq) => $cq->whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->orWhere('slug', 'like', '%bedsheet%'))
+                              ->orWhere('slug', 'like', '%bedsheet%');
+                        })
+                        ->whereDoesntHave('category', function($q) {
+                            $q->whereIn('slug', ['home-essentials', 'smart-gadgets', 'mobile-accessories', 'car-accessories', 'kitchen-essentials', 'home-and-lifestyle'])
+                              ->where('slug', 'not like', '%bedsheet%');
+                        })
+                        ->orderBy('ranking')
+                        ->orderByDesc('id')
+                        ->take(4)
+                        ->get();
+                @endphp
                 <div class="grid grid-cols-2 gap-3 sm:gap-4">
-                    <a href="{{ url('/product/jaipuri-sanganeri-indigo-floral-cotton-bedsheet') }}"
-                       class="group relative rounded-2xl overflow-hidden shadow-lg transition-all hover:scale-[1.02]"
-                       style="background: #180305; border: 1.5px solid rgba(212, 175, 55, 0.4);">
-                        <div class="aspect-4/3 overflow-hidden bg-rose-950">
-                            <img src="{{ asset('media/bedsheets/sanganeri_indigo.webp') }}"
-                                 alt="Sanganeri Indigo Floral Pure Cotton Bedsheet"
-                                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                 loading="lazy">
-                        </div>
-                        <div class="p-2.5 sm:p-3" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.8) 0%, rgba(12, 1, 2, 0.96) 100%);">
-                            <span class="text-[10px] font-bold uppercase tracking-wider block" style="color: #fde68a;">Sanganeri Print</span>
-                            <h4 class="text-xs font-bold text-white truncate mt-0.5">Indigo Floral King Bedsheet</h4>
-                            <div class="flex items-center justify-between mt-1 text-[11px]">
-                                <span class="font-bold" style="color: #fbbf24;">₹799 <span class="line-through text-white/50 text-[10px]">₹1,599</span></span>
-                                <span class="font-semibold text-[10px] group-hover:translate-x-0.5 transition-transform" style="color: #fde68a;">View ➔</span>
-                            </div>
-                        </div>
-                    </a>
+                    @foreach($activeBedsheetProducts as $bProduct)
+                        @php
+                            $bVariant = $bProduct->variants->first();
+                            $bRawPrice = $bVariant?->price_rupees ?? $bProduct->price_rupees ?? 1299;
+                            $bRawMrp = $bVariant?->mrp_rupees ?? $bProduct->mrp_rupees ?? 1799;
+                            $bPriceCalc = $store->calculateDiscountedPrice($bRawPrice, $bRawMrp);
 
-                    <a href="{{ url('/product/jaipuri-bagru-crimson-maroon-cotton-bedsheet') }}"
-                       class="group relative rounded-2xl overflow-hidden shadow-lg transition-all hover:scale-[1.02]"
-                       style="background: #180305; border: 1.5px solid rgba(212, 175, 55, 0.4);">
-                        <div class="aspect-4/3 overflow-hidden bg-rose-950">
-                            <img src="{{ asset('media/bedsheets/bagru_maroon.webp') }}"
-                                 alt="Bagru Crimson Maroon Pure Cotton Bedsheet"
-                                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                 loading="lazy">
-                        </div>
-                        <div class="p-2.5 sm:p-3" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.8) 0%, rgba(12, 1, 2, 0.96) 100%);">
-                            <span class="text-[10px] font-bold uppercase tracking-wider block" style="color: #fde68a;">Bagru Motif</span>
-                            <h4 class="text-xs font-bold text-white truncate mt-0.5">Maroon &amp; Beige Boota</h4>
-                            <div class="flex items-center justify-between mt-1 text-[11px]">
-                                <span class="font-bold" style="color: #fbbf24;">₹799 <span class="line-through text-white/50 text-[10px]">₹1,599</span></span>
-                                <span class="font-semibold text-[10px] group-hover:translate-x-0.5 transition-transform" style="color: #fde68a;">View ➔</span>
-                            </div>
-                        </div>
-                    </a>
+                            $bImgUrl = $bProduct->images->first()?->url ?? asset('media/bedsheets/banner.webp');
+                            $bSearchText = strtolower($bProduct->name . ' ' . $bProduct->slug . ' ' . ($bProduct->short_description ?? ''));
 
-                    <a href="{{ url('/product/royal-mughal-mustard-gold-cotton-bedsheet') }}"
-                       class="group relative rounded-2xl overflow-hidden shadow-lg transition-all hover:scale-[1.02]"
-                       style="background: #180305; border: 1.5px solid rgba(212, 175, 55, 0.4);">
-                        <div class="aspect-4/3 overflow-hidden bg-rose-950">
-                            <img src="{{ asset('media/bedsheets/mughal_gold.webp') }}"
-                                 alt="Mughal Mustard Gold Pure Cotton Bedsheet"
-                                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                 loading="lazy">
-                        </div>
-                        <div class="p-2.5 sm:p-3" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.8) 0%, rgba(12, 1, 2, 0.96) 100%);">
-                            <span class="text-[10px] font-bold uppercase tracking-wider block" style="color: #fde68a;">Mughal Boota</span>
-                            <h4 class="text-xs font-bold text-white truncate mt-0.5">Mustard Gold &amp; Green</h4>
-                            <div class="flex items-center justify-between mt-1 text-[11px]">
-                                <span class="font-bold" style="color: #fbbf24;">₹799 <span class="line-through text-white/50 text-[10px]">₹1,599</span></span>
-                                <span class="font-semibold text-[10px] group-hover:translate-x-0.5 transition-transform" style="color: #fde68a;">View ➔</span>
-                            </div>
-                        </div>
-                    </a>
+                            if (str_contains($bSearchText, '120')) {
+                                $bTag = 'Super Jumbo 120" × 120"';
+                            } elseif (str_contains($bSearchText, '100x108') || str_contains($bSearchText, '108') || str_contains($bSearchText, 'king')) {
+                                $bTag = 'King Size 100" × 108"';
+                            } elseif (str_contains($bSearchText, 'phookali') || str_contains($bSearchText, 'phoolkali')) {
+                                $bTag = 'Phoolkali Floral';
+                            } elseif (str_contains($bSearchText, 'sanganeri')) {
+                                $bTag = 'Sanganeri Print';
+                            } else {
+                                $bTag = 'Pure Cotton';
+                            }
 
-                    <a href="{{ url('/product/jaipur-gulab-pink-mint-sanganeri-bedsheet') }}"
-                       class="group relative rounded-2xl overflow-hidden shadow-lg transition-all hover:scale-[1.02]"
-                       style="background: #180305; border: 1.5px solid rgba(212, 175, 55, 0.4);">
-                        <div class="aspect-4/3 overflow-hidden bg-rose-950">
-                            <img src="{{ asset('media/bedsheets/jaipur_pink.webp') }}"
-                                 alt="Jaipur Pink Gulab Pure Cotton Bedsheet"
-                                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                 loading="lazy">
-                        </div>
-                        <div class="p-2.5 sm:p-3" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.8) 0%, rgba(12, 1, 2, 0.96) 100%);">
-                            <span class="text-[10px] font-bold uppercase tracking-wider block" style="color: #fde68a;">Sanganeri Jaal</span>
-                            <h4 class="text-xs font-bold text-white truncate mt-0.5">Pink Rose &amp; Mint Jaal</h4>
-                            <div class="flex items-center justify-between mt-1 text-[11px]">
-                                <span class="font-bold" style="color: #fbbf24;">₹799 <span class="line-through text-white/50 text-[10px]">₹1,599</span></span>
-                                <span class="font-semibold text-[10px] group-hover:translate-x-0.5 transition-transform" style="color: #fde68a;">View ➔</span>
+                            $bTitle = \Illuminate\Support\Str::limit($bProduct->name, 28);
+                            if (str_contains($bSearchText, 'super jumbo')) {
+                                $bTitle = 'Super Jumbo Cotton Bedsheet';
+                            } elseif ($bProduct->id === 61 || str_contains($bProduct->slug, 'with-pillow-cover')) {
+                                $bTitle = 'Phoolkali Floral King Bedsheet';
+                            } elseif ($bProduct->id === 60 || str_contains($bProduct->slug, 'super-king-bedsheet-set-100x108-inch')) {
+                                $bTitle = 'Phoolkali Festive Bedding Set';
+                            }
+                        @endphp
+                        <a href="{{ url('/product/' . $bProduct->slug) }}"
+                           class="group relative rounded-2xl overflow-hidden shadow-lg transition-all hover:scale-[1.02]"
+                           style="background: #180305; border: 1.5px solid rgba(212, 175, 55, 0.4);">
+                            <div class="aspect-4/3 overflow-hidden bg-rose-950">
+                                <img src="{{ $bImgUrl }}"
+                                     alt="{{ $bProduct->name }}"
+                                     class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                     loading="lazy">
                             </div>
-                        </div>
-                    </a>
+                            <div class="p-2.5 sm:p-3" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.8) 0%, rgba(12, 1, 2, 0.96) 100%);">
+                                <span class="text-[10px] font-bold uppercase tracking-wider block" style="color: #fde68a;">{{ $bTag }}</span>
+                                <h4 class="text-xs font-bold text-white truncate mt-0.5" title="{{ $bProduct->name }}">{{ $bTitle }}</h4>
+                                <div class="flex items-center justify-between mt-1 text-[11px]">
+                                    <span class="font-bold" style="color: #fbbf24;">{{ $bPriceCalc['formatted_price'] }} <span class="line-through text-white/50 text-[10px]">{{ $bPriceCalc['formatted_mrp'] }}</span></span>
+                                    <span class="font-semibold text-[10px] group-hover:translate-x-0.5 transition-transform" style="color: #fde68a;">View ➔</span>
+                                </div>
+                            </div>
+                        </a>
+                    @endforeach
+
+                    @if($activeBedsheetProducts->count() < 4)
+                        <a href="{{ url('/jaipuri-bedsheets') }}"
+                           class="group relative rounded-2xl overflow-hidden shadow-lg transition-all hover:scale-[1.02]"
+                           style="background: #180305; border: 1.5px solid rgba(212, 175, 55, 0.4);">
+                            <div class="aspect-4/3 overflow-hidden bg-rose-950 relative">
+                                <img src="{{ asset('media/bedsheets/banner.webp') }}"
+                                     alt="Explore Jaipuri Bedsheets Collection"
+                                     class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                     loading="lazy">
+                                <div class="absolute inset-0 bg-maroon-950/40 flex items-center justify-center">
+                                    <span class="px-3 py-1 rounded-full text-[11px] font-bold text-amber-300 bg-black/60 backdrop-blur-xs border border-amber-400/40 shadow-sm">
+                                        ✨ 26+ Designs
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="p-2.5 sm:p-3" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.8) 0%, rgba(12, 1, 2, 0.96) 100%);">
+                                <span class="text-[10px] font-bold uppercase tracking-wider block" style="color: #fde68a;">Jaipuri Heritage</span>
+                                <h4 class="text-xs font-bold text-white truncate mt-0.5">Explore All Designs &amp; Sizes</h4>
+                                <div class="flex items-center justify-between mt-1 text-[11px]">
+                                    <span class="font-bold" style="color: #fbbf24;">From ₹1,039</span>
+                                    <span class="font-semibold text-[10px] group-hover:translate-x-0.5 transition-transform" style="color: #fde68a;">View All ➔</span>
+                                </div>
+                            </div>
+                        </a>
+                    @endif
                 </div>
             </div>
         </div>
