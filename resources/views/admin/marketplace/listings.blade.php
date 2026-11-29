@@ -5,6 +5,77 @@
 @section('content')
 <div class="max-w-7xl mx-auto space-y-6" x-data="{
     copied: false,
+    selectedProductIds: {{ \Illuminate\Support\Js::from($products->take(1)->pluck('id')->map(fn($id) => (string)$id)->values()) }},
+    productSearch: '',
+    fileName: '',
+    isSubmitting: false,
+    downloadDone: false,
+    products: {{ \Illuminate\Support\Js::from($products->map(fn($p) => [
+        'id' => (string)$p->id,
+        'name' => $p->name,
+        'image' => $p->primary_image_url ?: '/assets/images/placeholder.png',
+        'variants_count' => $p->variants->count(),
+        'sizes' => $p->variants->map(fn($v) => $v->size_option ?: $v->display_option_label)->filter()->values()->all(),
+        'price' => $p->variants->first()?->price_rupees ? '₹' . number_format($p->variants->first()->price_rupees) : '₹1,499',
+        'sku' => $p->variants->first()?->sku ?? ('DSICF-' . $p->id),
+    ])) }},
+    isSelected(id) {
+        return this.selectedProductIds.map(String).includes(String(id));
+    },
+    toggleProduct(id) {
+        const sId = String(id);
+        if (this.isSelected(sId)) {
+            this.selectedProductIds = this.selectedProductIds.filter(x => String(x) !== sId);
+        } else {
+            this.selectedProductIds.push(sId);
+        }
+    },
+    selectAll() {
+        this.selectedProductIds = this.products.map(p => String(p.id));
+    },
+    deselectAll() {
+        this.selectedProductIds = [];
+    },
+    selectAllFiltered() {
+        const ids = this.filteredProducts.map(p => String(p.id));
+        this.selectedProductIds = Array.from(new Set([...this.selectedProductIds.map(String), ...ids]));
+    },
+    deselectAllFiltered() {
+        const filterIds = new Set(this.filteredProducts.map(p => String(p.id)));
+        this.selectedProductIds = this.selectedProductIds.filter(id => !filterIds.has(String(id)));
+    },
+    get isAllFilteredSelected() {
+        return this.filteredProducts.length > 0 && this.filteredProducts.every(p => this.isSelected(p.id));
+    },
+    get filteredProducts() {
+        if (!this.productSearch.trim()) return this.products;
+        const q = this.productSearch.toLowerCase();
+        return this.products.filter(p => 
+            p.name.toLowerCase().includes(q) || 
+            String(p.id).includes(q) || 
+            (p.sku && p.sku.toLowerCase().includes(q))
+        );
+    },
+    get selectedProductsList() {
+        return this.products.filter(p => this.isSelected(p.id));
+    },
+    get totalSelectedVariants() {
+        return this.selectedProductsList.reduce((sum, p) => sum + (p.variants_count || 0), 0);
+    },
+    get currentProduct() {
+        return this.selectedProductsList[0] || this.products[0] || null;
+    },
+    onFileChange(e) {
+        const f = e.target.files[0];
+        this.fileName = f ? f.name : '';
+        this.downloadDone = false;
+    },
+    scrollToTemplate() {
+        const el = document.getElementById('flipkart-template-card');
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth' });
+        }
+    },
     async copyTable() {
         try {
             const url = '{{ route('admin.marketplace.copy') }}?template={{ $selectedTemplate?->id }}&category_id={{ $filters['category_id'] ?? '' }}&q={{ urlencode($filters['search'] ?? '') }}';
@@ -92,34 +163,7 @@
     </div>
 
     @if($selectedTemplate?->platform === 'FLIPKART')
-        <div class="rounded-2xl border-2 border-blue-200 bg-gradient-to-br from-blue-50/60 via-white to-sky-50/40 p-5 shadow-xs space-y-5"
-             x-data="{
-                selectedProductId: '{{ $products->first()?->id ?? '' }}',
-                fileName: '',
-                isSubmitting: false,
-                downloadDone: false,
-                products: {{ \Illuminate\Support\Js::from($products->map(fn($p) => [
-                    'id' => (string)$p->id,
-                    'name' => $p->name,
-                    'image' => $p->primary_image_url ?: '/assets/images/placeholder.png',
-                    'variants_count' => $p->variants->count(),
-                    'sizes' => $p->variants->map(fn($v) => $v->size_option ?: $v->display_option_label)->filter()->values()->all(),
-                    'price' => $p->variants->first()?->price_rupees ? '₹' . number_format($p->variants->first()->price_rupees) : '₹1,499',
-                    'sku' => $p->variants->first()?->sku ?? ('DSICF-' . $p->id),
-                ])) }},
-                currentProduct: null,
-                init() {
-                    this.updateCurrent();
-                },
-                updateCurrent() {
-                    this.currentProduct = this.products.find(p => String(p.id) === String(this.selectedProductId)) || this.products[0] || null;
-                },
-                onFileChange(e) {
-                    const f = e.target.files[0];
-                    this.fileName = f ? f.name : '';
-                    this.downloadDone = false;
-                }
-             }">
+        <div id="flipkart-template-card" class="rounded-2xl border-2 border-blue-200 bg-gradient-to-br from-blue-50/60 via-white to-sky-50/40 p-5 shadow-xs space-y-5">
 
             <!-- Header -->
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-blue-100 pb-4">
@@ -135,7 +179,7 @@
                             </span>
                         </h2>
                         <p class="text-xs text-slate-500 mt-0.5">
-                            Upload a fresh blank template from Flipkart Seller Hub and choose any catalog product. We inject compliant attributes, direct JPEG URLs, and size variants while preserving Flipkart's unique Request ID.
+                            Upload a fresh blank template from Flipkart Seller Hub and select single or multiple catalog products. We inject compliant attributes, direct JPEG URLs, and size variants grouped by product while preserving Flipkart's unique Request ID.
                         </p>
                     </div>
                 </div>
@@ -165,23 +209,73 @@
             <form method="POST" action="{{ route('admin.marketplace.flipkart-populate') }}" enctype="multipart/form-data"
                   @submit="isSubmitting = true; setTimeout(() => { isSubmitting = false; downloadDone = true; }, 4000)">
                 @csrf
+                <template x-for="pid in selectedProductIds" :key="pid">
+                    <input type="hidden" name="product_ids[]" :value="pid">
+                </template>
+                <input type="hidden" name="product_id" :value="selectedProductIds[0] || ''">
+
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                     
                     <!-- Left: Inputs (7 cols) -->
                     <div class="lg:col-span-7 space-y-4">
-                        <!-- Step 1: Select Product -->
-                        <div>
-                            <label class="block text-xs font-bold text-slate-800 mb-1.5">
-                                Step 1: Select Product from Catalogue <span class="text-rose-500">*</span>
-                            </label>
-                            <select name="product_id" x-model="selectedProductId" @change="updateCurrent()" required
-                                    class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 shadow-2xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                                @foreach($products as $prod)
-                                    <option value="{{ $prod->id }}">
-                                        #{{ $prod->id }} - {{ $prod->name }} ({{ $prod->variants->count() }} variants)
-                                    </option>
-                                @endforeach
-                            </select>
+                        <!-- Step 1: Select Products (Multi-Select with Search & Checkboxes) -->
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between">
+                                <label class="block text-xs font-bold text-slate-800">
+                                    Step 1: Select Product(s) from Catalogue <span class="text-rose-500">*</span>
+                                    <span class="ml-1 text-[11px] font-semibold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full"
+                                          x-text="selectedProductIds.length + ' of ' + products.length + ' selected'"></span>
+                                </label>
+                                <div class="flex items-center gap-2 text-xs">
+                                    <button type="button" @click="selectAllFiltered()" class="text-blue-600 hover:text-blue-800 font-semibold hover:underline text-[11px]">
+                                        Select All
+                                    </button>
+                                    <span class="text-slate-300">&bull;</span>
+                                    <button type="button" @click="deselectAllFiltered()" class="text-slate-500 hover:text-slate-800 font-semibold hover:underline text-[11px]">
+                                        Clear
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Search filter box inside Step 1 -->
+                            <div class="relative">
+                                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                                <input type="text" x-model="productSearch" placeholder="Filter by product name, SKU or #ID..."
+                                       class="w-full pl-9 pr-8 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-2xs">
+                                <button type="button" x-show="productSearch" @click="productSearch = ''" class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold">&times;</button>
+                            </div>
+
+                            <!-- Scrollable Product Checklist -->
+                            <div class="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 bg-white shadow-2xs">
+                                <template x-for="prod in filteredProducts" :key="prod.id">
+                                    <label class="flex items-center gap-3 p-2.5 hover:bg-blue-50/50 cursor-pointer transition-colors"
+                                           :class="isSelected(prod.id) ? 'bg-blue-50/70 border-l-4 border-l-blue-600 pl-2' : ''">
+                                        <input type="checkbox"
+                                               :value="prod.id"
+                                               :checked="isSelected(prod.id)"
+                                               @change="toggleProduct(prod.id)"
+                                               class="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer">
+                                        <img :src="prod.image" :alt="prod.name"
+                                             class="w-9 h-9 object-cover rounded-md border border-slate-200 shrink-0 bg-slate-50">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center gap-1.5">
+                                                <span class="text-[10px] font-mono font-bold text-slate-400" x-text="'#' + prod.id"></span>
+                                                <span class="text-xs font-bold text-slate-800 truncate" x-text="prod.name"></span>
+                                            </div>
+                                            <div class="flex items-center gap-2 text-[10px] text-slate-500 mt-0.5">
+                                                <span class="font-mono" x-text="prod.sku"></span>
+                                                <span>&bull;</span>
+                                                <span class="font-bold text-emerald-700" x-text="prod.price"></span>
+                                            </div>
+                                        </div>
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 shrink-0"
+                                              x-text="prod.variants_count + ' variants'"></span>
+                                    </label>
+                                </template>
+                                <div x-show="filteredProducts.length === 0" class="p-6 text-center text-xs text-slate-400">
+                                    No products found matching "<span x-text="productSearch"></span>".
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Step 2: Upload Blank Flipkart Template -->
@@ -217,12 +311,17 @@
 
                         <!-- Submit Button -->
                         <div class="pt-1">
-                            <button type="submit" :disabled="isSubmitting"
-                                    class="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all disabled:opacity-70 disabled:cursor-not-allowed">
+                            <button type="submit" :disabled="isSubmitting || selectedProductIds.length === 0"
+                                    class="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all disabled:opacity-60 disabled:cursor-not-allowed">
                                 <template x-if="!isSubmitting">
                                     <span class="inline-flex items-center gap-2">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                                        <span>Auto-Fill & Download Flipkart Excel (.xls)</span>
+                                        <span x-show="selectedProductIds.length > 0">
+                                            Auto-Fill & Download Flipkart Excel (<span x-text="selectedProductIds.length"></span> Products &bull; <span x-text="totalSelectedVariants"></span> Variants)
+                                        </span>
+                                        <span x-show="selectedProductIds.length === 0">
+                                            Select Products Above to Download (.xls)
+                                        </span>
                                     </span>
                                 </template>
                                 <template x-if="isSubmitting">
@@ -237,48 +336,83 @@
 
                     <!-- Right: Product Preview Card (5 cols) -->
                     <div class="lg:col-span-5 bg-white rounded-xl border border-blue-100 p-4 shadow-2xs space-y-3">
-                        <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                            Selected Product Preview
+                        <div class="flex items-center justify-between">
+                            <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                Selection Preview
+                            </div>
+                            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700"
+                                  x-text="selectedProductIds.length + ' Product(s) &bull; ' + totalSelectedVariants + ' Variants'"></span>
                         </div>
 
-                        <template x-if="currentProduct">
-                            <div class="space-y-3">
-                                <div class="flex items-center gap-3">
-                                    <img :src="currentProduct.image" :alt="currentProduct.name"
-                                         class="w-14 h-14 object-cover rounded-lg border border-slate-200 shrink-0 shadow-2xs">
-                                    <div class="min-w-0 flex-1">
-                                        <h4 class="text-xs font-bold text-slate-900 truncate" x-text="currentProduct.name"></h4>
-                                        <div class="flex items-center gap-2 mt-1">
-                                            <span class="text-xs font-extrabold text-blue-700" x-text="currentProduct.price"></span>
-                                            <span class="text-[10px] text-slate-400 font-mono truncate" x-text="currentProduct.sku"></span>
-                                        </div>
-                                    </div>
-                                </div>
+                        <!-- Empty State -->
+                        <div x-show="selectedProductIds.length === 0" class="py-10 text-center space-y-2">
+                            <svg class="w-10 h-10 text-slate-300 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                            <div class="text-xs font-bold text-slate-600">No Products Selected</div>
+                            <p class="text-[11px] text-slate-400 max-w-xs mx-auto">Please check at least one product from Step 1 or from the listing table below.</p>
+                        </div>
 
-                                <div>
-                                    <div class="text-[10px] font-semibold text-slate-600 mb-1">
-                                        Variants to inject (<span x-text="currentProduct.variants_count"></span> sizes):
-                                    </div>
-                                    <div class="flex flex-wrap gap-1.5">
-                                        <template x-for="sz in currentProduct.sizes" :key="sz">
-                                            <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold" x-text="sz"></span>
-                                        </template>
-                                    </div>
-                                </div>
-
-                                <div class="rounded-lg bg-slate-50 p-2.5 text-[10px] text-slate-600 space-y-1 border border-slate-200/60">
-                                    <div class="font-bold text-slate-700">QC Guaranteed Values:</div>
-                                    <div class="grid grid-cols-2 gap-x-2 gap-y-0.5">
-                                        <div>• Fabric: <span class="font-bold text-slate-800">Pure Cotton</span></div>
-                                        <div>• SLA: <span class="font-bold text-slate-800">2 Days (In-stock)</span></div>
-                                        <div>• Fulfillment: <span class="font-bold text-slate-800">Seller</span></div>
-                                        <div>• Shipping: <span class="font-bold text-slate-800">Flipkart</span></div>
-                                        <div>• Dimensions: <span class="font-bold text-slate-800">30x25x4 cm</span></div>
-                                        <div>• Weight: <span class="font-bold text-slate-800">0.25 kg</span></div>
+                        <!-- Single Product Preview (selectedProductIds.length === 1) -->
+                        <div x-show="selectedProductIds.length === 1 && currentProduct" class="space-y-3">
+                            <div class="flex items-center gap-3">
+                                <img :src="currentProduct?.image" :alt="currentProduct?.name"
+                                     class="w-14 h-14 object-cover rounded-lg border border-slate-200 shrink-0 shadow-2xs">
+                                <div class="min-w-0 flex-1">
+                                    <h4 class="text-xs font-bold text-slate-900 truncate" x-text="currentProduct?.name"></h4>
+                                    <div class="flex items-center gap-2 mt-1">
+                                        <span class="text-xs font-extrabold text-blue-700" x-text="currentProduct?.price"></span>
+                                        <span class="text-[10px] text-slate-400 font-mono truncate" x-text="currentProduct?.sku"></span>
                                     </div>
                                 </div>
                             </div>
-                        </template>
+
+                            <div>
+                                <div class="text-[10px] font-semibold text-slate-600 mb-1">
+                                    Variants to inject (<span x-text="currentProduct?.variants_count"></span> sizes):
+                                </div>
+                                <div class="flex flex-wrap gap-1.5">
+                                    <template x-for="sz in currentProduct?.sizes || []" :key="sz">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold" x-text="sz"></span>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Multiple Products Preview (selectedProductIds.length > 1) -->
+                        <div x-show="selectedProductIds.length > 1" class="space-y-2.5">
+                            <div class="text-[10px] font-semibold text-slate-600">
+                                Products in this Bulk Batch:
+                            </div>
+                            <div class="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                                <template x-for="prod in selectedProductsList" :key="prod.id">
+                                    <div class="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/70 text-xs">
+                                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                                            <img :src="prod.image" class="w-7 h-7 object-cover rounded shrink-0 border border-slate-200">
+                                            <span class="truncate font-semibold text-slate-800" x-text="'#' + prod.id + ' ' + prod.name"></span>
+                                        </div>
+                                        <div class="flex items-center gap-2 ml-2 shrink-0">
+                                            <span class="text-[10px] font-bold text-blue-700" x-text="prod.variants_count + ' var'"></span>
+                                            <button type="button" @click="toggleProduct(prod.id)" class="text-slate-400 hover:text-rose-600 text-xs font-bold leading-none">&times;</button>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                            <div class="p-2 rounded-lg bg-blue-50/70 border border-blue-200/80 text-[11px] text-blue-900 leading-snug">
+                                <strong>Bulk Grouping Guarantee:</strong> Each product gets its own Flipkart Group ID (e.g. <code>GRP_DS_50</code>, <code>GRP_DS_54</code>) so variants remain grouped by size without SKU conflicts.
+                            </div>
+                        </div>
+
+                        <!-- QC Guaranteed Values Box -->
+                        <div x-show="selectedProductIds.length > 0" class="rounded-lg bg-slate-50 p-2.5 text-[10px] text-slate-600 space-y-1 border border-slate-200/60">
+                            <div class="font-bold text-slate-700">QC Guaranteed Values:</div>
+                            <div class="grid grid-cols-2 gap-x-2 gap-y-0.5">
+                                <div>• Fabric: <span class="font-bold text-slate-800">Pure Cotton</span></div>
+                                <div>• SLA: <span class="font-bold text-slate-800">2 Days (In-stock)</span></div>
+                                <div>• Fulfillment: <span class="font-bold text-slate-800">Seller</span></div>
+                                <div>• Shipping: <span class="font-bold text-slate-800">Flipkart</span></div>
+                                <div>• Dimensions: <span class="font-bold text-slate-800">30x25x4 cm</span></div>
+                                <div>• Weight: <span class="font-bold text-slate-800">0.25 kg</span></div>
+                            </div>
+                        </div>
                     </div>
 
                 </div>
@@ -363,6 +497,34 @@
         </div>
     </div>
 
+    <!-- Bulk Selection Action Banner -->
+    <div x-show="selectedProductIds.length > 0" x-cloak
+         class="sticky top-2 z-30 flex items-center justify-between p-3 bg-blue-600 text-white rounded-xl shadow-lg border border-blue-700 transition-all">
+        <div class="flex items-center gap-3">
+            <span class="flex h-2.5 w-2.5 relative">
+                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            </span>
+            <div class="text-xs font-semibold">
+                <strong x-text="selectedProductIds.length"></strong> product(s) selected
+                (<span x-text="totalSelectedVariants"></span> variants)
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            @if($selectedTemplate?->platform === 'FLIPKART')
+                <button type="button" @click="scrollToTemplate()"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-blue-700 hover:bg-blue-50 text-xs font-bold shadow-xs transition-colors">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
+                    <span>Attach Flipkart Template & Download (.xls)</span>
+                </button>
+            @endif
+            <button type="button" @click="deselectAll()"
+                    class="px-2.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium transition-colors">
+                Clear
+            </button>
+        </div>
+    </div>
+
     <!-- Listing Table Preview -->
     <div class="rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
@@ -383,7 +545,14 @@
             <table class="w-full text-left border-collapse text-xs whitespace-nowrap">
                 <thead class="bg-slate-100/90 text-slate-700 font-bold sticky top-0 z-10 border-b border-slate-200">
                     <tr>
-                        <th class="p-3 border-r border-slate-200 sticky left-0 bg-slate-100 z-20 shadow-xs">Status</th>
+                        <th class="p-3 border-r border-slate-200 sticky left-0 bg-slate-100 z-20 shadow-xs w-10 text-center">
+                            <input type="checkbox"
+                                   @change="isAllFilteredSelected ? deselectAll() : selectAll()"
+                                   :checked="isAllFilteredSelected"
+                                   title="Select or deselect all products"
+                                   class="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer">
+                        </th>
+                        <th class="p-3 border-r border-slate-200">Status</th>
                         @foreach($columns as $col)
                             <th class="p-3 border-r border-slate-200">
                                 <div class="flex items-center gap-1.5">
@@ -399,8 +568,17 @@
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     @forelse($rows as $r)
-                        <tr class="hover:bg-amber-50/30 transition-colors">
-                            <td class="p-3 border-r border-slate-200 sticky left-0 bg-white z-10 shadow-xs">
+                        <tr class="transition-colors hover:bg-amber-50/30"
+                            :class="isSelected('{{ $r['product_id'] }}') ? 'bg-blue-50/50' : ''">
+                            <td class="p-3 border-r border-slate-200 sticky left-0 bg-white z-10 shadow-xs text-center"
+                                :class="isSelected('{{ $r['product_id'] }}') ? '!bg-blue-100/70' : ''">
+                                <input type="checkbox"
+                                       value="{{ $r['product_id'] }}"
+                                       :checked="isSelected('{{ $r['product_id'] }}')"
+                                       @change="toggleProduct('{{ $r['product_id'] }}')"
+                                       class="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer">
+                            </td>
+                            <td class="p-3 border-r border-slate-200">
                                 @if($r['is_ready'])
                                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                         <span class="w-1 h-1 rounded-full bg-emerald-500"></span>
@@ -433,7 +611,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ count($columns) + 1 }}" class="p-12 text-center text-slate-400">
+                            <td colspan="{{ count($columns) + 2 }}" class="p-12 text-center text-slate-400">
                                 No products found matching your current filter.
                             </td>
                         </tr>
