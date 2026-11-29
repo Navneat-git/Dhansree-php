@@ -260,7 +260,7 @@ class CatalogBrowsingService
                    ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', self::BEDSHEET_SLUGS)->orWhere('slug', 'like', '%bedsheet%'));
             })
             ->where(function (Builder $pq) {
-                $pq->whereNotIn('category_id', [11, 13])
+                $pq->where('category_id', '!=', 13)
                    ->where('slug', 'not like', '%bedsheet%')
                    ->where('name', 'not like', '%bedsheet%');
             });

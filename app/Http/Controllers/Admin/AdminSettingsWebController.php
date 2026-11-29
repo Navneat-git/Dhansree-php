@@ -115,10 +115,10 @@ class AdminSettingsWebController extends Controller
                     $settings->bedsheet_shipping_fee_paise = (int) round(((float) $request->input('bedsheet_shipping_fee_rupees')) * 100);
                     // Keep bedsheet category and products synced with the master setting
                     if (Schema::hasColumn('categories', 'shipping_fee_paise')) {
-                        \App\Models\Category::where('id', 11)->orWhere('slug', 'jaipuri-bedsheets')->update(['shipping_fee_paise' => $settings->bedsheet_shipping_fee_paise]);
+                        \App\Models\Category::whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->update(['shipping_fee_paise' => $settings->bedsheet_shipping_fee_paise]);
                     }
                     if (Schema::hasColumn('products', 'shipping_fee_paise')) {
-                        \App\Models\Product::where('category_id', 11)->orWhere('slug', 'like', '%bedsheet%')->update(['shipping_fee_paise' => $settings->bedsheet_shipping_fee_paise]);
+                        \App\Models\Product::whereHas('category', fn($q) => $q->whereIn('slug', ['jaipuri-bedsheets', 'bedsheets']))->orWhere('slug', 'like', '%bedsheet%')->update(['shipping_fee_paise' => $settings->bedsheet_shipping_fee_paise]);
                     }
                 }
                 if ($request->has('bedsheet_free_shipping_threshold_rupees')) {

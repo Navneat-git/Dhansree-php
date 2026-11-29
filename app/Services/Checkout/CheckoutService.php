@@ -113,10 +113,7 @@ class CheckoutService
             $subtotalPaise += $lineSubtotal;
             $itemCount += $qty;
 
-            $isBedsheet = ((int) $variant->product->category_id === 11)
-                || str_contains(strtolower($variant->product->category?->slug ?? ''), 'bedsheet')
-                || str_contains(strtolower($variant->product->slug ?? ''), 'bedsheet')
-                || str_contains(strtolower($variant->product->name ?? ''), 'bedsheet');
+            $isBedsheet = $variant->product->isBedsheet();
 
             $itemShippingFee = $variant->product->shipping_fee_paise
                 ?? $variant->product->category?->shipping_fee_paise;

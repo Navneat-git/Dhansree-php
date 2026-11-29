@@ -144,4 +144,38 @@ class BedsheetSizeFilterTest extends TestCase
         $detailResponse->assertSee($expectedFormattedPrice);
         $detailResponse->assertSee("{$expectedDiscountPct}% OFF");
     }
+
+    public function test_home_essentials_and_gadgets_products_do_not_show_on_bedsheet_page(): void
+    {
+        $homeEssentialsCat = Category::firstOrCreate(
+            ['slug' => 'home-essentials'],
+            ['name' => 'Home Essentials', 'is_visible' => true]
+        );
+
+        $rack = Product::create([
+            'name' => '5 Layer Folding Clothes Storage Racks Maximize Closet Space',
+            'slug' => '5-layer-folding-clothes-storage-racks-' . uniqid(),
+            'category_id' => $homeEssentialsCat->id,
+            'card_shape' => 'SQUARE',
+            'status' => ProductStatus::ACTIVE,
+            'published_at' => now(),
+        ]);
+
+        ProductVariant::create([
+            'product_id' => $rack->id,
+            'sku' => 'DS-RACK-' . uniqid(),
+            'price_paise' => 47900,
+            'mrp_paise' => 149900,
+            'option_signature' => 'default',
+            'position' => 0,
+        ]);
+
+        $this->assertFalse($rack->isBedsheet());
+
+        // Bedsheet page should NOT contain Home Essentials products
+        $response = $this->get('/jaipuri-bedsheets');
+        $response->assertStatus(200);
+        $response->assertDontSee($rack->name);
+        $response->assertDontSee($rack->slug);
+    }
 }

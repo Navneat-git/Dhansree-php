@@ -328,8 +328,12 @@ class Product extends Model
 
     public function isBedsheet(): bool
     {
-        return ($this->category_id === 11)
-            || str_contains(strtolower($this->category?->slug ?? ''), 'bedsheet')
+        $catSlug = strtolower($this->category?->slug ?? '');
+        if (in_array($catSlug, ['home-essentials', 'smart-gadgets', 'mobile-accessories', 'car-accessories', 'kitchen-essentials', 'home-and-lifestyle'], true)) {
+            return false;
+        }
+
+        return str_contains($catSlug, 'bedsheet')
             || str_contains(strtolower($this->slug ?? ''), 'bedsheet')
             || str_contains(strtolower($this->name ?? ''), 'bedsheet');
     }

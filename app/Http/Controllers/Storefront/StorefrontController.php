@@ -93,15 +93,17 @@ class StorefrontController extends Controller
         $store = StoreSettings::current();
         $bedsheetSizes = $store->getBedsheetSizes();
 
-        $products = Product::where(function($q) use ($catIds) {
+        $products = Product::where('status', \App\Enums\ProductStatus::ACTIVE)
+            ->where(function($q) use ($catIds) {
                 if (!empty($catIds)) {
                     $q->whereIn('category_id', $catIds);
                 }
-                $q->orWhere('category_id', 11)
-                  ->orWhere('category_id', 13)
-                  ->orWhere('slug', 'like', '%bedsheet%');
+                $q->orWhere('slug', 'like', '%bedsheet%');
             })
-            ->where('status', \App\Enums\ProductStatus::ACTIVE)
+            ->whereDoesntHave('category', function($q) {
+                $q->whereIn('slug', ['home-essentials', 'smart-gadgets', 'mobile-accessories', 'car-accessories', 'kitchen-essentials', 'home-and-lifestyle'])
+                  ->where('slug', 'not like', '%bedsheet%');
+            })
             ->with([
                 'category',
                 'options.values',
