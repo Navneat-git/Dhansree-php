@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
 
 class CatalogBrowsingService
 {
-    /** Slugs or names identifying Women Fashion categories */
+    /** Slugs or names identifying Women Fashion & Textile categories */
     public const WOMEN_FASHION_SLUGS = [
         'women-fashion',
         'kurta-set',
@@ -28,6 +28,8 @@ class CatalogBrowsingService
         'women-two-piece-sets-co-ords',
         'women-suit-set',
         'anarkali-kurta-sets',
+        'jaipuri-bedsheets',
+        'bedsheets',
     ];
 
     /** Slugs or names identifying Smart Living / Essentials categories */
@@ -51,7 +53,7 @@ class CatalogBrowsingService
 
         $current = $category;
         while ($current) {
-            if (in_array($current->slug, self::WOMEN_FASHION_SLUGS, true)) {
+            if (in_array($current->slug, self::WOMEN_FASHION_SLUGS, true) || in_array($current->slug, ['jaipuri-bedsheets', 'bedsheets', 'home-textiles'], true)) {
                 return false;
             }
             if (in_array($current->slug, self::SMART_LIVING_SLUGS, true)) {
@@ -60,7 +62,7 @@ class CatalogBrowsingService
             $current = $current->parent_id ? Category::find($current->parent_id) : null;
         }
 
-        return true;
+        return false;
     }
 
     /**
@@ -752,6 +754,8 @@ class CatalogBrowsingService
             'ranking' => $this->applyRankingOrder($query, false),
             default => $this->applyRankingOrder($query, false),
         };
+
+        $products = $query->paginate(16)->withQueryString();
 
         $visualFilter = $selectedOptions['Color'] ?? $selectedOptions['Design'] ?? $selectedOptions['Print'] ?? $selectedOptions['Pattern'] ?? null;
         $productCards = $this->expandProductsForListing($products->items(), $visualFilter);

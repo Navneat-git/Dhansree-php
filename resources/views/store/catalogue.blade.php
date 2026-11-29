@@ -261,7 +261,7 @@
                     
                     <!-- IMAGE CAROUSEL CONTAINER -->
                     <div class="relative overflow-hidden bg-warm-beige/30"
-                         :class="viewMode === 'lookbook' ? 'sm:w-80 shrink-0 aspect-[3/4]' : 'aspect-[3/4] w-full'">
+                         :class="viewMode === 'lookbook' ? 'sm:w-80 shrink-0 aspect-[4/5]' : 'aspect-[4/5] w-full'">
                         
                         <!-- Main Image -->
                         <a :href="product.url" class="block w-full h-full relative">

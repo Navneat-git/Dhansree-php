@@ -66,7 +66,7 @@
                     
                     <div>
                         <!-- Image Container with Remove Button -->
-                        <div class="relative aspect-[3/4] rounded-lg overflow-hidden bg-warm-beige mb-3">
+                        <div class="relative aspect-[4/5] rounded-lg overflow-hidden bg-warm-beige mb-3">
                             <a href="{{ url('/product/' . $product->slug) }}">
                                 <img src="{{ $product->primary_image_url }}"
                                      alt="{{ $product->name }}"

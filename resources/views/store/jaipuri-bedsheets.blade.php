@@ -8,23 +8,38 @@
     activeTab: 'all',
     activeSize: 'all',
     selectedVariants: {
-        @foreach($products as $prod)
-            '{{ $prod->id }}': '{{ $prod->variants->first()?->id }}',
+        @foreach($productCards ?? $products as $prod)
+            @php
+                $pCardKey = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->id . '-' . \Illuminate\Support\Str::slug($prod->colorName ?? 'var')) : (string) $prod->id;
+                $vId = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->firstVariant?->id) : ($prod->variants->first()?->id);
+            @endphp
+            '{{ $pCardKey }}': '{{ $vId }}',
         @endforeach
     },
     selectedPrices: {
-        @foreach($products as $prod)
-            '{{ $prod->id }}': '{{ $prod->variants->first()?->price_rupees ?? 799 }}',
+        @foreach($productCards ?? $products as $prod)
+            @php
+                $pCardKey = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->id . '-' . \Illuminate\Support\Str::slug($prod->colorName ?? 'var')) : (string) $prod->id;
+                $pPrice = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->firstVariant?->price_rupees ?? $prod->price_rupees) : ($prod->variants->first()?->price_rupees ?? 799);
+            @endphp
+            '{{ $pCardKey }}': '{{ $pPrice }}',
         @endforeach
     },
     selectedMrps: {
-        @foreach($products as $prod)
-            '{{ $prod->id }}': '{{ $prod->variants->first()?->mrp_rupees ?? 1599 }}',
+        @foreach($productCards ?? $products as $prod)
+            @php
+                $pCardKey = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->id . '-' . \Illuminate\Support\Str::slug($prod->colorName ?? 'var')) : (string) $prod->id;
+                $pMrp = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->firstVariant?->mrp_rupees ?? $prod->mrp_rupees) : ($prod->variants->first()?->mrp_rupees ?? 1599);
+            @endphp
+            '{{ $pCardKey }}': '{{ $pMrp }}',
         @endforeach
     },
     selectedSizes: {
-        @foreach($products as $prod)
-            '{{ $prod->id }}': 'King',
+        @foreach($productCards ?? $products as $prod)
+            @php
+                $pCardKey = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->id . '-' . \Illuminate\Support\Str::slug($prod->colorName ?? 'var')) : (string) $prod->id;
+            @endphp
+            '{{ $pCardKey }}': 'King',
         @endforeach
     },
     setProductVariant(productId, variantId, price, mrp, sizeLabel) {
@@ -209,7 +224,7 @@
                     Handcrafted Cotton Bedsheet Designs
                 </h2>
                 <p class="text-xs sm:text-sm text-rich-black/70 mt-1">
-                    Showing {{ $products->count() }} authentic Jaipuri patterns • Each double bedsheet includes 2 matching pillow covers
+                    Showing {{ isset($productCards) ? count($productCards) : $products->count() }} authentic Jaipuri patterns • Each double bedsheet includes 2 matching pillow covers
                 </p>
             </div>
 
@@ -239,21 +254,30 @@
 
         {{-- ─── SECTION 3: PRODUCT GRID ─── --}}
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8 py-8 sm:py-12">
-            @foreach($products as $product)
+            @foreach($productCards ?? $products as $product)
                 @php
-                    $primaryImg = $product->images->first();
+                    $isCard = $product instanceof \App\Support\Catalog\ProductListingCard;
+                    $cardKey = $isCard ? ($product->id . '-' . \Illuminate\Support\Str::slug($product->colorName ?? 'var')) : (string) $product->id;
+                    $primaryImgUrl = $isCard ? $product->primary_image_url : ($product->images->first()?->url ?? '');
+                    $primaryImgAlt = $isCard ? $product->name : ($product->images->first()?->alt_text ?: $product->name);
+                    $productUrl = $isCard ? $product->url : url('/product/' . $product->slug);
+                    $productName = $product->name;
+                    $shortDesc = $isCard ? $product->product->short_description : $product->short_description;
+                    
+                    $hasMultipleSizes = !$isCard && $product->variants->whereNull('archived_at')->count() > 1 && $product->options->contains(fn($o) => in_array(strtolower(trim($o->name)), ['size', 'sizes'], true) && $o->values->count() > 1);
                     $kingVariant = $product->variants->first(fn($v) => str_contains(strtolower($v->sku), 'kng')) ?? $product->variants->first();
                     $queenVariant = $product->variants->first(fn($v) => str_contains(strtolower($v->sku), 'qen')) ?? $product->variants->last();
+                    $defaultVariant = $isCard ? $product->firstVariant : ($kingVariant ?? $product->variants->first());
                 @endphp
 
                 <div class="bg-white rounded-2xl overflow-hidden border border-light-gold/80 hover:border-maroon-800/40 shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col group">
-                    <!-- Clickable Product Image Container -->
-                    <a href="{{ url('/product/' . $product->slug) }}"
-                       class="block relative aspect-4/3 overflow-hidden bg-warm-beige/30 cursor-pointer group/img"
-                       title="View {{ $product->name }}">
-                        @if($primaryImg)
-                            <img src="{{ $primaryImg->url }}"
-                                 alt="{{ $primaryImg->alt_text ?: $product->name }}"
+                    <!-- Clickable Product Image Container (4:5 vertical ratio matching women fashion cards) -->
+                    <a href="{{ $productUrl }}"
+                       class="block relative aspect-[4/5] overflow-hidden bg-warm-beige/30 cursor-pointer group/img"
+                       title="View {{ $productName }}">
+                        @if($primaryImgUrl)
+                            <img src="{{ $primaryImgUrl }}"
+                                 alt="{{ $primaryImgAlt }}"
                                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                                  loading="lazy">
                         @endif
@@ -264,16 +288,31 @@
                                 <span>🌿</span>
                                 <span>100% Pure Cotton</span>
                             </span>
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-maroon-950 text-[10.5px] font-extrabold backdrop-blur-xs shadow-xs">
-                                50% OFF
-                            </span>
+                            @if($isCard && $product->discount_percentage)
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-maroon-950 text-[10.5px] font-extrabold backdrop-blur-xs shadow-xs">
+                                    {{ $product->discount_percentage }}% OFF
+                                </span>
+                            @else
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-maroon-950 text-[10.5px] font-extrabold backdrop-blur-xs shadow-xs">
+                                    50% OFF
+                                </span>
+                            @endif
                         </div>
 
-                        <!-- Included In Package Overlay Badge -->
-                        <div class="absolute bottom-2.5 inset-x-2.5 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-sm text-white text-[10.5px] flex items-center justify-between pointer-events-none">
-                            <span>🛏️ 1 Bedsheet + 2 Pillow Covers</span>
-                            <span class="text-amber-300 font-bold">210 TC</span>
-                        </div>
+                        <!-- Bottom Badge: Design Tag or Package Info -->
+                        @if($isCard && !empty($product->color_name))
+                            <div class="absolute bottom-2.5 left-2.5 z-10 pointer-events-none">
+                                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/95 backdrop-blur-xs font-bold text-maroon-900 text-xs shadow-md border border-amber-300">
+                                    <span>🎨</span>
+                                    <span>{{ $product->color_name }}</span>
+                                </span>
+                            </div>
+                        @else
+                            <div class="absolute bottom-2.5 inset-x-2.5 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-sm text-white text-[10.5px] flex items-center justify-between pointer-events-none">
+                                <span>🛏️ 1 Bedsheet + 2 Pillow Covers</span>
+                                <span class="text-amber-300 font-bold">210 TC</span>
+                            </div>
+                        @endif
                     </a>
 
                     <!-- Product Card Content -->
@@ -292,77 +331,89 @@
 
                             <!-- Title -->
                             <h3 class="font-serif text-base sm:text-lg font-medium text-rich-black group-hover:text-maroon-800 transition-colors line-clamp-2 leading-snug">
-                                <a href="{{ url('/product/' . $product->slug) }}">
-                                    {{ $product->name }}
+                                <a href="{{ $productUrl }}">
+                                    {{ $productName }}
                                 </a>
                             </h3>
 
-                            <p class="text-xs text-rich-black/65 line-clamp-2 leading-relaxed">
-                                {{ $product->short_description }}
-                            </p>
+                            @if(!empty($shortDesc))
+                                <p class="text-xs text-rich-black/65 line-clamp-2 leading-relaxed">
+                                    {{ $shortDesc }}
+                                </p>
+                            @endif
                         </div>
 
                         <!-- Dynamic Size Selection & Price Display -->
                         <div class="space-y-3 pt-2 border-t border-light-gold/50">
-                            <!-- Size Selector Tabs -->
-                            <div>
-                                <span class="text-[11px] font-bold uppercase tracking-wider text-rich-black/70 block mb-1.5">
-                                    Select Size:
-                                </span>
-                                <div class="grid grid-cols-2 gap-2">
-                                    @if($kingVariant)
-                                        <button type="button"
-                                                @click="setProductVariant('{{ $product->id }}', '{{ $kingVariant->id }}', '{{ $kingVariant->price_rupees }}', '{{ $kingVariant->mrp_rupees }}', 'King')"
-                                                :class="selectedVariants['{{ $product->id }}'] == '{{ $kingVariant->id }}' ? 'border-maroon-800 bg-maroon-50 text-maroon-900 font-bold ring-1 ring-maroon-800' : 'border-light-gold text-rich-black/70 hover:border-maroon-800/40'"
-                                                class="px-2 py-1.5 rounded-lg border text-center transition-all text-xs">
-                                            <div class="font-semibold">King Size</div>
-                                            <div class="text-[10px] text-rich-black/60">108" × 108"</div>
-                                        </button>
-                                    @endif
+                            @if($hasMultipleSizes)
+                                <!-- Size Selector Tabs -->
+                                <div>
+                                    <span class="text-[11px] font-bold uppercase tracking-wider text-rich-black/70 block mb-1.5">
+                                        Select Size:
+                                    </span>
+                                    <div class="grid grid-cols-2 gap-2">
+                                        @if($kingVariant)
+                                            <button type="button"
+                                                    @click="setProductVariant('{{ $cardKey }}', '{{ $kingVariant->id }}', '{{ $kingVariant->price_rupees }}', '{{ $kingVariant->mrp_rupees }}', 'King')"
+                                                    :class="selectedVariants['{{ $cardKey }}'] == '{{ $kingVariant->id }}' ? 'border-maroon-800 bg-maroon-50 text-maroon-900 font-bold ring-1 ring-maroon-800' : 'border-light-gold text-rich-black/70 hover:border-maroon-800/40'"
+                                                    class="px-2 py-1.5 rounded-lg border text-center transition-all text-xs">
+                                                <div class="font-semibold">King Size</div>
+                                                <div class="text-[10px] text-rich-black/60">108" × 108"</div>
+                                            </button>
+                                        @endif
 
-                                    @if($queenVariant)
-                                        <button type="button"
-                                                @click="setProductVariant('{{ $product->id }}', '{{ $queenVariant->id }}', '{{ $queenVariant->price_rupees }}', '{{ $queenVariant->mrp_rupees }}', 'Queen')"
-                                                :class="selectedVariants['{{ $product->id }}'] == '{{ $queenVariant->id }}' ? 'border-maroon-800 bg-maroon-50 text-maroon-900 font-bold ring-1 ring-maroon-800' : 'border-light-gold text-rich-black/70 hover:border-maroon-800/40'"
-                                                class="px-2 py-1.5 rounded-lg border text-center transition-all text-xs">
-                                            <div class="font-semibold">Queen Size</div>
-                                            <div class="text-[10px] text-rich-black/60">90" × 100"</div>
-                                        </button>
-                                    @endif
+                                        @if($queenVariant)
+                                            <button type="button"
+                                                    @click="setProductVariant('{{ $cardKey }}', '{{ $queenVariant->id }}', '{{ $queenVariant->price_rupees }}', '{{ $queenVariant->mrp_rupees }}', 'Queen')"
+                                                    :class="selectedVariants['{{ $cardKey }}'] == '{{ $queenVariant->id }}' ? 'border-maroon-800 bg-maroon-50 text-maroon-900 font-bold ring-1 ring-maroon-800' : 'border-light-gold text-rich-black/70 hover:border-maroon-800/40'"
+                                                    class="px-2 py-1.5 rounded-lg border text-center transition-all text-xs">
+                                                <div class="font-semibold">Queen Size</div>
+                                                <div class="text-[10px] text-rich-black/60">90" × 100"</div>
+                                            </button>
+                                        @endif
+                                    </div>
                                 </div>
-                            </div>
+                            @else
+                                <div class="flex items-center gap-2 py-0.5">
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-warm-beige/60 text-rich-black/80 text-[11px] font-semibold border border-light-gold/60">
+                                        <span>🛏️</span>
+                                        <span>King Size 108" × 108"</span>
+                                    </span>
+                                    <span class="text-[11px] text-slate-500 font-medium">with 2 Pillow Covers</span>
+                                </div>
+                            @endif
 
                             <!-- Dynamic Price -->
                             <div class="flex items-baseline gap-2">
                                 <span class="text-xl sm:text-2xl font-bold text-maroon-800"
-                                      x-text="'₹' + selectedPrices['{{ $product->id }}']">
-                                    ₹{{ $kingVariant?->price_rupees ?? 799 }}
+                                      x-text="'₹' + selectedPrices['{{ $cardKey }}']">
+                                    ₹{{ $defaultVariant?->price_rupees ?? 799 }}
                                 </span>
                                 <span class="text-xs text-rich-black/50 line-through"
-                                      x-text="'₹' + selectedMrps['{{ $product->id }}']">
-                                    ₹{{ $kingVariant?->mrp_rupees ?? 1599 }}
+                                      x-text="'₹' + selectedMrps['{{ $cardKey }}']">
+                                    ₹{{ $defaultVariant?->mrp_rupees ?? 1599 }}
                                 </span>
                                 <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
-                                    50% OFF
+                                    {{ $defaultVariant?->discount_percentage ?? 50 }}% OFF
                                 </span>
                             </div>
 
                             <!-- Action Buttons: Quick Add & Buy Now -->
                             <div class="grid grid-cols-2 gap-2 pt-1">
                                 <button type="button"
-                                        @click="addToCart(selectedVariants['{{ $product->id }}'], 1)"
+                                        @click="addToCart(selectedVariants['{{ $cardKey }}'], 1)"
                                         class="w-full py-2.5 rounded-lg border border-maroon-800 text-maroon-800 text-xs font-bold uppercase tracking-wider hover:bg-maroon-50 transition-colors flex items-center justify-center gap-1 shadow-2xs">
                                     <span>+ Bag</span>
                                 </button>
                                 <button type="button"
-                                        @click="buyNow(selectedVariants['{{ $product->id }}'], 1)"
+                                        @click="buyNow(selectedVariants['{{ $cardKey }}'], 1)"
                                         class="w-full py-2.5 rounded-lg bg-maroon-800 hover:bg-maroon-900 text-white text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1 shadow-xs">
                                     <span>Buy Now</span>
                                 </button>
                             </div>
 
                             <!-- Direct Product Link -->
-                            <a href="{{ url('/product/' . $product->slug) }}"
+                            <a href="{{ $productUrl }}"
                                class="block text-center text-[11px] font-semibold text-rich-black/65 hover:text-maroon-800 transition-colors pt-1">
                                 View Full Details &amp; Specifications ➔
                             </a>

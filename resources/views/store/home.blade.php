@@ -366,8 +366,8 @@
                                  @mouseleave="isHovered = false; if ($refs.cardVideo) { $refs.cardVideo.pause(); $refs.cardVideo.currentTime = 0; }">
                                 
                                 <div>
-                                    <!-- Image Container (3:4 ratio) with video play on hover -->
-                                    <div class="relative aspect-[3/4] rounded-lg overflow-hidden bg-warm-beige mb-3">
+                                    <!-- Image Container (4:5 ratio) with video play on hover -->
+                                    <div class="relative aspect-[4/5] rounded-lg overflow-hidden bg-warm-beige mb-3">
                                         <a href="{{ $product->url ?? url('/product/' . $product->slug) }}" class="block w-full h-full relative">
                                             <img src="{{ $product->primary_image_url }}"
                                                  alt="{{ $product->name }}"
@@ -609,7 +609,7 @@
                                 $heroLink = $block->primary_path ? url($block->primary_path) : ($heroProd ? url('/product/' . $heroProd->slug) : url('/kurta-set'));
                             @endphp
                             <a href="{{ $heroLink }}" class="block group">
-                                <div class="aspect-[3/4] rounded-2xl overflow-hidden shadow-2xl border-2 border-gold-300 bg-warm-beige relative">
+                                <div class="aspect-[4/5] rounded-2xl overflow-hidden shadow-2xl border-2 border-gold-300 bg-warm-beige relative">
                                     <img src="{{ $heroImg }}"
                                          alt="{{ $heroTitle }}"
                                          class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105">

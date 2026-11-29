@@ -1395,7 +1395,7 @@
                          @mouseenter="isHovered = true; if ($refs.cardVideo) { $refs.cardVideo.play().catch(() => {}); }"
                          @mouseleave="isHovered = false; if ($refs.cardVideo) { $refs.cardVideo.pause(); $refs.cardVideo.currentTime = 0; }">
                         <div>
-                            <div class="relative aspect-[3/4] rounded-lg overflow-hidden bg-warm-beige mb-3">
+                            <div class="relative aspect-[4/5] rounded-lg overflow-hidden bg-warm-beige mb-3">
                                 <a href="{{ url('/product/' . $rel->slug) }}" class="block w-full h-full relative">
                                     <img src="{{ $rel->primary_image_url }}" alt="{{ $rel->name }}" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" loading="lazy">
 
