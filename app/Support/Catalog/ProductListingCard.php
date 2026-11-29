@@ -49,6 +49,7 @@ class ProductListingCard implements Arrayable, JsonSerializable
             'url' => $this->url,
             'formatted_price' => $this->formattedPrice,
             'formatted_mrp' => $this->formattedMrp,
+            'discounted_price', 'discounted_price_rupees' => (float) preg_replace('/[^\d.]/', '', $this->formattedPrice),
             'discount_percentage' => $this->discountPercentage,
             'first_variant', 'firstVariant' => $this->firstVariant,
             'variants' => $this->variants,

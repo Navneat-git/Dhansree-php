@@ -3,9 +3,14 @@
 namespace Tests\Feature;
 
 use App\Enums\AdminUserStatus;
+use App\Enums\CouponType;
+use App\Enums\ProductStatus;
 use App\Models\AdminRole;
 use App\Models\AdminUser;
 use App\Models\Category;
+use App\Models\Coupon;
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\StoreSettings;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
@@ -94,5 +99,49 @@ class BedsheetSizeFilterTest extends TestCase
         $fresh = StoreSettings::find(1);
         $this->assertCount(2, $fresh->getBedsheetSizes());
         $this->assertEquals('custom_single', $fresh->getBedsheetSizes()[1]['key']);
+    }
+
+    public function test_bedsheet_listing_page_displays_discounted_price_matching_detail_page(): void
+    {
+        $category = Category::firstOrCreate(
+            ['slug' => 'jaipuri-bedsheets'],
+            ['name' => 'Jaipuri Bedsheets', 'is_visible' => true]
+        );
+
+        $bedsheet = Product::create([
+            'name' => 'Premium Pure Cotton Super Jumbo Bedsheet (120 × 120 Inches)',
+            'slug' => 'premium-pure-cotton-super-jumbo-bedsheet-120-120-' . uniqid(),
+            'category_id' => $category->id,
+            'card_shape' => 'PORTRAIT',
+            'status' => ProductStatus::ACTIVE,
+            'published_at' => now(),
+        ]);
+
+        $variant = ProductVariant::create([
+            'product_id' => $bedsheet->id,
+            'sku' => 'DS-TEST-BED-' . uniqid(),
+            'price_paise' => 159900,
+            'mrp_paise' => 249900,
+            'option_signature' => 'default',
+            'position' => 0,
+        ]);
+
+        // Default coupon e.g. BFCM20 (20%) makes 1599 -> 1279
+        $store = StoreSettings::current();
+        $calc = $store->calculateDiscountedPrice(1599, 2499);
+        $expectedFormattedPrice = $calc['formatted_price']; // e.g. ₹1,279
+        $expectedDiscountPct = $calc['discount_percentage']; // e.g. 49
+
+        // Listing page should display the discounted price (e.g. ₹1,279)
+        $listingResponse = $this->get('/jaipuri-bedsheets');
+        $listingResponse->assertStatus(200);
+        $listingResponse->assertSee($expectedFormattedPrice);
+        $listingResponse->assertSee("{$expectedDiscountPct}% OFF");
+
+        // Detail page should display the exact same discounted price
+        $detailResponse = $this->get("/product/{$bedsheet->slug}");
+        $detailResponse->assertStatus(200);
+        $detailResponse->assertSee($expectedFormattedPrice);
+        $detailResponse->assertSee("{$expectedDiscountPct}% OFF");
     }
 }

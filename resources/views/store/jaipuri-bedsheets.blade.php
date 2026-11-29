@@ -61,7 +61,14 @@
         @foreach($productCards ?? $products as $prod)
             @php
                 $pCardKey = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->id . '-' . \Illuminate\Support\Str::slug($prod->colorName ?? 'var')) : (string) $prod->id;
-                $pPrice = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->firstVariant?->price_rupees ?? $prod->price_rupees) : ($prod->variants->first()?->price_rupees ?? 799);
+                if ($prod instanceof \App\Support\Catalog\ProductListingCard) {
+                    $pPrice = $prod->formatted_price;
+                } else {
+                    $rawPrice = $prod->variants->first()?->price_rupees ?? $prod->price_rupees ?? 799;
+                    $rawMrp = $prod->variants->first()?->mrp_rupees ?? $prod->mrp_rupees ?? 1599;
+                    $calc = $store->calculateDiscountedPrice($rawPrice, $rawMrp);
+                    $pPrice = $calc['formatted_price'];
+                }
             @endphp
             '{{ $pCardKey }}': '{{ $pPrice }}',
         @endforeach
@@ -70,9 +77,32 @@
         @foreach($productCards ?? $products as $prod)
             @php
                 $pCardKey = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->id . '-' . \Illuminate\Support\Str::slug($prod->colorName ?? 'var')) : (string) $prod->id;
-                $pMrp = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->firstVariant?->mrp_rupees ?? $prod->mrp_rupees) : ($prod->variants->first()?->mrp_rupees ?? 1599);
+                if ($prod instanceof \App\Support\Catalog\ProductListingCard) {
+                    $pMrp = $prod->formatted_mrp ?? '';
+                } else {
+                    $rawPrice = $prod->variants->first()?->price_rupees ?? $prod->price_rupees ?? 799;
+                    $rawMrp = $prod->variants->first()?->mrp_rupees ?? $prod->mrp_rupees ?? 1599;
+                    $calc = $store->calculateDiscountedPrice($rawPrice, $rawMrp);
+                    $pMrp = $calc['formatted_mrp'] ?? '';
+                }
             @endphp
             '{{ $pCardKey }}': '{{ $pMrp }}',
+        @endforeach
+    },
+    selectedDiscounts: {
+        @foreach($productCards ?? $products as $prod)
+            @php
+                $pCardKey = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->id . '-' . \Illuminate\Support\Str::slug($prod->colorName ?? 'var')) : (string) $prod->id;
+                if ($prod instanceof \App\Support\Catalog\ProductListingCard) {
+                    $pDisc = $prod->discount_percentage ? ($prod->discount_percentage . '% OFF') : '';
+                } else {
+                    $rawPrice = $prod->variants->first()?->price_rupees ?? $prod->price_rupees ?? 799;
+                    $rawMrp = $prod->variants->first()?->mrp_rupees ?? $prod->mrp_rupees ?? 1599;
+                    $calc = $store->calculateDiscountedPrice($rawPrice, $rawMrp);
+                    $pDisc = $calc['discount_percentage'] ? ($calc['discount_percentage'] . '% OFF') : '';
+                }
+            @endphp
+            '{{ $pCardKey }}': '{{ $pDisc }}',
         @endforeach
     },
     selectedSizes: {
@@ -93,10 +123,11 @@
             '{{ $pCardKey }}': '{{ $pKey }}',
         @endforeach
     },
-    setProductVariant(productId, variantId, price, mrp, sizeLabel) {
+    setProductVariant(productId, variantId, price, mrp, discount, sizeLabel) {
         this.selectedVariants[productId] = variantId;
         this.selectedPrices[productId] = price;
         this.selectedMrps[productId] = mrp;
+        this.selectedDiscounts[productId] = discount;
         this.selectedSizes[productId] = sizeLabel;
     }
 }">
@@ -315,6 +346,22 @@
                     $kingVariant = $product->variants->first(fn($v) => str_contains(strtolower($v->sku), 'kng')) ?? $product->variants->first();
                     $queenVariant = $product->variants->first(fn($v) => str_contains(strtolower($v->sku), 'qen')) ?? $product->variants->last();
                     $defaultVariant = $isCard ? $product->firstVariant : ($kingVariant ?? $product->variants->first());
+
+                    if ($isCard) {
+                        $cardPrice = $product->formatted_price;
+                        $cardMrp = $product->formatted_mrp;
+                        $cardDiscount = $product->discount_percentage ? ($product->discount_percentage . '% OFF') : '';
+                        $cardDiscountPct = $product->discount_percentage;
+                    } else {
+                        $rawPrice = $defaultVariant?->price_rupees ?? $product->price_rupees ?? 799;
+                        $rawMrp = $defaultVariant?->mrp_rupees ?? $product->mrp_rupees ?? 1599;
+                        $calc = $store->calculateDiscountedPrice($rawPrice, $rawMrp);
+                        $cardPrice = $calc['formatted_price'];
+                        $cardMrp = $calc['formatted_mrp'];
+                        $cardDiscount = $calc['discount_percentage'] ? ($calc['discount_percentage'] . '% OFF') : '';
+                        $cardDiscountPct = $calc['discount_percentage'];
+                    }
+
                     $detectedSize = $detectBedsheetSize($product, $bedsheetSizes);
                     $detectedSizeKey = $detectedSize[0];
                     $detectedSizeBadge = $detectedSize[1];
@@ -342,13 +389,9 @@
                                 <span>🌿</span>
                                 <span>100% Pure Cotton</span>
                             </span>
-                            @if($isCard && $product->discount_percentage)
+                            @if(!empty($cardDiscountPct))
                                 <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-maroon-950 text-[10.5px] font-extrabold backdrop-blur-xs shadow-xs">
-                                    {{ $product->discount_percentage }}% OFF
-                                </span>
-                            @else
-                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-maroon-950 text-[10.5px] font-extrabold backdrop-blur-xs shadow-xs">
-                                    50% OFF
+                                    {{ $cardDiscountPct }}% OFF
                                 </span>
                             @endif
                         </div>
@@ -407,8 +450,11 @@
                                     </span>
                                     <div class="grid grid-cols-2 gap-2">
                                         @if($kingVariant)
+                                            @php
+                                                $kingCalc = $store->calculateDiscountedPrice($kingVariant->price_rupees, $kingVariant->mrp_rupees);
+                                            @endphp
                                             <button type="button"
-                                                    @click="setProductVariant('{{ $cardKey }}', '{{ $kingVariant->id }}', '{{ $kingVariant->price_rupees }}', '{{ $kingVariant->mrp_rupees }}', 'King')"
+                                                    @click="setProductVariant('{{ $cardKey }}', '{{ $kingVariant->id }}', '{{ $kingCalc['formatted_price'] }}', '{{ $kingCalc['formatted_mrp'] ?? '' }}', '{{ $kingCalc['discount_percentage'] ? ($kingCalc['discount_percentage'] . '% OFF') : '' }}', 'King')"
                                                     :class="selectedVariants['{{ $cardKey }}'] == '{{ $kingVariant->id }}' ? 'border-maroon-800 bg-maroon-50 text-maroon-900 font-bold ring-1 ring-maroon-800' : 'border-light-gold text-rich-black/70 hover:border-maroon-800/40'"
                                                     class="px-2 py-1.5 rounded-lg border text-center transition-all text-xs">
                                                 <div class="font-semibold">King Size</div>
@@ -417,8 +463,11 @@
                                         @endif
 
                                         @if($queenVariant)
+                                            @php
+                                                $queenCalc = $store->calculateDiscountedPrice($queenVariant->price_rupees, $queenVariant->mrp_rupees);
+                                            @endphp
                                             <button type="button"
-                                                    @click="setProductVariant('{{ $cardKey }}', '{{ $queenVariant->id }}', '{{ $queenVariant->price_rupees }}', '{{ $queenVariant->mrp_rupees }}', 'Queen')"
+                                                    @click="setProductVariant('{{ $cardKey }}', '{{ $queenVariant->id }}', '{{ $queenCalc['formatted_price'] }}', '{{ $queenCalc['formatted_mrp'] ?? '' }}', '{{ $queenCalc['discount_percentage'] ? ($queenCalc['discount_percentage'] . '% OFF') : '' }}', 'Queen')"
                                                     :class="selectedVariants['{{ $cardKey }}'] == '{{ $queenVariant->id }}' ? 'border-maroon-800 bg-maroon-50 text-maroon-900 font-bold ring-1 ring-maroon-800' : 'border-light-gold text-rich-black/70 hover:border-maroon-800/40'"
                                                     class="px-2 py-1.5 rounded-lg border text-center transition-all text-xs">
                                                 <div class="font-semibold">Queen Size</div>
@@ -440,15 +489,18 @@
                             <!-- Dynamic Price -->
                             <div class="flex items-baseline gap-2">
                                 <span class="text-xl sm:text-2xl font-bold text-maroon-800"
-                                      x-text="'₹' + selectedPrices['{{ $cardKey }}']">
-                                    ₹{{ $defaultVariant?->price_rupees ?? 799 }}
+                                      x-text="selectedPrices['{{ $cardKey }}']">
+                                    {{ $cardPrice }}
                                 </span>
                                 <span class="text-xs text-rich-black/50 line-through"
-                                      x-text="'₹' + selectedMrps['{{ $cardKey }}']">
-                                    ₹{{ $defaultVariant?->mrp_rupees ?? 1599 }}
+                                      x-show="selectedMrps['{{ $cardKey }}']"
+                                      x-text="selectedMrps['{{ $cardKey }}']">
+                                    {{ $cardMrp }}
                                 </span>
-                                <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
-                                    {{ $defaultVariant?->discount_percentage ?? 50 }}% OFF
+                                <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded"
+                                      x-show="selectedDiscounts['{{ $cardKey }}']"
+                                      x-text="selectedDiscounts['{{ $cardKey }}']">
+                                    {{ $cardDiscount }}
                                 </span>
                             </div>
 
@@ -551,10 +603,18 @@
                         </div>
 
                         <div class="pt-2 text-center">
+                            @php
+                                $rawHint = (float) preg_replace('/[^\d.]/', '', $s['price_hint'] ?? '');
+                                $hintText = $s['price_hint'] ?? '';
+                                if ($rawHint > 0) {
+                                    $calcHint = $store->calculateDiscountedPrice($rawHint);
+                                    $hintText = $calcHint['formatted_price'];
+                                }
+                            @endphp
                             <a href="#collection-grid"
                                @click="activeSize = '{{ $s['key'] }}'"
                                class="inline-block w-full py-3 rounded-xl border border-maroon-800 text-maroon-800 text-xs font-bold uppercase tracking-wider hover:bg-maroon-800 hover:text-white transition-colors shadow-2xs">
-                                Explore {{ $s['label'] }} {{ !empty($s['price_hint']) ? '(' . $s['price_hint'] . ')' : '' }}
+                                Explore {{ $s['label'] }} {{ !empty($hintText) ? '(' . $hintText . ')' : '' }}
                             </a>
                         </div>
                     </div>
