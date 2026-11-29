@@ -1,7 +1,48 @@
 @extends('layouts.store')
 
 @section('title', $seoTitle ?? 'Authentic Jaipuri Pure Cotton Bedsheets | Dhansree Trends')
-@section('meta_description', $seoDescription ?? 'Shop 100% pure cotton handcrafted Jaipuri bedsheets online. Discover traditional Sanganeri & Bagru handblock prints, 210 TC softness, king & queen sizes with matching pillow covers. Free shipping & COD.')
+@section('meta_description', $seoDescription ?? 'Shop 100% pure cotton handcrafted Jaipuri bedsheets online. Discover traditional Sanganeri & Bagru handblock prints, 210 TC softness, super jumbo, king & queen sizes with matching pillow covers. Free shipping & COD.')
+
+@php
+    $bedsheetSizes = $bedsheetSizes ?? ($store?->getBedsheetSizes() ?? []);
+
+    // Helper function to detect size key and badge for any product / card
+    $detectBedsheetSize = function($prod, $sizesList) {
+        $isCard = $prod instanceof \App\Support\Catalog\ProductListingCard;
+        $name = $isCard ? $prod->name : $prod->name;
+        $desc = $isCard ? ($prod->product->short_description ?? '') : ($prod->short_description ?? '');
+        $slug = $isCard ? $prod->slug : $prod->slug;
+        $search = strtolower($name . ' ' . $desc . ' ' . $slug);
+
+        // Check size options
+        $options = $isCard ? $prod->product->options : $prod->options;
+        $sizeOpt = $options->first(fn($o) => in_array(strtolower(trim($o->name)), ['size', 'sizes'], true));
+        if ($sizeOpt && $sizeOpt->values->isNotEmpty()) {
+            $valStr = strtolower($sizeOpt->values->first()->value);
+            foreach ($sizesList as $s) {
+                if (str_contains($valStr, strtolower($s['key'])) || str_contains($valStr, strtolower($s['label'])) || str_contains(strtolower($s['label']), $valStr)) {
+                    return [$s['key'], $s['badge']];
+                }
+            }
+        }
+
+        // Match by keywords/key in search text
+        foreach ($sizesList as $s) {
+            $k = strtolower($s['key']);
+            if (
+                str_contains($search, $k) ||
+                str_contains(str_replace([' ', '×'], ['x', 'x'], $search), $k) ||
+                ($k === '120x120' && (str_contains($search, '120') || str_contains($search, 'jumbo'))) ||
+                ($k === '108x108' && (str_contains($search, '108') || str_contains($search, 'king'))) ||
+                ($k === '90x100' && (str_contains($search, '90') || str_contains($search, 'queen')))
+            ) {
+                return [$s['key'], $s['badge']];
+            }
+        }
+
+        return [$sizesList[0]['key'] ?? '120x120', $sizesList[0]['badge'] ?? 'Super Jumbo 120" × 120"'];
+    };
+@endphp
 
 @section('content')
 <div class="bg-ivory/60 min-h-screen" x-data="{
@@ -38,8 +79,18 @@
         @foreach($productCards ?? $products as $prod)
             @php
                 $pCardKey = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->id . '-' . \Illuminate\Support\Str::slug($prod->colorName ?? 'var')) : (string) $prod->id;
+                [$pKey, $pBadge] = $detectBedsheetSize($prod, $bedsheetSizes);
             @endphp
-            '{{ $pCardKey }}': 'King',
+            '{{ $pCardKey }}': '{{ $pBadge }}',
+        @endforeach
+    },
+    productSizes: {
+        @foreach($productCards ?? $products as $prod)
+            @php
+                $pCardKey = ($prod instanceof \App\Support\Catalog\ProductListingCard) ? ($prod->id . '-' . \Illuminate\Support\Str::slug($prod->colorName ?? 'var')) : (string) $prod->id;
+                [$pKey, $pBadge] = $detectBedsheetSize($prod, $bedsheetSizes);
+            @endphp
+            '{{ $pCardKey }}': '{{ $pKey }}',
         @endforeach
     },
     setProductVariant(productId, variantId, price, mrp, sizeLabel) {
@@ -173,7 +224,7 @@
                     <span class="hidden sm:inline-flex items-center gap-1.5 text-xs text-amber-200/90 font-semibold px-4 py-3 rounded-md"
                           style="background: rgba(54, 7, 15, 0.85); border: 1px solid rgba(212, 175, 55, 0.4);">
                         <span>👑</span>
-                        <span>King &amp; Queen Double Bed Sets</span>
+                        <span>Super Jumbo, King &amp; Queen Double Bed Sets</span>
                     </span>
                 </div>
             </div>
@@ -199,7 +250,7 @@
                 <div class="text-light-gold/80">•</div>
                 <div class="flex items-center gap-2">
                     <span class="text-base text-amber-600">👑</span>
-                    <span>King &amp; Queen Sizes</span>
+                    <span>Super Jumbo, King &amp; Queen Sizes</span>
                 </div>
                 <div class="text-light-gold/80">•</div>
                 <div class="flex items-center gap-2">
@@ -228,27 +279,23 @@
                 </p>
             </div>
 
-            <!-- Size Selector Pills -->
-            <div class="flex items-center gap-2 bg-warm-beige/60 p-1.5 rounded-xl border border-light-gold/80 self-start md:self-auto">
-                <span class="text-xs font-semibold text-rich-black/70 px-2">Size:</span>
+            <!-- Size Selector Pills (Configurable via Admin & Dynamic) -->
+            <div class="flex items-center gap-2 bg-warm-beige/60 p-1.5 rounded-xl border border-light-gold/80 self-start md:self-auto overflow-x-auto max-w-full">
+                <span class="text-xs font-semibold text-rich-black/70 px-2 shrink-0">Size:</span>
                 <button type="button"
                         @click="activeSize = 'all'"
                         :class="activeSize === 'all' ? 'bg-maroon-800 text-white shadow-xs' : 'text-rich-black/80 hover:text-maroon-800'"
-                        class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors">
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0">
                     All Sizes
                 </button>
-                <button type="button"
-                        @click="activeSize = 'king'"
-                        :class="activeSize === 'king' ? 'bg-maroon-800 text-white shadow-xs' : 'text-rich-black/80 hover:text-maroon-800'"
-                        class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors">
-                    King (108" × 108")
-                </button>
-                <button type="button"
-                        @click="activeSize = 'queen'"
-                        :class="activeSize === 'queen' ? 'bg-maroon-800 text-white shadow-xs' : 'text-rich-black/80 hover:text-maroon-800'"
-                        class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors">
-                    Queen (90" × 100")
-                </button>
+                @foreach($bedsheetSizes as $s)
+                    <button type="button"
+                            @click="activeSize = '{{ $s['key'] }}'"
+                            :class="activeSize === '{{ $s['key'] }}' ? 'bg-maroon-800 text-white shadow-xs' : 'text-rich-black/80 hover:text-maroon-800'"
+                            class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 whitespace-nowrap">
+                        {{ $s['label'] }}
+                    </button>
+                @endforeach
             </div>
         </div>
 
@@ -268,9 +315,16 @@
                     $kingVariant = $product->variants->first(fn($v) => str_contains(strtolower($v->sku), 'kng')) ?? $product->variants->first();
                     $queenVariant = $product->variants->first(fn($v) => str_contains(strtolower($v->sku), 'qen')) ?? $product->variants->last();
                     $defaultVariant = $isCard ? $product->firstVariant : ($kingVariant ?? $product->variants->first());
+                    $detectedSize = $detectBedsheetSize($product, $bedsheetSizes);
+                    $detectedSizeKey = $detectedSize[0];
+                    $detectedSizeBadge = $detectedSize[1];
                 @endphp
 
-                <div class="bg-white rounded-2xl overflow-hidden border border-light-gold/80 hover:border-maroon-800/40 shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col group">
+                <div x-show="activeSize === 'all' || productSizes['{{ $cardKey }}'] === activeSize"
+                     x-transition:enter="transition ease-out duration-200"
+                     x-transition:enter-start="opacity-0 scale-95"
+                     x-transition:enter-end="opacity-100 scale-100"
+                     class="bg-white rounded-2xl overflow-hidden border border-light-gold/80 hover:border-maroon-800/40 shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col group">
                     <!-- Clickable Product Image Container (4:5 vertical ratio matching women fashion cards) -->
                     <a href="{{ $productUrl }}"
                        class="block relative aspect-[4/5] overflow-hidden bg-warm-beige/30 cursor-pointer group/img"
@@ -377,7 +431,7 @@
                                 <div class="flex items-center gap-2 py-0.5">
                                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-warm-beige/60 text-rich-black/80 text-[11px] font-semibold border border-light-gold/60">
                                         <span>🛏️</span>
-                                        <span>King Size 108" × 108"</span>
+                                        <span>{{ $detectedSizeBadge }}</span>
                                     </span>
                                     <span class="text-[11px] text-slate-500 font-medium">with 2 Pillow Covers</span>
                                 </div>
@@ -421,6 +475,30 @@
                     </div>
                 </div>
             @endforeach
+            @if(count($productCards ?? $products) === 0)
+                <div class="col-span-full py-16 text-center space-y-4">
+                    <div class="w-16 h-16 mx-auto rounded-full bg-amber-100/60 flex items-center justify-center text-maroon-800 text-2xl">
+                        🛏️
+                    </div>
+                    <h3 class="font-serif text-xl font-medium text-rich-black">Authentic Jaipuri Bedsheets Collection</h3>
+                    <p class="text-xs text-rich-black/60 max-w-sm mx-auto">New handcrafted prints are currently being added. Check back soon or browse our other festive collections.</p>
+                    <a href="{{ url('/') }}" class="inline-block mt-2 px-5 py-2.5 rounded-lg bg-maroon-800 text-white text-xs font-semibold hover:bg-maroon-900 transition-colors shadow-xs">
+                        Explore Dhansree Collections
+                    </a>
+                </div>
+            @endif
+
+            <!-- Empty filter state when no products match the selected size -->
+            <div x-show="activeSize !== 'all' && Object.values(productSizes).filter(s => s === activeSize).length === 0"
+                 class="col-span-full py-12 text-center space-y-3 bg-white rounded-2xl border border-light-gold/80 p-8 shadow-xs">
+                <span class="text-3xl block">🛏️</span>
+                <h4 class="font-serif text-lg font-medium text-rich-black">No designs found matching this size filter</h4>
+                <p class="text-xs text-rich-black/60 max-w-md mx-auto">We are actively crafting more handcrafted designs in this size. Explore all available sizes below.</p>
+                <button type="button" @click="activeSize = 'all'"
+                        class="inline-block px-5 py-2 rounded-lg bg-maroon-800 text-white text-xs font-semibold hover:bg-maroon-900 transition-colors shadow-xs">
+                    View All Sizes
+                </button>
+            </div>
         </div>
     </div>
 
@@ -433,88 +511,54 @@
                     Choose The Perfect Bedsheet For Your Mattress
                 </h2>
                 <p class="text-xs sm:text-sm text-rich-black/70">
-                    Our Jaipuri bedsheets are intentionally crafted with generous margins to tuck securely under deep mattresses (up to 8 inches) without slipping.
+                    Our Jaipuri bedsheets are intentionally crafted with generous margins to tuck securely under deep mattresses (up to 10–12 inches) without slipping.
                 </p>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 max-w-6xl mx-auto items-stretch">
-                <!-- King Size Card -->
-                <div class="bg-white rounded-2xl p-6 sm:p-8 border border-light-gold shadow-sm flex flex-col justify-between h-full space-y-5 hover:shadow-md transition-shadow">
-                    <div class="space-y-4">
-                        <div class="flex items-center justify-between pb-1">
-                            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-maroon-50 text-maroon-800 text-xs font-bold uppercase tracking-wider border border-maroon-200">
-                                <span>👑</span> King Size Bedsheet
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8 max-w-7xl mx-auto items-stretch">
+                @foreach($bedsheetSizes as $sIndex => $s)
+                    <div class="bg-white rounded-2xl p-6 sm:p-8 border border-light-gold shadow-sm flex flex-col justify-between h-full space-y-5 hover:shadow-md transition-shadow">
+                        <div class="space-y-4">
+                            <div class="flex items-center justify-between pb-1">
+                                <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full {{ $sIndex === 0 ? 'bg-amber-100/70 text-amber-900 border-amber-300' : ($sIndex === 1 ? 'bg-maroon-50 text-maroon-800 border-maroon-200' : 'bg-warm-beige text-rich-black/80 border-light-gold') }} text-xs font-bold uppercase tracking-wider border">
+                                    <span>👑</span> {{ $s['label'] }}
+                                </div>
+                                @if($sIndex === 0)
+                                    <span class="text-xs font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">Extra Large</span>
+                                @elseif($sIndex === 1)
+                                    <span class="text-xs font-bold text-maroon-800">Most Popular</span>
+                                @endif
                             </div>
-                            <span class="text-xs font-bold text-maroon-800">Most Popular</span>
+
+                            <div class="space-y-0 text-sm text-rich-black/85">
+                                <div class="flex items-center justify-between py-2.5 border-b border-light-gold/40 min-h-[44px]">
+                                    <span class="font-semibold text-xs sm:text-sm">Bedsheet Dimensions:</span>
+                                    <span class="font-mono text-xs sm:text-sm font-bold text-rich-black whitespace-nowrap">{{ $s['dimensions'] ?? ($s['key'] . '"') }}</span>
+                                </div>
+                                <div class="flex items-center justify-between py-2.5 border-b border-light-gold/40 min-h-[44px]">
+                                    <span class="font-semibold text-xs sm:text-sm">Pillow Covers (2 Pcs):</span>
+                                    <span class="font-mono text-xs sm:text-sm font-bold text-rich-black whitespace-nowrap">{{ $s['pillow_covers'] ?? '18" × 27" (46 × 69 cm)' }}</span>
+                                </div>
+                                <div class="flex items-center justify-between py-2.5 border-b border-light-gold/40 min-h-[44px]">
+                                    <span class="font-semibold text-xs sm:text-sm">Best Suited Bed Size:</span>
+                                    <span class="text-xs sm:text-sm font-medium text-rich-black/90 whitespace-nowrap">{{ $s['bed_size'] ?? 'Double Bed' }}</span>
+                                </div>
+                                <div class="flex items-center justify-between py-2.5 min-h-[44px]">
+                                    <span class="font-semibold text-xs sm:text-sm">Mattress Thickness:</span>
+                                    <span class="text-xs sm:text-sm font-medium text-rich-black/90 whitespace-nowrap">{{ $s['mattress'] ?? 'Up to 8–10 inches deep' }}</span>
+                                </div>
+                            </div>
                         </div>
 
-                        <div class="space-y-0 text-sm text-rich-black/85">
-                            <div class="flex items-center justify-between py-2.5 border-b border-light-gold/40 min-h-[44px]">
-                                <span class="font-semibold text-xs sm:text-sm">Bedsheet Dimensions:</span>
-                                <span class="font-mono text-xs sm:text-sm font-bold text-rich-black whitespace-nowrap">108" × 108" (274 × 274 cm)</span>
-                            </div>
-                            <div class="flex items-center justify-between py-2.5 border-b border-light-gold/40 min-h-[44px]">
-                                <span class="font-semibold text-xs sm:text-sm">Pillow Covers (2 Pcs):</span>
-                                <span class="font-mono text-xs sm:text-sm font-bold text-rich-black whitespace-nowrap">18" × 27" (46 × 69 cm)</span>
-                            </div>
-                            <div class="flex items-center justify-between py-2.5 border-b border-light-gold/40 min-h-[44px]">
-                                <span class="font-semibold text-xs sm:text-sm">Best Suited Bed Size:</span>
-                                <span class="text-xs sm:text-sm font-medium text-rich-black/90 whitespace-nowrap">6×6 ft, 6×6.5 ft, 6.5×6.5 ft King Bed</span>
-                            </div>
-                            <div class="flex items-center justify-between py-2.5 min-h-[44px]">
-                                <span class="font-semibold text-xs sm:text-sm">Mattress Thickness:</span>
-                                <span class="text-xs sm:text-sm font-medium text-rich-black/90 whitespace-nowrap">Up to 8–10 inches deep</span>
-                            </div>
+                        <div class="pt-2 text-center">
+                            <a href="#collection-grid"
+                               @click="activeSize = '{{ $s['key'] }}'"
+                               class="inline-block w-full py-3 rounded-xl border border-maroon-800 text-maroon-800 text-xs font-bold uppercase tracking-wider hover:bg-maroon-800 hover:text-white transition-colors shadow-2xs">
+                                Explore {{ $s['label'] }} {{ !empty($s['price_hint']) ? '(' . $s['price_hint'] . ')' : '' }}
+                            </a>
                         </div>
                     </div>
-
-                    <div class="pt-2 text-center">
-                        <a href="#collection-grid"
-                           @click="activeSize = 'king'"
-                           class="inline-block w-full py-3 rounded-xl border border-maroon-800 text-maroon-800 text-xs font-bold uppercase tracking-wider hover:bg-maroon-800 hover:text-white transition-colors shadow-2xs">
-                            Explore King Size Sets (₹799)
-                        </a>
-                    </div>
-                </div>
-
-                <!-- Queen Size Card -->
-                <div class="bg-white rounded-2xl p-6 sm:p-8 border border-light-gold shadow-sm flex flex-col justify-between h-full space-y-5 hover:shadow-md transition-shadow">
-                    <div class="space-y-4">
-                        <div class="flex items-center justify-between pb-1">
-                            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-900 text-xs font-bold uppercase tracking-wider border border-amber-200">
-                                <span>🛏️</span> Queen Size Bedsheet
-                            </div>
-                            <span class="text-xs font-semibold text-rich-black/60">Standard Double Bed</span>
-                        </div>
-
-                        <div class="space-y-0 text-sm text-rich-black/85">
-                            <div class="flex items-center justify-between py-2.5 border-b border-light-gold/40 min-h-[44px]">
-                                <span class="font-semibold text-xs sm:text-sm">Bedsheet Dimensions:</span>
-                                <span class="font-mono text-xs sm:text-sm font-bold text-rich-black whitespace-nowrap">90" × 100" (228 × 254 cm)</span>
-                            </div>
-                            <div class="flex items-center justify-between py-2.5 border-b border-light-gold/40 min-h-[44px]">
-                                <span class="font-semibold text-xs sm:text-sm">Pillow Covers (2 Pcs):</span>
-                                <span class="font-mono text-xs sm:text-sm font-bold text-rich-black whitespace-nowrap">18" × 27" (46 × 69 cm)</span>
-                            </div>
-                            <div class="flex items-center justify-between py-2.5 border-b border-light-gold/40 min-h-[44px]">
-                                <span class="font-semibold text-xs sm:text-sm">Best Suited Bed Size:</span>
-                                <span class="text-xs sm:text-sm font-medium text-rich-black/90 whitespace-nowrap">5×6 ft, 5×6.5 ft Queen Bed</span>
-                            </div>
-                            <div class="flex items-center justify-between py-2.5 min-h-[44px]">
-                                <span class="font-semibold text-xs sm:text-sm">Mattress Thickness:</span>
-                                <span class="text-xs sm:text-sm font-medium text-rich-black/90 whitespace-nowrap">Up to 6–8 inches deep</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="pt-2 text-center">
-                        <a href="#collection-grid"
-                           @click="activeSize = 'queen'"
-                           class="inline-block w-full py-3 rounded-xl border border-maroon-800 text-maroon-800 text-xs font-bold uppercase tracking-wider hover:bg-maroon-800 hover:text-white transition-colors shadow-2xs">
-                            Explore Queen Size Sets (₹699)
-                        </a>
-                    </div>
-                </div>
+                @endforeach
             </div>
         </div>
     </section>

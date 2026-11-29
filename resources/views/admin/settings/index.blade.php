@@ -423,6 +423,91 @@
                                 <p class="text-[11px] text-slate-500 mt-1">Leave blank to always charge the ₹160 shipping fee on bedsheets (prevents free shipping waiver).</p>
                             </div>
                         </div>
+
+                        <!-- JAIPURI BEDSHEET SIZE FILTERS & SPECIFICATIONS -->
+                        <div class="border-t border-amber-200/80 pt-4 space-y-3" x-data="{
+                            sizes: {{ json_encode($settings->getBedsheetSizes()) }},
+                            addSize() {
+                                this.sizes.push({
+                                    key: 'size_' + Date.now(),
+                                    label: 'New Size (e.g. Single 60&quot; × 90&quot;)',
+                                    badge: 'Single Size 60&quot; × 90&quot;',
+                                    dimensions: '60&quot; × 90&quot; (152 × 228 cm)',
+                                    bed_size: 'Single / Diwan Bed',
+                                    mattress: 'Up to 6 inches deep',
+                                    pillow_covers: '18&quot; × 27&quot; (46 × 69 cm)'
+                                });
+                            },
+                            removeSize(index) {
+                                if (this.sizes.length > 1) {
+                                    this.sizes.splice(index, 1);
+                                } else {
+                                    alert('At least one size filter is required.');
+                                }
+                            }
+                        }">
+                            <input type="hidden" name="bedsheet_sizes" :value="JSON.stringify(sizes)">
+
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-xs font-bold uppercase tracking-wider text-amber-950">Storefront Bedsheet Size Filters &amp; Dimensions</h4>
+                                    <p class="text-[11px] text-amber-800">Manage the size filter buttons (e.g. 120×120, 108×108, 90×100) shown on the Jaipuri Bedsheets collection page.</p>
+                                </div>
+                                <button type="button" @click="addSize()"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-800 text-white text-xs font-semibold hover:bg-amber-900 transition-colors shadow-2xs">
+                                    <span>+ Add Size</span>
+                                </button>
+                            </div>
+
+                            <div class="space-y-3">
+                                <template x-for="(s, index) in sizes" :key="index">
+                                    <div class="p-3.5 rounded-lg bg-white border border-amber-200 shadow-2xs space-y-3">
+                                        <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                                            <div class="flex items-center gap-2">
+                                                <span class="w-5 h-5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold flex items-center justify-center" x-text="index + 1"></span>
+                                                <span class="text-xs font-bold text-slate-800" x-text="s.label || 'Size ' + (index + 1)"></span>
+                                            </div>
+                                            <button type="button" @click="removeSize(index)" class="text-rose-600 hover:text-rose-800 text-xs font-semibold hover:underline">
+                                                Remove
+                                            </button>
+                                        </div>
+
+                                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                            <div>
+                                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Filter Key (Internal)</label>
+                                                <input type="text" x-model="s.key" placeholder="120x120"
+                                                       class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded text-xs font-mono text-slate-800 focus:bg-white focus:border-amber-500 focus:outline-none">
+                                            </div>
+                                            <div>
+                                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Filter Button Label (Storefront)</label>
+                                                <input type="text" x-model="s.label" placeholder="Super Jumbo (120&quot; × 120&quot;)"
+                                                       class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none font-semibold">
+                                            </div>
+                                            <div>
+                                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Product Card Badge</label>
+                                                <input type="text" x-model="s.badge" placeholder="Super Jumbo 120&quot; × 120&quot;"
+                                                       class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none">
+                                            </div>
+                                            <div>
+                                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Dimensions Text</label>
+                                                <input type="text" x-model="s.dimensions" placeholder="120&quot; × 120&quot; (305 × 305 cm)"
+                                                       class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none">
+                                            </div>
+                                            <div>
+                                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Best Suited Bed Size</label>
+                                                <input type="text" x-model="s.bed_size" placeholder="6.5×6.5 ft, 7×7 ft Super King Bed"
+                                                       class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none">
+                                            </div>
+                                            <div>
+                                                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Mattress Depth Guide</label>
+                                                <input type="text" x-model="s.mattress" placeholder="Up to 10–12 inches deep"
+                                                       class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:border-amber-500 focus:outline-none">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="sm:col-span-2 p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">

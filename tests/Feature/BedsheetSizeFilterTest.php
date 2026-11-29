@@ -1,0 +1,98 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\AdminUserStatus;
+use App\Models\AdminRole;
+use App\Models\AdminUser;
+use App\Models\Category;
+use App\Models\StoreSettings;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\TestCase;
+
+class BedsheetSizeFilterTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    public function test_store_settings_returns_default_bedsheet_sizes_including_120x120(): void
+    {
+        $settings = StoreSettings::current();
+        $sizes = $settings->getBedsheetSizes();
+
+        $this->assertNotEmpty($sizes);
+        $this->assertCount(3, $sizes);
+        $this->assertEquals('120x120', $sizes[0]['key']);
+        $this->assertStringContainsString('120" × 120"', $sizes[0]['label']);
+        $this->assertEquals('108x108', $sizes[1]['key']);
+        $this->assertEquals('90x100', $sizes[2]['key']);
+    }
+
+    public function test_jaipuri_bedsheets_storefront_renders_120x120_filter_pill_and_guide(): void
+    {
+        Category::firstOrCreate(
+            ['slug' => 'jaipuri-bedsheets'],
+            ['name' => 'Jaipuri Bedsheets', 'is_visible' => true]
+        );
+
+        $response = $this->get('/jaipuri-bedsheets');
+
+        $response->assertStatus(200);
+        $response->assertSee('Super Jumbo (120&quot; × 120&quot;)', false);
+        $response->assertSee('King (108&quot; × 108&quot;)', false);
+        $response->assertSee('Queen (90&quot; × 100&quot;)', false);
+        $response->assertSee('Choose The Perfect Bedsheet For Your Mattress');
+        $response->assertSee('120&quot; × 120&quot; (305 × 305 cm)', false);
+    }
+
+    public function test_admin_can_update_bedsheet_sizes_via_settings(): void
+    {
+        $superRole = AdminRole::firstOrCreate(
+            ['code' => 'SUPER_ADMIN'],
+            ['name' => 'Super Administrator', 'grants_all_permissions' => true]
+        );
+
+        $admin = AdminUser::create([
+            'email' => 'bedsheet_admin_' . uniqid() . '@dhansree.test',
+            'name' => 'Bedsheet Admin',
+            'password_hash' => '$argon2id$v=19$m=19456,t=2,p=1$fakehash',
+            'status' => AdminUserStatus::ACTIVE,
+            'failed_login_attempts' => 0,
+            'locked_until' => null,
+            'password_change_required' => false,
+        ]);
+        $admin->roles()->attach($superRole->id);
+
+        $customSizes = [
+            [
+                'key' => '120x120',
+                'label' => 'Super Jumbo (120" × 120")',
+                'badge' => 'Super Jumbo 120" × 120"',
+                'dimensions' => '120" × 120" (305 × 305 cm)',
+                'bed_size' => '7×7 ft Super King Bed',
+                'mattress' => 'Up to 12 inches deep',
+                'pillow_covers' => '18" × 27" (46 × 69 cm)',
+            ],
+            [
+                'key' => 'custom_single',
+                'label' => 'Single Diwan (60" × 90")',
+                'badge' => 'Single 60" × 90"',
+                'dimensions' => '60" × 90" (152 × 228 cm)',
+                'bed_size' => 'Single Bed',
+                'mattress' => 'Up to 6 inches deep',
+                'pillow_covers' => '18" × 27" (46 × 69 cm)',
+            ],
+        ];
+
+        $response = $this->actingAs($admin, 'admin')->put('/admin/settings', [
+            'section' => 'payments_shipping',
+            'bedsheet_sizes' => json_encode($customSizes),
+            'bedsheet_shipping_fee_rupees' => 160,
+        ]);
+
+        $response->assertRedirect();
+
+        $fresh = StoreSettings::find(1);
+        $this->assertCount(2, $fresh->getBedsheetSizes());
+        $this->assertEquals('custom_single', $fresh->getBedsheetSizes()[1]['key']);
+    }
+}

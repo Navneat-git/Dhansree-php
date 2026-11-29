@@ -76,7 +76,9 @@ class StorefrontController extends Controller
      */
     public function jaipuriBedsheets(Request $request): View
     {
-        $category = Category::where('slug', 'jaipuri-bedsheets')->first();
+        $category = Category::whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->first();
+        $store = StoreSettings::current();
+        $bedsheetSizes = $store->getBedsheetSizes();
 
         $products = Product::where('category_id', $category?->id)
             ->where('status', \App\Enums\ProductStatus::ACTIVE)
@@ -97,7 +99,8 @@ class StorefrontController extends Controller
             'category' => $category,
             'products' => $products,
             'productCards' => $productCards,
-            'store' => StoreSettings::current(),
+            'store' => $store,
+            'bedsheetSizes' => $bedsheetSizes,
             'seoTitle' => 'Authentic Jaipuri Pure Cotton Bedsheets | Dhansree Trends',
             'seoDescription' => 'Shop 100% pure cotton handcrafted Jaipuri bedsheets online. Discover traditional Sanganeri & Bagru handblock prints, 210 TC softness, king & queen sizes with matching pillow covers. Free shipping & COD.',
         ]);
