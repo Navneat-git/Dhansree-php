@@ -81,7 +81,7 @@ class CatalogBrowsingService
 
         foreach ($products as $product) {
             $liveVariants = $product->variants->whereNull('archived_at');
-            $colorOption = $product->options->first(fn($o) => in_array(strtolower(trim($o->name)), ['color', 'colour', 'shade', 'rang'], true));
+            $colorOption = $product->options->first(fn($o) => in_array(strtolower(trim($o->name)), ['color', 'colour', 'shade', 'rang', 'design', 'print', 'pattern', 'style'], true));
 
             $colorCardsGenerated = 0;
 
@@ -143,9 +143,11 @@ class CatalogBrowsingService
                         return ($v->inventoryLevels->sum('on_hand') - $v->inventoryLevels->sum('reserved')) > 0;
                     });
 
+                    $isVisualDesign = in_array(strtolower(trim($colorOption->name)), ['design', 'print', 'pattern', 'style'], true);
+                    $optParam = $isVisualDesign ? strtolower(trim($colorOption->name)) : 'color';
                     $colorCode = WholesaleColorCode::resolveCode($colorName);
-                    $colorHex = WholesaleColorCode::resolveHex($colorName);
-                    $url = url('/product/' . $product->slug . '?color=' . urlencode($colorName));
+                    $colorHex = WholesaleColorCode::resolveHex($colorName) ?: ($isVisualDesign ? '#94a3b8' : null);
+                    $url = url('/product/' . $product->slug . '?' . $optParam . '=' . urlencode($colorName));
                     $colorVideo = $product->getApprovedVideoForColor($colorName);
 
                     $cards->push(new ProductListingCard(
@@ -751,8 +753,8 @@ class CatalogBrowsingService
             default => $this->applyRankingOrder($query, false),
         };
 
-        $products = $query->paginate(16)->withQueryString();
-        $productCards = $this->expandProductsForListing($products->items(), $selectedOptions['Color'] ?? null);
+        $visualFilter = $selectedOptions['Color'] ?? $selectedOptions['Design'] ?? $selectedOptions['Print'] ?? $selectedOptions['Pattern'] ?? null;
+        $productCards = $this->expandProductsForListing($products->items(), $visualFilter);
 
         return [
             'products' => $products,

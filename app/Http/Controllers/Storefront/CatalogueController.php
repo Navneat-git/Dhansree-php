@@ -49,7 +49,7 @@ class CatalogueController extends Controller
 
         foreach ($allProducts as $product) {
             $liveVariants = $product->variants->whereNull('archived_at');
-            $colorOption = $product->options->first(fn($o) => in_array(strtolower(trim((string) $o->name)), ['color', 'colour', 'shade', 'rang'], true));
+            $colorOption = $product->options->first(fn($o) => in_array(strtolower(trim((string) $o->name)), ['color', 'colour', 'shade', 'rang', 'design', 'print', 'pattern', 'style'], true));
             $sizeOption = $product->options->first(fn($o) => in_array(strtolower(trim((string) $o->name)), ['size', 'sizes'], true));
 
             // List all colors for parent product swatches
@@ -151,14 +151,17 @@ class CatalogueController extends Controller
                         return $stock > 0;
                     }) ?? $varsForColor->first();
 
-                    $productUrl = url('/product/' . $product->slug . '?color=' . urlencode($colorName));
-                    $colorHex = \App\Models\WholesaleColorCode::resolveHex($colorName) ?: $this->resolveColorHex($colorName);
+                    $isVisualDesign = in_array(strtolower(trim($colorOption->name)), ['design', 'print', 'pattern', 'style'], true);
+                    $optParam = $isVisualDesign ? strtolower(trim($colorOption->name)) : 'color';
+                    $productUrl = url('/product/' . $product->slug . '?' . $optParam . '=' . urlencode($colorName));
+                    $colorHex = \App\Models\WholesaleColorCode::resolveHex($colorName) ?: ($isVisualDesign ? '#94a3b8' : $this->resolveColorHex($colorName));
 
-                    // WhatsApp Direct Order Message with color
+                    // WhatsApp Direct Order Message with color or design
+                    $waLabel = $isVisualDesign ? ucfirst(trim($colorOption->name)) : 'Color';
                     $waText = "Namaste Dhansree! 🌸\n\n"
                         . "I would like to order this item from your catalogue:\n\n"
                         . "🛍️ *" . $product->name . " (" . $colorName . ")*\n"
-                        . "🎨 *Color:* " . $colorName . "\n"
+                        . "🎨 *" . $waLabel . ":* " . $colorName . "\n"
                         . "💰 *Price:* ₹" . number_format($minPriceRupees, 2)
                         . ($maxMrpRupees > $minPriceRupees ? " (MRP: ₹" . number_format($maxMrpRupees, 2) . " • {$discountPct}% OFF)" : "") . "\n"
                         . "🚚 *Delivery:* Free Home Delivery | Cash on Delivery (COD) Available\n"

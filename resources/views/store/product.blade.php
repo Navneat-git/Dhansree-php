@@ -58,7 +58,7 @@
 @section('content')
 @php
     $liveVariants = $product->variants->whereNull('archived_at');
-    $colorOption = $product->options->first(fn($o) => in_array(strtolower($o->name), ['color', 'colour']));
+    $colorOption = $product->options->first(fn($o) => in_array(strtolower($o->name), ['color', 'colour', 'design', 'print', 'pattern', 'style']));
     $sizeOption = $product->options->first(fn($o) => in_array(strtolower($o->name), ['size']));
 
     $variantsMatrix = [];
@@ -163,7 +163,7 @@
     foreach ($liveVariants as $variant) {
         $colorVal = $colorOption ? $variant->optionValues->firstWhere('option_id', $colorOption->id)?->value : null;
         $sizeVal = $sizeOption ? $variant->optionValues->firstWhere('option_id', $sizeOption->id)?->value : null;
-        if (!$sizeVal) {
+        if (!$sizeVal && !$colorOption) {
             $sizeVal = $variant->display_option_label;
         }
 
@@ -186,8 +186,8 @@
         ];
     }
 
-    // Determine initial color and size, PREFERRING requested ?color=... parameter or in-stock variants!
-    $requestedColorParam = trim((string) request()->query('color', ''));
+    // Determine initial visual option and size, PREFERRING requested ?color= / ?design= / ?print= parameter or in-stock variants!
+    $requestedColorParam = trim((string) (request()->query('color') ?: request()->query('design') ?: request()->query('print') ?: request()->query('pattern') ?: request()->query('style') ?: ''));
     $firstColor = !empty($colorsList) ? $colorsList[0]['name'] : '';
 
     if ($requestedColorParam !== '' && !empty($colorsList)) {
@@ -335,6 +335,7 @@
         variantsMatrix: @js($variantsMatrix),
         colors: @js($colorsList),
         hasColors: {{ !empty($colorsList) ? 'true' : 'false' }},
+        hasSizes: {{ ($sizeOption && $sizeOption->values->count() > 0) ? 'true' : 'false' }},
         selectedColor: '{{ $firstColor }}',
         selectedSize: '{{ $firstSize }}',
         selectedVariantId: {{ $defaultVariant?->id ?? 'null' }},
@@ -374,7 +375,8 @@
 
             if (window.history && window.history.replaceState) {
                 const url = new URL(window.location.href);
-                url.searchParams.set('color', colorName);
+                const optKey = '{{ strtolower(trim($colorOption?->name ?? 'color')) }}';
+                url.searchParams.set(optKey, colorName);
                 window.history.replaceState({}, '', url.toString());
             }
 
@@ -397,11 +399,15 @@
                 }
             });
 
-            const sizes = this.getSizesForColor(colorName);
-            if (!sizes.some(s => s.size === this.selectedSize)) {
-                if (sizes.length > 0) {
-                    const inStockSize = sizes.find(s => s.inStock);
-                    this.selectSize(inStockSize ? inStockSize.size : sizes[0].size);
+            if (this.hasSizes) {
+                const sizes = this.getSizesForColor(colorName);
+                if (!sizes.some(s => s.size === this.selectedSize)) {
+                    if (sizes.length > 0) {
+                        const inStockSize = sizes.find(s => s.inStock);
+                        this.selectSize(inStockSize ? inStockSize.size : sizes[0].size);
+                    }
+                } else {
+                    this.updateSelectedVariant();
                 }
             } else {
                 this.updateSelectedVariant();
@@ -417,10 +423,14 @@
         },
         updateSelectedVariant() {
             let found = null;
-            if (this.hasColors) {
+            if (this.hasColors && this.hasSizes) {
                 found = this.variantsMatrix.find(v => v.color === this.selectedColor && v.size === this.selectedSize);
-            } else {
+            } else if (this.hasColors) {
+                found = this.variantsMatrix.find(v => v.color === this.selectedColor);
+            } else if (this.hasSizes) {
                 found = this.variantsMatrix.find(v => v.size === this.selectedSize);
+            } else {
+                found = this.variantsMatrix[0];
             }
             if (found) {
                 this.selectedVariantId = found.id;
@@ -799,7 +809,7 @@
                         <div class="space-y-2">
                             <div class="flex items-center justify-between text-xs">
                                 <span class="font-bold uppercase tracking-wider text-rich-black">
-                                    Color: <span class="text-maroon-800 font-semibold" x-text="selectedColor"></span>
+                                    {{ $colorOption?->name ?? 'Color' }}: <span class="text-maroon-800 font-semibold" x-text="selectedColor"></span>
                                 </span>
                             </div>
                             <div class="flex flex-wrap items-center gap-2.5">
@@ -807,12 +817,12 @@
                                     <button type="button"
                                             @click="selectColor(c.name)"
                                             :class="selectedColor === c.name ? 'border-maroon-800 ring-2 ring-maroon-800/40 bg-maroon-50/70 font-bold text-maroon-900' : 'border-light-gold hover:border-maroon-800/60 text-rich-black bg-white'"
-                                            class="px-3.5 py-2 rounded-lg border text-xs font-semibold flex items-center gap-2 transition-all shadow-2xs">
+                                            class="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-2 transition-all shadow-2xs">
                                         <template x-if="c.thumbnail">
-                                            <img :src="c.thumbnail" class="w-4 h-4 rounded-full object-cover border border-slate-200">
+                                            <img :src="c.thumbnail" class="w-7 h-7 rounded-md object-cover border border-slate-200 shrink-0">
                                         </template>
                                         <template x-if="!c.thumbnail">
-                                            <span class="w-3.5 h-3.5 rounded-full border border-slate-300"
+                                            <span class="w-4 h-4 rounded-full border border-slate-300"
                                                   :style="'background-color: ' + (c.hex || '#cbd5e1')"></span>
                                         </template>
                                         <span x-text="c.name"></span>
@@ -823,10 +833,46 @@
                     </template>
 
                     <!-- Size Selector -->
-                    <div class="space-y-2">
-                        <div class="flex items-center justify-between text-xs">
+                    @if($sizeOption && $sizeOption->values->count() > 1)
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="font-bold uppercase tracking-wider text-rich-black">
+                                    Select Size: <span class="text-maroon-800 font-semibold" x-text="selectedSize"></span>
+                                </span>
+                                @if(!empty($sizeChart))
+                                    <button type="button"
+                                            @click="sizeChartOpen = true"
+                                            class="inline-flex items-center gap-1.5 text-xs font-semibold text-rich-black underline underline-offset-4 hover:text-maroon-800 transition-colors">
+                                        <svg class="w-4 h-4 text-maroon-800 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                        </svg>
+                                        Size chart
+                                    </button>
+                                @else
+                                    <span class="text-maroon-800 font-medium">Standard Indian Fit</span>
+                                @endif
+                            </div>
+
+                            <div class="flex flex-wrap gap-2.5">
+                                <template x-for="v in getSizesForColor(selectedColor)" :key="v.id">
+                                    <button type="button"
+                                            @click="selectSize(v.size)"
+                                            :class="{
+                                                'border-maroon-800 bg-maroon-50 text-maroon-800 ring-1 ring-maroon-800 font-bold': selectedSize === v.size && v.inStock,
+                                                'border-rose-400 bg-rose-50/50 text-rose-700 ring-1 ring-rose-400 font-bold': selectedSize === v.size && !v.inStock,
+                                                'border-light-gold text-rich-black hover:border-maroon-800/50 bg-white': selectedSize !== v.size && v.inStock,
+                                                'border-slate-200 text-slate-300 bg-slate-50 line-through': selectedSize !== v.size && !v.inStock
+                                            }"
+                                            class="min-w-11 px-3.5 h-11 rounded-lg border text-xs font-semibold flex items-center justify-center transition-all shadow-xs relative">
+                                        <span x-text="v.size"></span>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    @elseif($sizeOption && $sizeOption->values->count() === 1)
+                        <div class="flex items-center justify-between text-xs py-1 border-t border-slate-100">
                             <span class="font-bold uppercase tracking-wider text-rich-black">
-                                Select Size: <span class="text-maroon-800 font-semibold" x-text="selectedSize"></span>
+                                Size: <span class="text-maroon-800 font-semibold">{{ $sizeOption->values->first()->value }}</span>
                             </span>
                             @if(!empty($sizeChart))
                                 <button type="button"
@@ -837,32 +883,14 @@
                                     </svg>
                                     Size chart
                                 </button>
-                            @else
-                                <span class="text-maroon-800 font-medium">Standard Indian Fit</span>
                             @endif
                         </div>
+                    @endif
 
-                        <div class="flex flex-wrap gap-2.5">
-                            <template x-for="v in getSizesForColor(selectedColor)" :key="v.id">
-                                <button type="button"
-                                        @click="selectSize(v.size)"
-                                        :class="{
-                                            'border-maroon-800 bg-maroon-50 text-maroon-800 ring-1 ring-maroon-800 font-bold': selectedSize === v.size && v.inStock,
-                                            'border-rose-400 bg-rose-50/50 text-rose-700 ring-1 ring-rose-400 font-bold': selectedSize === v.size && !v.inStock,
-                                            'border-light-gold text-rich-black hover:border-maroon-800/50 bg-white': selectedSize !== v.size && v.inStock,
-                                            'border-slate-200 text-slate-300 bg-slate-50 line-through': selectedSize !== v.size && !v.inStock
-                                        }"
-                                        class="min-w-11 px-3.5 h-11 rounded-lg border text-xs font-semibold flex items-center justify-center transition-all shadow-xs relative">
-                                    <span x-text="v.size"></span>
-                                </button>
-                            </template>
-                        </div>
-
-                        <!-- Out of Stock Indicator -->
-                        <div x-show="!inStock" class="text-xs text-rose-600 font-medium flex items-center gap-1.5 pt-1">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                            <span>Selected size & color is currently out of stock</span>
-                        </div>
+                    <!-- Out of Stock Indicator -->
+                    <div x-show="!inStock" class="text-xs text-rose-600 font-medium flex items-center gap-1.5 pt-1">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <span>Selected option is currently out of stock</span>
                     </div>
                 </div>
             @elseif(!$isSmartLivingHub && !empty($sizeChart))

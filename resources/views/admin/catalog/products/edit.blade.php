@@ -536,8 +536,8 @@
     <!-- TAB 3: MEDIA & IMAGES -->
     <div x-show="activeTab === 'media'" class="space-y-6">
         @php
-            $colorOptions = $product->options->filter(fn($o) => in_array(strtolower($o->name), ['color', 'colour']));
-            $otherOptions = $product->options->reject(fn($o) => in_array(strtolower($o->name), ['color', 'colour']));
+            $colorOptions = $product->options->filter(fn($o) => in_array(strtolower(trim($o->name)), ['color', 'colour', 'design', 'print', 'pattern', 'style'], true));
+            $otherOptions = $product->options->reject(fn($o) => in_array(strtolower(trim($o->name)), ['color', 'colour', 'design', 'print', 'pattern', 'style'], true));
         @endphp
 
         <!-- Upload Box -->
@@ -593,19 +593,19 @@
                     </div>
                 </div>
 
-                <!-- Pin by Color (Optional on Upload) -->
+                <!-- Pin by Color / Design (Optional on Upload) -->
                 @if($colorOptions->isNotEmpty())
                     <div class="space-y-2 pt-2 border-t border-slate-100">
                         <label class="block text-xs font-semibold text-slate-700">
-                            Tag new upload to Color (Optional):
-                            <span class="text-slate-400 font-normal">Check the color this new photo represents</span>
+                            Tag new upload to {{ $colorOptions->count() === 1 ? $colorOptions->first()->name : 'Color / Design' }} (Optional):
+                            <span class="text-slate-400 font-normal">Check the variation this new photo represents</span>
                         </label>
                         <div class="flex items-center gap-2.5 flex-wrap">
                             @foreach($colorOptions as $opt)
                                 @foreach($opt->values as $oval)
                                     <label class="inline-flex items-center gap-1.5 text-xs text-slate-800 bg-amber-50/50 hover:bg-amber-100/70 px-3 py-1.5 rounded-lg border border-amber-200 cursor-pointer transition-colors font-medium">
                                         <input type="checkbox" name="option_value_ids[]" value="{{ $oval->id }}" class="rounded border-amber-300 text-amber-600 focus:ring-amber-500">
-                                        <span>Color: <strong class="text-amber-900">{{ $oval->value }}</strong></span>
+                                        <span>{{ $opt->name }}: <strong class="text-amber-900">{{ $oval->value }}</strong></span>
                                     </label>
                                 @endforeach
                             @endforeach
@@ -898,19 +898,19 @@
                     </div>
                 </div>
 
-                <!-- Pin Video by Color (Optional on Upload) -->
+                <!-- Pin Video by Color / Design (Optional on Upload) -->
                 @if($colorOptions->isNotEmpty())
                     <div class="space-y-2 pt-2 border-t border-slate-100">
                         <label class="block text-xs font-semibold text-slate-700">
-                            Tag new video to Color (Optional):
-                            <span class="text-slate-400 font-normal">Check which color is showcased in this video</span>
+                            Tag new video to {{ $colorOptions->count() === 1 ? $colorOptions->first()->name : 'Color / Design' }} (Optional):
+                            <span class="text-slate-400 font-normal">Check which variation is showcased in this video</span>
                         </label>
                         <div class="flex items-center gap-2.5 flex-wrap">
                             @foreach($colorOptions as $opt)
                                 @foreach($opt->values as $oval)
                                     <label class="inline-flex items-center gap-1.5 text-xs text-slate-800 bg-amber-50/50 hover:bg-amber-100/70 px-3 py-1.5 rounded-lg border border-amber-200 cursor-pointer transition-colors font-medium">
                                         <input type="checkbox" name="option_value_ids[]" value="{{ $oval->id }}" class="rounded border-amber-300 text-amber-600 focus:ring-amber-500">
-                                        <span>Color: <strong class="text-amber-900">{{ $oval->value }}</strong></span>
+                                        <span>{{ $opt->name }}: <strong class="text-amber-900">{{ $oval->value }}</strong></span>
                                     </label>
                                 @endforeach
                             @endforeach
@@ -1163,8 +1163,8 @@
 
                                         @if($colorOptions->isNotEmpty())
                                             <div class="space-y-2">
-                                                <label class="block text-xs font-bold text-slate-800">Pin to Color:</label>
-                                                <p class="text-[11px] text-slate-500">When shoppers select this color on your storefront or hover over this color card, this video will play automatically.</p>
+                                                <label class="block text-xs font-bold text-slate-800">Pin to {{ $colorOptions->count() === 1 ? $colorOptions->first()->name : 'Color / Design' }}:</label>
+                                                <p class="text-[11px] text-slate-500">When shoppers select this variation on your storefront or hover over this card, this video will play automatically.</p>
                                                 <div class="flex items-center gap-2 flex-wrap">
                                                     @foreach($colorOptions as $opt)
                                                         @foreach($opt->values as $oval)
@@ -1172,7 +1172,7 @@
                                                                 <input type="checkbox" name="option_value_ids[]" value="{{ $oval->id }}"
                                                                        {{ in_array($oval->id, $pinnedOptionValueIds, true) ? 'checked' : '' }}
                                                                        class="rounded border-amber-300 text-amber-600 focus:ring-amber-500">
-                                                                <span>Color: <strong class="text-amber-900">{{ $oval->value }}</strong></span>
+                                                                <span>{{ $opt->name }}: <strong class="text-amber-900">{{ $oval->value }}</strong></span>
                                                             </label>
                                                         @endforeach
                                                     @endforeach
@@ -1553,8 +1553,8 @@
 
                                     @if($colorOptions->isNotEmpty())
                                         <div class="space-y-2">
-                                            <label class="block text-xs font-bold text-slate-800">Pin to Color:</label>
-                                            <p class="text-[11px] text-slate-500">When shoppers select this color on your storefront, the gallery will jump to this photo automatically.</p>
+                                            <label class="block text-xs font-bold text-slate-800">Pin to {{ $colorOptions->count() === 1 ? $colorOptions->first()->name : 'Color / Design' }}:</label>
+                                            <p class="text-[11px] text-slate-500">When shoppers select this variation on your storefront, the gallery will jump to this photo automatically.</p>
                                             <div class="flex items-center gap-2 flex-wrap">
                                                 @foreach($colorOptions as $opt)
                                                     @foreach($opt->values as $oval)
@@ -1562,7 +1562,7 @@
                                                             <input type="checkbox" name="option_value_ids[]" value="{{ $oval->id }}"
                                                                    {{ in_array($oval->id, $pinnedOptionValueIds, true) ? 'checked' : '' }}
                                                                    class="rounded border-amber-300 text-amber-600 focus:ring-amber-500">
-                                                            <span>Color: <strong class="text-amber-900">{{ $oval->value }}</strong></span>
+                                                            <span>{{ $opt->name }}: <strong class="text-amber-900">{{ $oval->value }}</strong></span>
                                                         </label>
                                                     @endforeach
                                                 @endforeach

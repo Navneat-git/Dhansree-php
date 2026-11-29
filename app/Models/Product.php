@@ -113,7 +113,7 @@ class Product extends Model
         }
 
         if (!empty($colorName)) {
-            $colorOption = $this->options?->first(fn($o) => in_array(strtolower($o->name ?? ''), ['color', 'colour']));
+            $colorOption = $this->options?->first(fn($o) => in_array(strtolower(trim($o->name ?? '')), ['color', 'colour', 'shade', 'rang', 'design', 'print', 'pattern', 'style'], true));
             $cVal = $colorOption?->values?->first(fn($v) => strcasecmp($v->value ?? '', $colorName) === 0);
 
             if ($cVal) {
