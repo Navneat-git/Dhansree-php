@@ -353,8 +353,17 @@
                     </div>
 
                     <!-- 4-Column Product Grid -->
+                    @php
+                        $displayProducts = collect($featuredProducts)->filter(function($p) {
+                            if (method_exists($p, 'isBedsheet') && $p->isBedsheet()) return false;
+                            $slug = strtolower($p->slug ?? '');
+                            $name = strtolower($p->name ?? '');
+                            $catSlug = strtolower($p->category?->slug ?? '');
+                            return !str_contains($slug, 'bedsheet') && !str_contains($name, 'bedsheet') && !str_contains($catSlug, 'bedsheet');
+                        });
+                    @endphp
                     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-                        @foreach($featuredProducts as $product)
+                        @foreach($displayProducts as $product)
                             @php
                                 $firstVariant = $product->firstVariant ?? $product->variants->whereNull('archived_at')->first();
                                 $hasMultipleVariants = $product->hasMultipleVariants ?? ($product->variants->whereNull('archived_at')->count() > 1);

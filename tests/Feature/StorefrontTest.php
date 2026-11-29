@@ -304,4 +304,41 @@ class StorefrontTest extends TestCase
         $response404 = $this->get('/collections/non-existent-collection-slug');
         $response404->assertStatus(404);
     }
+
+    public function test_bedsheet_products_do_not_show_on_homepage_new_arrivals_and_only_show_under_jaipuri_bedsheets(): void
+    {
+        $bedsheetCat = Category::firstOrCreate(
+            ['slug' => 'jaipuri-bedsheets'],
+            ['name' => 'Jaipuri Bedsheets', 'is_visible' => true]
+        );
+
+        $bedsheet = Product::create([
+            'name' => 'Special Test Handblock Bedsheet King Size 108x108',
+            'slug' => 'special-test-handblock-bedsheet-king-size-108x108-' . uniqid(),
+            'category_id' => $bedsheetCat->id,
+            'card_shape' => 'PORTRAIT',
+            'status' => \App\Enums\ProductStatus::ACTIVE,
+            'published_at' => now(),
+        ]);
+
+        $variant = ProductVariant::create([
+            'product_id' => $bedsheet->id,
+            'sku' => 'TEST-BEDSHEET-' . uniqid(),
+            'price_paise' => 129900,
+            'mrp_paise' => 249900,
+            'option_signature' => 'default',
+            'position' => 0,
+        ]);
+
+        // 1. Bedsheet should NOT show on the homepage
+        $homeResponse = $this->get('/');
+        $homeResponse->assertStatus(200);
+        $homeResponse->assertDontSee($bedsheet->name);
+        $homeResponse->assertDontSee($bedsheet->slug);
+
+        // 2. Bedsheet SHOULD show on the Jaipuri Bedsheets collection page
+        $bedsheetResponse = $this->get('/jaipuri-bedsheets');
+        $bedsheetResponse->assertStatus(200);
+        $bedsheetResponse->assertSee($bedsheet->name);
+    }
 }

@@ -28,8 +28,13 @@ class CatalogBrowsingService
         'women-two-piece-sets-co-ords',
         'women-suit-set',
         'anarkali-kurta-sets',
+    ];
+
+    /** Slugs identifying Bedsheet categories (kept separate from Women Fashion homepage/new arrivals) */
+    public const BEDSHEET_SLUGS = [
         'jaipuri-bedsheets',
         'bedsheets',
+        'home-textiles',
     ];
 
     /** Slugs or names identifying Smart Living / Essentials categories */
@@ -223,6 +228,7 @@ class CatalogBrowsingService
                 $q->whereIn('slug', self::WOMEN_FASHION_SLUGS)
                   ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', self::WOMEN_FASHION_SLUGS));
             })
+            ->whereNotIn('slug', self::BEDSHEET_SLUGS)
             ->orderBy('position')
             ->get();
 
@@ -247,6 +253,16 @@ class CatalogBrowsingService
                     $cq->whereIn('slug', self::WOMEN_FASHION_SLUGS)
                        ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', self::WOMEN_FASHION_SLUGS));
                 }
+            })
+            ->whereDoesntHave('category', function (Builder $cq) {
+                $cq->whereIn('slug', self::BEDSHEET_SLUGS)
+                   ->orWhere('slug', 'like', '%bedsheet%')
+                   ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', self::BEDSHEET_SLUGS)->orWhere('slug', 'like', '%bedsheet%'));
+            })
+            ->where(function (Builder $pq) {
+                $pq->whereNotIn('category_id', [11, 13])
+                   ->where('slug', 'not like', '%bedsheet%')
+                   ->where('name', 'not like', '%bedsheet%');
             });
 
         $featuredProducts = $this->applyRankingOrder($featuredQuery, true)
@@ -433,6 +449,7 @@ class CatalogBrowsingService
         $womenCategories = Category::whereNull('archived_at')
             ->where('is_visible', true)
             ->whereIn('slug', self::WOMEN_FASHION_SLUGS)
+            ->whereNotIn('slug', self::BEDSHEET_SLUGS)
             ->orderBy('position')
             ->get();
 
@@ -441,7 +458,12 @@ class CatalogBrowsingService
             ->whereHas('category', function (Builder $cq) {
                 $cq->whereIn('slug', self::WOMEN_FASHION_SLUGS)
                    ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', self::WOMEN_FASHION_SLUGS));
-            });
+            })
+            ->whereDoesntHave('category', function (Builder $cq) {
+                $cq->whereIn('slug', self::BEDSHEET_SLUGS)
+                   ->orWhere('slug', 'like', '%bedsheet%');
+            })
+            ->where('slug', 'not like', '%bedsheet%');
 
         $featuredWomenProduct = $this->applyRankingOrder($heroQuery, true)->first();
 

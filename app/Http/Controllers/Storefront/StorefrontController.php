@@ -39,7 +39,11 @@ class StorefrontController extends Controller
                 $store = \App\Models\StoreSettings::current();
                 $data = [
                     'categories' => \App\Models\Category::whereNull('archived_at')->where('is_visible', true)->orderBy('position')->get(),
-                    'featuredProducts' => \App\Models\Product::with(['primaryImage', 'defaultVariant'])->where('status', \App\Enums\ProductStatus::ACTIVE)->take(16)->get(),
+                    'featuredProducts' => \App\Models\Product::with(['primaryImage', 'defaultVariant'])
+                        ->where('status', \App\Enums\ProductStatus::ACTIVE)
+                        ->whereDoesntHave('category', fn($q) => $q->whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->orWhere('slug', 'like', '%bedsheet%'))
+                        ->where('slug', 'not like', '%bedsheet%')
+                        ->take(16)->get(),
                     'featuredBlock' => null,
                     'smartLivingCategories' => collect(),
                     'banners' => \App\Models\HomepageBanner::where('is_active', true)->orderBy('position')->get(),
@@ -77,10 +81,26 @@ class StorefrontController extends Controller
     public function jaipuriBedsheets(Request $request): View
     {
         $category = Category::whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->first();
+        $catIds = Category::whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])
+            ->orWhere('parent_id', $category?->id)
+            ->pluck('id')
+            ->filter()
+            ->all();
+        if ($category && !in_array($category->id, $catIds)) {
+            $catIds[] = $category->id;
+        }
+
         $store = StoreSettings::current();
         $bedsheetSizes = $store->getBedsheetSizes();
 
-        $products = Product::where('category_id', $category?->id)
+        $products = Product::where(function($q) use ($catIds) {
+                if (!empty($catIds)) {
+                    $q->whereIn('category_id', $catIds);
+                }
+                $q->orWhere('category_id', 11)
+                  ->orWhere('category_id', 13)
+                  ->orWhere('slug', 'like', '%bedsheet%');
+            })
             ->where('status', \App\Enums\ProductStatus::ACTIVE)
             ->with([
                 'category',
