@@ -92,6 +92,16 @@ class ProductListingCard implements Arrayable, JsonSerializable
         ];
     }
 
+    public function isSquareCard(): bool
+    {
+        return $this->product->isSquareCard();
+    }
+
+    public function __call(string $name, array $arguments): mixed
+    {
+        return $this->product->{$name}(...$arguments);
+    }
+
     public function jsonSerialize(): array
     {
         return $this->toArray();

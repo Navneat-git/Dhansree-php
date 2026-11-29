@@ -366,8 +366,8 @@
                                  @mouseleave="isHovered = false; if ($refs.cardVideo) { $refs.cardVideo.pause(); $refs.cardVideo.currentTime = 0; }">
                                 
                                 <div>
-                                    <!-- Image Container (4:5 ratio) with video play on hover -->
-                                    <div class="relative aspect-[4/5] rounded-lg overflow-hidden bg-warm-beige mb-3">
+                                    <!-- Image Container (Dynamic 4:5 portrait or 1:1 square) with video play on hover -->
+                                    <div class="relative {{ $product->isSquareCard() ? 'aspect-square' : 'aspect-[4/5]' }} rounded-lg overflow-hidden bg-warm-beige mb-3">
                                         <a href="{{ $product->url ?? url('/product/' . $product->slug) }}" class="block w-full h-full relative">
                                             <img src="{{ $product->primary_image_url }}"
                                                  alt="{{ $product->name }}"

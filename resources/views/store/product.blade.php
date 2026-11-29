@@ -60,16 +60,24 @@
     $liveVariants = $product->variants->whereNull('archived_at');
     $colorOption = $product->options->first(fn($o) => in_array(strtolower($o->name), ['color', 'colour', 'design', 'print', 'pattern', 'style']));
     $sizeOption = $product->options->first(fn($o) => in_array(strtolower($o->name), ['size']));
+    $isBedsheet = $product->isBedsheet();
+    $isDesignVariant = $colorOption && in_array(strtolower($colorOption->name), ['design', 'print', 'pattern', 'style']);
+    $bedsheetSizeInfo = $product->getBedsheetSizeInfo();
+    $cardRatioClass = ($isSmartLivingHub || $product->isSquareCard()) ? 'aspect-square' : 'aspect-[4/5]';
 
     $variantsMatrix = [];
     $colorsList = [];
+
+    // Naturally sort option values (e.g. D1, D2, D3 ... D24)
+    $colorOptionValues = $colorOption ? $colorOption->values->sortBy('value', SORT_NATURAL)->values() : collect();
 
     // Map each image and determine its pinned color associations
     $preparedImages = [];
     foreach ($product->images as $pos => $img) {
         $assignedColors = [];
+        $designCode = null;
         if ($colorOption) {
-            foreach ($colorOption->values as $cVal) {
+            foreach ($colorOptionValues as $cVal) {
                 $cValName = trim($cVal->value);
                 $colorCode = \App\Models\WholesaleColorCode::resolveCode($cValName);
 
@@ -87,6 +95,7 @@
 
                 if ($isPinnedToOption || $isPinnedToVariant) {
                     $assignedColors[] = $cValName;
+                    $designCode = $cValName;
                 }
             }
         }
@@ -98,6 +107,7 @@
             'is_primary' => ($pos === 0 || $img->position === 0),
             'is_actual' => (bool) $img->is_actual_product_image,
             'colors' => array_values(array_unique($assignedColors)),
+            'design_code' => $designCode,
         ];
     }
 
@@ -125,7 +135,7 @@
     ];
 
     if ($colorOption) {
-        foreach ($colorOption->values as $cVal) {
+        foreach ($colorOptionValues as $valIndex => $cVal) {
             $cName = $cVal->value;
             $colorCode = \App\Models\WholesaleColorCode::resolveCode($cName);
 
@@ -138,7 +148,7 @@
                     return ($colorCode !== '' && str_contains($sku, '-' . $colorCode)) || str_contains($sku, strtoupper($cName));
                 });
             }
-            if ($varsForColor->isEmpty()) {
+            if ($varsForColor->isEmpty() && !$isDesignVariant) {
                 continue;
             }
 
@@ -146,7 +156,14 @@
             $colorImage = $product->images->first(function($img) use ($cVal, $varIds) {
                 return $img->productImageOptionValues->contains('option_value_id', $cVal->id)
                     || (!empty($varIds) && $img->productImageVariants->whereIn('variant_id', $varIds)->isNotEmpty());
-            }) ?? $product->images->first();
+            });
+
+            if (!$colorImage && isset($product->images[$valIndex])) {
+                $colorImage = $product->images[$valIndex];
+            }
+            if (!$colorImage) {
+                $colorImage = $product->images->first();
+            }
 
             $hexKey = strtolower(trim($cName));
 
@@ -156,6 +173,7 @@
                 'hex' => $colorHexMap[$hexKey] ?? (\App\Models\WholesaleColorCode::resolveHex($cName) ?: '#94a3b8'),
                 'thumbnail' => $colorImage?->url,
                 'imageUrl' => $colorImage?->url,
+                'design_code' => $cName,
             ];
         }
     }
@@ -291,6 +309,7 @@
 <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-8 md:py-12 w-full max-w-full overflow-hidden"
      x-data="{
         allImages: @js($preparedImages),
+        isBedsheetMode: {{ ($isBedsheet || $isDesignVariant) ? 'true' : 'false' }},
         videosByColor: @js($videosByColor),
         defaultVideo: @js($approvedVideo ? [
             'id' => $approvedVideo->id,
@@ -346,6 +365,68 @@
         quantity: 1,
         activeTab: 'description',
         get visibleImages() {
+            if (this.isBedsheetMode) {
+                const sel = (this.selectedColor || (this.colors[0]?.name || '')).trim().toLowerCase();
+                let selectedItem = this.colors.find(c => (c.name || '').trim().toLowerCase() === sel) || this.colors[0];
+                let selectedImgUrl = selectedItem?.imageUrl || (this.allImages[0]?.url || '');
+                let selectedDesign = selectedItem?.name || 'D1';
+
+                const cards = [];
+
+                // Card 1: Selected design full flatlay view
+                cards.push({
+                    id: 'sel-main-' + selectedDesign,
+                    url: selectedImgUrl,
+                    alt: '{{ $product->name }} - Design ' + selectedDesign,
+                    design: selectedDesign,
+                    is_closeup: false,
+                    is_selected: true,
+                    is_actual: true,
+                });
+
+                // Card 2: Fabric & texture zoomed-in detail of the selected design
+                cards.push({
+                    id: 'sel-detail-' + selectedDesign,
+                    url: selectedImgUrl,
+                    alt: '{{ $product->name }} - Pure Cotton Weave & Print Detail (Design ' + selectedDesign + ')',
+                    design: selectedDesign,
+                    is_closeup: true,
+                    is_selected: true,
+                    is_actual: true,
+                });
+
+                // Cards 3..N: All other designs in natural numerical order
+                this.colors.forEach((c) => {
+                    if ((c.name || '').trim().toLowerCase() !== sel) {
+                        cards.push({
+                            id: 'design-' + c.name,
+                            url: c.imageUrl || selectedImgUrl,
+                            alt: '{{ $product->name }} - Design ' + c.name,
+                            design: c.name,
+                            is_closeup: false,
+                            is_selected: false,
+                            is_actual: false,
+                        });
+                    }
+                });
+
+                // Append any unassigned extra product images
+                const unassignedImages = this.allImages.filter(img => (!img.colors || img.colors.length === 0) && !img.design_code);
+                unassignedImages.forEach((img) => {
+                    cards.push({
+                        id: 'extra-' + img.id,
+                        url: img.url,
+                        alt: img.alt || '{{ $product->name }}',
+                        design: '',
+                        is_closeup: false,
+                        is_selected: false,
+                        is_actual: Boolean(img.is_actual),
+                    });
+                });
+
+                return cards;
+            }
+
             if (!this.selectedColor) return this.allImages;
             const sel = (this.selectedColor || '').trim().toLowerCase();
             const forColor = this.allImages.filter(img => img.colors && img.colors.some(c => c.trim().toLowerCase() === sel));
@@ -371,7 +452,6 @@
         selectColor(colorName) {
             this.selectedColor = colorName;
             this.activeIdx = 0;
-            this.expanded = false;
 
             if (window.history && window.history.replaceState) {
                 const url = new URL(window.location.href);
@@ -395,7 +475,7 @@
                 }
                 const track = this.$refs.galleryTrack;
                 if (track) {
-                    track.scrollTo({ left: 0, behavior: 'instant' });
+                    track.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
                 }
             });
 
@@ -500,7 +580,7 @@
                 
                 @if($approvedVideo)
                     <li class="w-full shrink-0 snap-center" x-show="currentVideo">
-                        <div class="relative {{ $isSmartLivingHub ? 'aspect-square' : 'aspect-[4/5]' }} overflow-hidden rounded-2xl border border-light-gold/60 bg-black group shadow-xs"
+                        <div class="relative {{ $cardRatioClass }} overflow-hidden rounded-2xl border border-light-gold/60 bg-black group shadow-xs"
                              x-data="{ isPlaying: false, isMuted: true, showDisclaimer: false }"
                              @mouseleave="showDisclaimer = false">
                             <video x-ref="galleryVideo"
@@ -601,7 +681,8 @@
                         :class="{
                             'lg:hidden': (!expanded && (idx + {{ $hasApprovedVideo ? 1 : 0 }}) >= 6)
                         }">
-                        <div class="relative {{ $isSmartLivingHub ? 'aspect-square' : 'aspect-[4/5]' }} overflow-hidden rounded-2xl border border-light-gold/60 bg-white group cursor-zoom-in"
+                        <div class="relative {{ $cardRatioClass }} overflow-hidden rounded-2xl border border-light-gold/60 bg-white group"
+                             :class="(isBedsheetMode && !img.is_selected && img.design) ? 'cursor-pointer hover:border-maroon-800/80 hover:shadow-md transition-all' : 'cursor-zoom-in'"
                              x-data="{ isHovered: false, origin: '50% 50%' }"
                              @mousemove="
                                  if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
@@ -613,18 +694,77 @@
                                  }
                              "
                              @mouseleave="isHovered = false"
-                             @click="activeImage = img.url; zoomModalOpen = true;">
+                             @click="
+                                 if (isBedsheetMode && !img.is_selected && img.design) {
+                                     selectColor(img.design);
+                                 } else {
+                                     activeImage = img.url;
+                                     zoomModalOpen = true;
+                                 }
+                             ">
                             
                             <div class="absolute inset-0 transition-transform duration-200 ease-out"
-                                 :style="isHovered ? 'transform: scale(2.2); transform-origin: ' + origin + ';' : ''">
+                                 :style="img.is_closeup
+                                     ? (isHovered ? 'transform: scale(3.0); transform-origin: ' + origin + ';' : 'transform: scale(2.0); transform-origin: 50% 50%;')
+                                     : (isHovered ? 'transform: scale(2.2); transform-origin: ' + origin + ';' : '')">
                                 <img :src="img.url"
                                      :alt="img.alt"
                                      :loading="idx === 0 ? 'eager' : 'lazy'"
-                                     class="w-full h-full object-contain">
+                                     class="w-full h-full object-cover">
                             </div>
 
-                            <!-- Actual Product Image Badge -->
-                            <template x-if="img.is_actual">
+                            <!-- Bedsheet Card 1: Selected Full View Badges -->
+                            <template x-if="isBedsheetMode && img.is_selected && !img.is_closeup">
+                                <div class="absolute top-2.5 inset-x-2.5 z-10 flex items-center justify-between pointer-events-none">
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wide shadow-xs bg-white/95 text-emerald-900 border border-emerald-300 backdrop-blur-xs">
+                                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                                        <span x-text="'Selected: Design ' + img.design"></span>
+                                    </span>
+                                    @if($bedsheetSizeInfo)
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-bold tracking-wide shadow-xs bg-gold-100 text-maroon-950 border border-gold-300 backdrop-blur-xs">
+                                            <span>👑</span>
+                                            <span>{{ $bedsheetSizeInfo['badge'] ?? 'Super Jumbo King' }} ({{ $bedsheetSizeInfo['dimensions'] ?? '120 × 120 Inches' }})</span>
+                                        </span>
+                                    @endif
+                                </div>
+                            </template>
+
+                            <!-- Bedsheet Card 2: Fabric & Texture Detail Badges -->
+                            <template x-if="isBedsheetMode && img.is_closeup">
+                                <div class="absolute top-2.5 left-2.5 z-10 pointer-events-none">
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wide shadow-xs bg-slate-900/90 text-amber-300 border border-amber-400/40 backdrop-blur-xs">
+                                        <span>🔍</span>
+                                        <span>Fabric & Print Detail (Design <span x-text="img.design"></span>)</span>
+                                    </span>
+                                </div>
+                            </template>
+                            <template x-if="isBedsheetMode && img.is_closeup">
+                                <div class="absolute bottom-2.5 inset-x-2.5 z-10 pointer-events-none flex items-center justify-between">
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold tracking-wide shadow-xs bg-black/75 text-white backdrop-blur-xs">
+                                        🌿 100% Pure Jaipuri Cotton • 210 TC
+                                    </span>
+                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-white/90 text-slate-800 border border-slate-200 shadow-2xs backdrop-blur-xs">
+                                        Pan to Inspect / Click to Zoom ↗
+                                    </span>
+                                </div>
+                            </template>
+
+                            <!-- Bedsheet Cards 3..N: Other Design Badges -->
+                            <template x-if="isBedsheetMode && !img.is_selected && img.design">
+                                <div class="absolute top-2.5 inset-x-2.5 z-10 flex items-center justify-between pointer-events-none">
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide shadow-xs bg-white/95 text-slate-900 border border-slate-300 group-hover:border-maroon-800 group-hover:text-maroon-900 transition-colors backdrop-blur-xs">
+                                        <span class="text-maroon-700">🎨</span>
+                                        <span x-text="'Design ' + img.design"></span>
+                                    </span>
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-bold tracking-wide shadow-xs bg-maroon-900/90 text-white border border-amber-400/30 group-hover:bg-maroon-950 transition-colors backdrop-blur-xs">
+                                        <span>Select</span>
+                                        <span>➔</span>
+                                    </span>
+                                </div>
+                            </template>
+
+                            <!-- Standard Actual Product Image Badge (when not bedsheet mode) -->
+                            <template x-if="!isBedsheetMode && img.is_actual">
                                 <div class="absolute top-2.5 left-2.5 z-10 pointer-events-none">
                                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold tracking-wide shadow-xs border"
                                           style="background-color: #FBFAF8; color: #580000; border-color: #B08858;">
@@ -642,7 +782,7 @@
                 <!-- Blank Card for Odd Counts (1, 3, 5, 7, 9 etc.) so all cards maintain identical small size -->
                 <li x-show="((visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) % 2 === 1) && (expanded || (visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) < 6)"
                     class="hidden lg:block w-full shrink-0">
-                    <div class="relative {{ $isSmartLivingHub ? 'aspect-square' : 'aspect-[4/5]' }} rounded-2xl border border-dashed border-light-gold/60 bg-warm-beige/20 flex flex-col items-center justify-center p-6 text-center select-none">
+                    <div class="relative {{ $cardRatioClass }} rounded-2xl border border-dashed border-light-gold/60 bg-warm-beige/20 flex flex-col items-center justify-center p-6 text-center select-none">
                         <div class="w-10 h-10 rounded-full border border-light-gold/60 bg-white/60 flex items-center justify-center text-maroon-800 font-serif font-bold text-sm mb-1.5 shadow-xs">
                             D
                         </div>
@@ -652,7 +792,7 @@
                 </li>
 
                 <template x-if="visibleImages.length === 0 && !{{ $hasApprovedVideo ? 'true' : 'false' }}">
-                    <li class="w-full lg:col-span-2 {{ $isSmartLivingHub ? 'aspect-square' : 'aspect-[4/5]' }} rounded-2xl border border-light-gold/60 bg-warm-beige/30 grid place-items-center text-rich-black/40">
+                    <li class="w-full lg:col-span-2 {{ $cardRatioClass }} rounded-2xl border border-light-gold/60 bg-warm-beige/30 grid place-items-center text-rich-black/40">
                         <svg class="w-12 h-12 stroke-current" fill="none" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z"/>
                         </svg>
@@ -664,8 +804,8 @@
             <noscript>
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
                     @forelse($initialImages as $position => $img)
-                        <div class="relative {{ $isSmartLivingHub ? 'aspect-square' : 'aspect-[4/5]' }} overflow-hidden rounded-2xl border border-light-gold/60 bg-white">
-                            <img src="{{ $img['url'] }}" alt="{{ $img['alt'] }}" class="w-full h-full object-contain" loading="{{ $position === 0 ? 'eager' : 'lazy' }}">
+                        <div class="relative {{ $cardRatioClass }} overflow-hidden rounded-2xl border border-light-gold/60 bg-white">
+                            <img src="{{ $img['url'] }}" alt="{{ $img['alt'] }}" class="w-full h-full object-cover" loading="{{ $position === 0 ? 'eager' : 'lazy' }}">
                             @if(!empty($img['is_actual']))
                                 <div class="absolute top-2.5 left-2.5 z-10 pointer-events-none">
                                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold tracking-wide shadow-xs border"
@@ -679,12 +819,12 @@
                             @endif
                         </div>
                     @empty
-                        <div class="w-full lg:col-span-2 {{ $isSmartLivingHub ? 'aspect-square' : 'aspect-[4/5]' }} rounded-2xl border border-light-gold/60 bg-warm-beige/30 grid place-items-center text-rich-black/40">
+                        <div class="w-full lg:col-span-2 {{ $cardRatioClass }} rounded-2xl border border-light-gold/60 bg-warm-beige/30 grid place-items-center text-rich-black/40">
                             No image available
                         </div>
                     @endforelse
                     @if((count($initialImages) + ($approvedVideo ? 1 : 0)) % 2 === 1)
-                        <div class="hidden lg:flex relative {{ $isSmartLivingHub ? 'aspect-square' : 'aspect-[4/5]' }} rounded-2xl border border-dashed border-light-gold/60 bg-warm-beige/20 flex-col items-center justify-center p-6 text-center">
+                        <div class="hidden lg:flex relative {{ $cardRatioClass }} rounded-2xl border border-dashed border-light-gold/60 bg-warm-beige/20 flex-col items-center justify-center p-6 text-center">
                             <div class="w-10 h-10 rounded-full border border-light-gold/60 bg-white/60 flex items-center justify-center text-maroon-800 font-serif font-bold text-sm mb-1.5 shadow-xs">
                                 D
                             </div>
@@ -694,44 +834,44 @@
                 </div>
             </noscript>
 
-            <!-- View all photos button (Desktop, if more than 6 media items) -->
-            <div x-show="(visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) > 6 && !expanded" class="hidden lg:block">
+            <!-- View all photos / designs button (Desktop, if more than 6 media items) -->
+            <div x-show="(visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) > 6" class="hidden lg:block">
                 <button type="button"
-                        @click="expanded = true"
-                        class="mt-3 w-full inline-flex items-center justify-center py-2.5 px-4 rounded-xl border border-light-gold bg-warm-beige/40 text-xs font-bold uppercase tracking-wider text-rich-black hover:bg-warm-beige transition-colors">
-                    <span x-text="'View all ' + (visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) + ' photos & video'"></span>
+                        @click="expanded = !expanded"
+                        class="mt-3 w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-light-gold bg-warm-beige/50 text-xs font-bold uppercase tracking-wider text-maroon-900 hover:bg-warm-beige transition-all shadow-xs cursor-pointer">
+                    <span x-show="!expanded" x-text="isBedsheetMode ? ('View all ' + colors.length + ' designs (' + (visibleImages.length - 6) + ' more prints) ↓') : ('View all ' + (visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) + ' photos & video ↓')"></span>
+                    <span x-show="expanded">Show Less ↑</span>
                 </button>
             </div>
 
-            <!-- Mobile Dot Indicators -->
-            <ul x-show="(visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) > 1"
-                aria-label="Choose a picture of {{ $product->name }}"
-                class="mt-3 flex items-center justify-center gap-2 lg:hidden">
-                @if($hasApprovedVideo)
-                    <li>
-                        <button type="button"
-                                @click="scrollToImage(0)"
-                                aria-label="Show model video"
-                                class="grid h-11 w-6 place-items-center">
-                            <span aria-hidden
-                                  :class="activeIdx === 0 ? 'w-6 bg-amber-600' : 'w-2 bg-stone-300'"
-                                  class="block h-2 rounded-full transition-all duration-300"></span>
-                        </button>
-                    </li>
-                @endif
-                <template x-for="(img, position) in visibleImages" :key="'dot-' + img.id">
-                    <li>
-                        <button type="button"
-                                @click="scrollToImage(position + {{ $hasApprovedVideo ? 1 : 0 }})"
-                                :aria-label="'Show picture ' + (position + 1) + ' of ' + visibleImages.length"
-                                class="grid h-11 w-6 place-items-center">
-                            <span aria-hidden
-                                  :class="activeIdx === (position + {{ $hasApprovedVideo ? 1 : 0 }}) ? 'w-6 bg-maroon-800' : 'w-2 bg-stone-300'"
-                                  class="block h-2 rounded-full transition-all duration-300"></span>
-                        </button>
-                    </li>
+            <!-- Mobile Indicators (Compact counter for many designs, dots for few) -->
+            <div x-show="(visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) > 1" class="mt-3 flex items-center justify-center gap-2 lg:hidden">
+                <template x-if="(visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) <= 8">
+                    <ul class="flex items-center justify-center gap-2" aria-label="Choose a picture of {{ $product->name }}">
+                        @if($hasApprovedVideo)
+                            <li>
+                                <button type="button" @click="scrollToImage(0)" aria-label="Show model video" class="grid h-11 w-6 place-items-center">
+                                    <span :class="activeIdx === 0 ? 'w-6 bg-amber-600' : 'w-2 bg-stone-300'" class="block h-2 rounded-full transition-all duration-300"></span>
+                                </button>
+                            </li>
+                        @endif
+                        <template x-for="(img, position) in visibleImages" :key="'dot-' + img.id">
+                            <li>
+                                <button type="button" @click="scrollToImage(position + {{ $hasApprovedVideo ? 1 : 0 }})" :aria-label="'Show picture ' + (position + 1) + ' of ' + visibleImages.length" class="grid h-11 w-6 place-items-center">
+                                    <span :class="activeIdx === (position + {{ $hasApprovedVideo ? 1 : 0 }}) ? 'w-6 bg-maroon-800' : 'w-2 bg-stone-300'" class="block h-2 rounded-full transition-all duration-300"></span>
+                                </button>
+                            </li>
+                        </template>
+                    </ul>
                 </template>
-            </ul>
+
+                <template x-if="(visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) > 8">
+                    <div class="flex items-center gap-2">
+                        <span class="px-3.5 py-1 rounded-full bg-slate-900/85 text-white text-[11px] font-semibold tracking-wider shadow-xs backdrop-blur-xs"
+                              x-text="(activeIdx + 1) + ' / ' + (visibleImages.length + {{ $hasApprovedVideo ? 1 : 0 }}) + (isBedsheetMode && visibleImages[activeIdx]?.design ? ' (' + (visibleImages[activeIdx].is_closeup ? 'Fabric Detail' : 'Design ' + visibleImages[activeIdx].design) + ')' : '')"></span>
+                    </div>
+                </template>
+            </div>
         </div>
 
         <!-- Right: Details, Sizing, CTA -->
@@ -884,6 +1024,32 @@
                                     Size chart
                                 </button>
                             @endif
+                        </div>
+                    @endif
+
+                    <!-- Bedsheet Size & Fit Guarantee Card -->
+                    @if($isBedsheet && $bedsheetSizeInfo)
+                        <div class="rounded-xl border border-gold-300 bg-amber-50/50 p-4 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-maroon-900">
+                                    <span>👑</span>
+                                    <span>Bedsheet Size:</span>
+                                    <span class="text-maroon-800 font-extrabold">{{ $bedsheetSizeInfo['badge'] ?? $bedsheetSizeInfo['label'] }}</span>
+                                </span>
+                                <span class="px-2.5 py-0.5 rounded-full bg-white text-[11px] font-bold text-maroon-900 border border-gold-300 shadow-2xs">
+                                    {{ $bedsheetSizeInfo['dimensions'] }}
+                                </span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 text-[11.5px] text-rich-black/80 pt-1.5 border-t border-gold-200/60">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-emerald-700 font-bold">✓</span>
+                                    <span>{{ $bedsheetSizeInfo['pillow'] ?? '2 Pillow Covers' }}</span>
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-emerald-700 font-bold">✓</span>
+                                    <span>{{ $bedsheetSizeInfo['description'] ?? 'Deep mattress drape' }}</span>
+                                </div>
+                            </div>
                         </div>
                     @endif
 
@@ -1395,7 +1561,7 @@
                          @mouseenter="isHovered = true; if ($refs.cardVideo) { $refs.cardVideo.play().catch(() => {}); }"
                          @mouseleave="isHovered = false; if ($refs.cardVideo) { $refs.cardVideo.pause(); $refs.cardVideo.currentTime = 0; }">
                         <div>
-                            <div class="relative aspect-[4/5] rounded-lg overflow-hidden bg-warm-beige mb-3">
+                            <div class="relative {{ $rel->isSquareCard() ? 'aspect-square' : 'aspect-[4/5]' }} rounded-lg overflow-hidden bg-warm-beige mb-3">
                                 <a href="{{ url('/product/' . $rel->slug) }}" class="block w-full h-full relative">
                                     <img src="{{ $rel->primary_image_url }}" alt="{{ $rel->name }}" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" loading="lazy">
 

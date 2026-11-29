@@ -60,6 +60,15 @@
                     <p class="text-[11px] text-slate-500 mt-1">Products with ranking 1, 2, 3... appear first on the New Arrivals section and listing pages.</p>
                 </div>
 
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Card Image Aspect Ratio</label>
+                    <select name="card_shape" class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
+                        <option value="PORTRAIT" {{ old('card_shape', 'PORTRAIT') === 'PORTRAIT' ? 'selected' : '' }}>Portrait (4:5 — 800×1000 / 1600×2000 Fashion & Tall Linen)</option>
+                        <option value="SQUARE" {{ old('card_shape') === 'SQUARE' ? 'selected' : '' }}>Square (1:1 — 1000×1000 Square Bedsheets & Flatlays)</option>
+                    </select>
+                    <p class="text-[11px] text-slate-500 mt-1">Select Square (1000×1000) or Portrait (800×1000) based on your uploaded bedsheet or apparel image size.</p>
+                </div>
+
                 <div class="sm:col-span-2">
                     <label class="block text-xs font-semibold text-slate-700 mb-1.5">Short Summary / Highlights</label>
                     <input type="text" name="short_description" value="{{ old('short_description') }}" maxlength="300"

@@ -300,4 +300,96 @@ class Product extends Model
 
         return null;
     }
+
+    public function getResolvedCardShape(): string
+    {
+        if (!empty($this->card_shape)) {
+            $shape = strtoupper(trim($this->card_shape));
+            if (in_array($shape, ['SQUARE', '1:1', 'SQUARE (1:1)'], true)) {
+                return 'SQUARE';
+            }
+            return 'PORTRAIT';
+        }
+
+        if ($this->category && !empty($this->category->card_shape)) {
+            $catShape = strtoupper(trim($this->category->card_shape));
+            if (in_array($catShape, ['SQUARE', '1:1'], true)) {
+                return 'SQUARE';
+            }
+        }
+
+        return 'PORTRAIT';
+    }
+
+    public function isSquareCard(): bool
+    {
+        return $this->getResolvedCardShape() === 'SQUARE';
+    }
+
+    public function isBedsheet(): bool
+    {
+        return ($this->category_id === 11)
+            || str_contains(strtolower($this->category?->slug ?? ''), 'bedsheet')
+            || str_contains(strtolower($this->slug ?? ''), 'bedsheet')
+            || str_contains(strtolower($this->name ?? ''), 'bedsheet');
+    }
+
+    public function getBedsheetSizeInfo(): ?array
+    {
+        if (!$this->isBedsheet()) {
+            return null;
+        }
+
+        $text = strtolower($this->name . ' ' . $this->slug . ' ' . ($this->description ?? ''));
+        $sizes = StoreSettings::current()->getBedsheetSizes();
+
+        foreach ($sizes as $s) {
+            $sizeKey = $s['key'] ?? $s['name'] ?? '';
+            if ($sizeKey !== '') {
+                $nameClean = str_replace(['x', 'X', ' ', '-'], '', strtolower($sizeKey));
+                if (str_contains($text, strtolower($sizeKey)) || str_contains($text, $nameClean)) {
+                    return $s;
+                }
+            }
+            if (!empty($s['badge']) && str_contains($text, strtolower($s['badge']))) {
+                return $s;
+            }
+        }
+
+        if (str_contains($text, '120')) {
+            return [
+                'name' => '120x120',
+                'label' => 'Super Jumbo (120" × 120")',
+                'badge' => 'Super Jumbo King',
+                'description' => 'Fits thick mattresses up to 12 inches with ample drape.',
+                'dimensions' => '120 × 120 Inches (305 × 305 cm)',
+                'pillow' => '2 Pillow Covers (18 × 28 Inches)',
+            ];
+        }
+
+        if (str_contains($text, '108')) {
+            return [
+                'name' => '108x108',
+                'label' => 'King Size (108" × 108")',
+                'badge' => 'King Size',
+                'description' => 'Ideal for standard King mattresses (72 × 78 in).',
+                'dimensions' => '108 × 108 Inches (274 × 274 cm)',
+                'pillow' => '2 Pillow Covers (18 × 28 Inches)',
+            ];
+        }
+
+        if (str_contains($text, 'queen') || str_contains($text, '90')) {
+            return [
+                'name' => '90x100',
+                'label' => 'Queen Size (90" × 100")',
+                'badge' => 'Queen Size',
+                'description' => 'Standard Queen bed fit (60 × 78 in).',
+                'dimensions' => '90 × 100 Inches (228 × 254 cm)',
+                'pillow' => '2 Pillow Covers (18 × 28 Inches)',
+            ];
+        }
+
+        return null;
+    }
 }
+

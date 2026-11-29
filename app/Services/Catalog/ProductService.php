@@ -231,6 +231,9 @@ class ProductService
             if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'ranking')) {
                 $productData['ranking'] = !empty($data['ranking']) ? (int) $data['ranking'] : null;
             }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'card_shape')) {
+                $productData['card_shape'] = !empty($data['card_shape']) ? strtoupper(trim($data['card_shape'])) : 'PORTRAIT';
+            }
 
             $product = Product::create($productData);
 
@@ -327,6 +330,11 @@ class ProductService
             ];
             if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'ranking')) {
                 $updateData['ranking'] = array_key_exists('ranking', $data) ? ($data['ranking'] !== null && $data['ranking'] !== '' ? (int) $data['ranking'] : null) : $current->ranking;
+            }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'card_shape')) {
+                $updateData['card_shape'] = array_key_exists('card_shape', $data)
+                    ? (!empty($data['card_shape']) ? strtoupper(trim($data['card_shape'])) : 'PORTRAIT')
+                    : ($current->card_shape ?? 'PORTRAIT');
             }
 
             $current->update($updateData);

@@ -325,9 +325,9 @@
                      x-transition:enter-start="opacity-0 scale-95"
                      x-transition:enter-end="opacity-100 scale-100"
                      class="bg-white rounded-2xl overflow-hidden border border-light-gold/80 hover:border-maroon-800/40 shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col group">
-                    <!-- Clickable Product Image Container (4:5 vertical ratio matching women fashion cards) -->
+                    <!-- Clickable Product Image Container (Dynamic 4:5 portrait or 1:1 square ratio) -->
                     <a href="{{ $productUrl }}"
-                       class="block relative aspect-[4/5] overflow-hidden bg-warm-beige/30 cursor-pointer group/img"
+                       class="block relative {{ ($isCard && $product->isSquareCard()) ? 'aspect-square' : 'aspect-[4/5]' }} overflow-hidden bg-warm-beige/30 cursor-pointer group/img"
                        title="View {{ $productName }}">
                         @if($primaryImgUrl)
                             <img src="{{ $primaryImgUrl }}"
