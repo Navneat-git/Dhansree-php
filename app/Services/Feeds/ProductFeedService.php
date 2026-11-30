@@ -9,7 +9,10 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Models\SizeChart;
 use App\Models\StoreSettings;
+use App\Services\Storefront\CatalogBrowsingService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
@@ -29,12 +32,13 @@ class ProductFeedService
         'description',
         'availability',
         'condition',
+        'price',
         'link',
         'image_link',
         'brand',
         'google_product_category',
         'fb_product_category',
-        'price',
+        'quantity_to_sell_on_facebook',
         'sale_price',
         'sale_price_effective_date',
         'item_group_id',
@@ -46,6 +50,10 @@ class ProductFeedService
         'pattern',
         'shipping',
         'shipping_weight',
+        'product_type',
+        'custom_label_0',
+        'custom_label_1',
+        'size_chart',
         'offer_disclaimer',
         'offer_disclaimer_url',
         'video[0].url',
@@ -70,6 +78,7 @@ class ProductFeedService
         'price',
         'sale_price',
         'google_product_category',
+        'product_type',
         'brand',
         'gtin',
         'mpn',
@@ -83,6 +92,8 @@ class ProductFeedService
         'item_group_id',
         'shipping',
         'shipping_weight',
+        'custom_label_0',
+        'custom_label_1',
     ];
 
     /**
@@ -120,12 +131,13 @@ class ProductFeedService
                     $item['description'],
                     $item['meta_availability'],
                     $item['condition'],
+                    $item['price'],
                     $item['link'],
                     $item['image_link'],
                     $item['brand'],
                     $item['google_product_category'],
                     $item['fb_product_category'],
-                    $item['price'],
+                    $item['quantity_to_sell_on_facebook'],
                     $item['sale_price'],
                     $item['sale_price_effective_date'],
                     $item['item_group_id'],
@@ -137,6 +149,10 @@ class ProductFeedService
                     $item['pattern'],
                     $item['shipping'],
                     $item['shipping_weight'],
+                    $item['product_type'],
+                    $item['custom_label_0'],
+                    $item['custom_label_1'],
+                    $item['size_chart'],
                     $item['offer_disclaimer'],
                     $item['offer_disclaimer_url'],
                     $item['video_url'],
@@ -188,6 +204,7 @@ class ProductFeedService
                     $item['price'],
                     $item['sale_price'],
                     $item['google_product_category'],
+                    $item['product_type'],
                     $item['brand'],
                     $item['gtin'],
                     $item['mpn'],
@@ -201,6 +218,8 @@ class ProductFeedService
                     $item['item_group_id'],
                     $item['shipping_google'],
                     $item['shipping_weight_google'],
+                    $item['custom_label_0'],
+                    $item['custom_label_1'],
                 ];
                 fputcsv($stream, $row);
                 $rowCount++;
@@ -403,13 +422,22 @@ class ProductFeedService
         ];
     }
 
+    /** @var Collection<int, SizeChart>|null */
+    private ?Collection $cachedSizeCharts = null;
+
     /**
      * Fetch active products with all needed relationships.
+     * Strictly restricted to Women's Fashion and Bedsheets (excludes Home Essentials / Smart Living).
      *
      * @return Collection<int, Product>
      */
     public function getActiveProducts(): Collection
     {
+        $browsingService = app(CatalogBrowsingService::class);
+        $fashionSlugs = CatalogBrowsingService::WOMEN_FASHION_SLUGS;
+        $bedsheetSlugs = CatalogBrowsingService::BEDSHEET_SLUGS;
+        $smartSlugs = CatalogBrowsingService::SMART_LIVING_SLUGS;
+
         return Product::with([
             'category.parent',
             'variants.optionValues.option',
@@ -419,8 +447,23 @@ class ProductFeedService
             'productAttributes',
         ])
         ->where('status', ProductStatus::ACTIVE)
+        ->where(function (Builder $query) use ($fashionSlugs, $bedsheetSlugs) {
+            $query->whereHas('category', function (Builder $q) use ($fashionSlugs, $bedsheetSlugs) {
+                $q->whereIn('slug', array_merge($fashionSlugs, $bedsheetSlugs))
+                  ->orWhere('slug', 'like', '%bedsheet%');
+            })
+            ->orWhere('slug', 'like', '%bedsheet%');
+        })
+        ->whereDoesntHave('category', function (Builder $q) use ($smartSlugs) {
+            $q->whereIn('slug', $smartSlugs)
+              ->where('slug', 'not like', '%bedsheet%');
+        })
         ->orderBy('id')
-        ->get();
+        ->get()
+        ->filter(function (Product $product) use ($browsingService) {
+            return !$browsingService->isSmartLivingCategory($product->category);
+        })
+        ->values();
     }
 
     /**
@@ -487,15 +530,28 @@ class ProductFeedService
             : $product->name;
         $title = Str::limit(trim($title), 150, '');
 
-        // Pricing
+        // Pricing calculation with active store discount / coupons
+        $store = StoreSettings::current();
         $priceRupees = $variant ? $variant->price_rupees : ($product->primaryVariant?->price_rupees ?? 0);
         $mrpRupees = $variant ? $variant->mrp_rupees : ($product->primaryVariant?->mrp_rupees ?? null);
 
-        if ($mrpRupees && $mrpRupees > $priceRupees) {
-            $priceStr = number_format((float) $mrpRupees, 2, '.', '') . ' INR';
-            $salePriceStr = number_format((float) $priceRupees, 2, '.', '') . ' INR';
+        $calc = $store->calculateDiscountedPrice($priceRupees, $mrpRupees);
+        $effectivePrice = (float) ($calc['discounted_price'] ?? $priceRupees);
+
+        // Determine base strikethrough price for feed
+        if ($mrpRupees && $mrpRupees > $effectivePrice) {
+            $basePrice = (float) $mrpRupees;
+        } elseif ($priceRupees > $effectivePrice) {
+            $basePrice = (float) $priceRupees;
         } else {
-            $priceStr = number_format((float) $priceRupees, 2, '.', '') . ' INR';
+            $basePrice = (float) $effectivePrice;
+        }
+
+        $priceStr = number_format($basePrice, 2, '.', '') . ' INR';
+
+        if ($effectivePrice < $basePrice) {
+            $salePriceStr = number_format($effectivePrice, 2, '.', '') . ' INR';
+        } else {
             $salePriceStr = '';
         }
 
@@ -504,6 +560,13 @@ class ProductFeedService
         $inStock = $stock > 0;
         $metaAvailability = $inStock ? 'in stock' : 'out of stock';
         $googleAvailability = $inStock ? 'in_stock' : 'out_of_stock';
+        $quantityToSell = max(0, (int) $stock);
+
+        // Product Type, Custom Labels & Size Chart
+        $productType = $this->resolveProductType($product, $catInfo);
+        $customLabel0 = $this->resolveCustomLabel0($product, $catInfo);
+        $customLabel1 = $this->resolveCustomLabel1($calc);
+        $sizeChartUrl = $this->resolveSizeChartUrl($product);
 
         // Canonical Product Link (with sku tracking parameter)
         $link = url('/product/' . $product->slug . ($sku ? '?sku=' . urlencode($sku) : ''));
@@ -545,6 +608,7 @@ class ProductFeedService
             'google_product_category' => $catInfo['google'],
             'fb_product_category' => $catInfo['fb'],
             'price' => $priceStr,
+            'quantity_to_sell_on_facebook' => (string) $quantityToSell,
             'sale_price' => $salePriceStr,
             'sale_price_effective_date' => '',
             'item_group_id' => 'DS-PROD-' . $product->id,
@@ -559,6 +623,10 @@ class ProductFeedService
             'shipping_google' => 'IN:::0.00 INR',
             'shipping_weight' => $weightGrams . ' g',
             'shipping_weight_google' => $weightKg . ' kg',
+            'product_type' => $productType,
+            'custom_label_0' => $customLabel0,
+            'custom_label_1' => $customLabel1,
+            'size_chart' => $sizeChartUrl,
             'offer_disclaimer' => '',
             'offer_disclaimer_url' => '',
             'video_url' => '',
@@ -583,6 +651,20 @@ class ProductFeedService
         $catSlug = strtolower($product->category?->slug ?? '');
         $parentName = strtolower($product->category?->parent?->name ?? '');
         $all = $catName . ' ' . $catSlug . ' ' . $parentName . ' ' . strtolower($product->name);
+
+        $isBedsheet = str_contains($all, 'bedsheet') || str_contains($all, 'bed-sheet') || str_contains($all, 'bed sheet')
+            || str_contains($all, 'pillow') || str_contains($all, 'jaipuri-bedsheet');
+
+        if ($isBedsheet) {
+            return [
+                'google' => 'Home & Garden > Linens & Bedding > Bedding > Bed Sheets',
+                'fb' => 'Home & Garden > Linens & Bedding > Bedding',
+                'gender' => 'unisex',
+                'age_group' => 'adult',
+                'material' => '100% Pure Cotton',
+                'style' => 'Jaipuri Handblock Bedsheets',
+            ];
+        }
 
         $isWomen = str_contains($all, 'women') || str_contains($all, 'kurti') || str_contains($all, 'anarkali')
             || str_contains($all, 'suit') || str_contains($all, 'co-ord') || str_contains($all, 'ethnic')
@@ -636,6 +718,102 @@ class ProductFeedService
             'material' => '',
             'style' => 'Lifestyle',
         ];
+    }
+
+    /**
+     * Get or lazy-load all category size charts.
+     */
+    private function getSizeCharts(): Collection
+    {
+        if ($this->cachedSizeCharts === null) {
+            $this->cachedSizeCharts = SizeChart::all()->keyBy('category_id');
+        }
+        return $this->cachedSizeCharts;
+    }
+
+    /**
+     * Resolve size chart image URL for a product.
+     */
+    private function resolveSizeChartUrl(Product $product): string
+    {
+        $charts = $this->getSizeCharts();
+
+        // 1. Direct category match
+        if ($product->category_id && $charts->has($product->category_id)) {
+            $chart = $charts->get($product->category_id);
+            if (!empty($chart?->image_url)) {
+                return $chart->image_url;
+            }
+        }
+
+        // 2. Parent category match
+        $parentId = $product->category?->parent_id;
+        if ($parentId && $charts->has($parentId)) {
+            $chart = $charts->get($parentId);
+            if (!empty($chart?->image_url)) {
+                return $chart->image_url;
+            }
+        }
+
+        // 3. Fallback for Women's fashion categories if any size chart exists
+        $catSlug = strtolower($product->category?->slug ?? '');
+        $isBedsheet = str_contains($catSlug, 'bedsheet') || str_contains(strtolower($product->name), 'bedsheet');
+        if (!$isBedsheet) {
+            $firstChart = $charts->first(fn($c) => !empty($c->image_url));
+            if ($firstChart) {
+                return $firstChart->image_url;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Resolve hierarchical category product type for feeds.
+     */
+    private function resolveProductType(Product $product, array $catInfo): string
+    {
+        $parts = [];
+        if ($product->category?->parent) {
+            $parts[] = $product->category->parent->name;
+        } elseif ($catInfo['style'] === 'Ethnic Wear') {
+            $parts[] = 'Women Fashion';
+        } elseif (str_contains(strtolower($catInfo['google']), 'bedding')) {
+            $parts[] = 'Home & Living';
+        }
+
+        if ($product->category) {
+            $parts[] = $product->category->name;
+        }
+
+        return !empty($parts) ? implode(' > ', array_unique($parts)) : ($catInfo['style'] ?? 'Fashion');
+    }
+
+    /**
+     * Resolve custom_label_0 (Segment/Collection group).
+     */
+    private function resolveCustomLabel0(Product $product, array $catInfo): string
+    {
+        $all = strtolower(($product->category?->name ?? '') . ' ' . ($product->category?->slug ?? '') . ' ' . $product->name);
+        if (str_contains($all, 'bedsheet')) {
+            return 'Jaipuri Bedsheets';
+        }
+
+        return 'Women Ethnic Fashion';
+    }
+
+    /**
+     * Resolve custom_label_1 (Promotion / Discount status).
+     */
+    private function resolveCustomLabel1(array $calc): string
+    {
+        if (!empty($calc['coupon']?->code)) {
+            $code = $calc['coupon']->code;
+            $pct = $calc['discount_percentage'] ?? 20;
+            return "{$code} (Flat {$pct}% OFF)";
+        }
+
+        return 'Flat 20% OFF';
     }
 
     /**

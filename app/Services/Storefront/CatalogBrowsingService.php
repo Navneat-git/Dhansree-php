@@ -25,7 +25,6 @@ class CatalogBrowsingService
         'women-fashion',
         'kurta-set',
         'women-two-piece-sets-co-ord',
-        'women-two-piece-sets-co-ords',
         'women-suit-set',
         'anarkali-kurta-sets',
     ];

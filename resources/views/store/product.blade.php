@@ -68,8 +68,10 @@
     $variantsMatrix = [];
     $colorsList = [];
 
-    // Naturally sort option values (e.g. D1, D2, D3 ... D24)
-    $colorOptionValues = $colorOption ? $colorOption->values->sortBy('value', SORT_NATURAL)->values() : collect();
+    // Naturally sort option values (e.g. D1, D2, D3 ... D24) for design variants, preserve defined order for colors
+    $colorOptionValues = $colorOption
+        ? ($isDesignVariant ? $colorOption->values->sortBy('value', SORT_NATURAL)->values() : $colorOption->values)
+        : collect();
 
     // Map each image and determine its pinned color associations
     $preparedImages = [];
@@ -204,11 +206,39 @@
         ];
     }
 
-    // Determine initial visual option and size, PREFERRING requested ?color= / ?design= / ?print= parameter or in-stock variants!
+    // Determine initial visual option and size, PREFERRING requested ?sku=, ?color= / ?design= / ?print= parameter or in-stock variants!
+    $requestedSkuParam = trim((string) request()->query('sku', ''));
     $requestedColorParam = trim((string) (request()->query('color') ?: request()->query('design') ?: request()->query('print') ?: request()->query('pattern') ?: request()->query('style') ?: ''));
-    $firstColor = !empty($colorsList) ? $colorsList[0]['name'] : '';
 
-    if ($requestedColorParam !== '' && !empty($colorsList)) {
+    $firstColor = '';
+    $firstSize = '';
+    $defaultVariant = null;
+    $firstMatch = null;
+
+    // 1. If SKU parameter is passed (e.g. from Facebook / Meta Catalog or Google Merchant ads)
+    if ($requestedSkuParam !== '') {
+        $skuMatch = collect($variantsMatrix)->first(function($v) use ($requestedSkuParam) {
+            return strcasecmp($v['sku'] ?? '', $requestedSkuParam) === 0;
+        });
+
+        // Fallback: SKU contains or begins with requested parameter
+        if (!$skuMatch) {
+            $skuMatch = collect($variantsMatrix)->first(function($v) use ($requestedSkuParam) {
+                return str_contains(strtoupper($v['sku'] ?? ''), strtoupper($requestedSkuParam))
+                    || str_contains(strtoupper($requestedSkuParam), strtoupper($v['sku'] ?? ''));
+            });
+        }
+
+        if ($skuMatch) {
+            $firstColor = $skuMatch['color'] ?? '';
+            $firstSize = $skuMatch['size'] ?? '';
+            $firstMatch = $skuMatch;
+            $defaultVariant = $liveVariants->firstWhere('id', $skuMatch['id']);
+        }
+    }
+
+    // 2. If no SKU match, check explicit color parameter
+    if (!$firstColor && $requestedColorParam !== '' && !empty($colorsList)) {
         $matchedColorItem = collect($colorsList)->first(function($c) use ($requestedColorParam) {
             return strcasecmp($c['name'], $requestedColorParam) === 0
                 || strcasecmp(\App\Models\WholesaleColorCode::resolveCode($c['name']), $requestedColorParam) === 0;
@@ -218,21 +248,26 @@
         }
     }
 
-    $firstSize = '';
-    $defaultVariant = null;
+    // 3. Fallback to first color in list if not resolved yet
+    if (!$firstColor && !empty($colorsList)) {
+        $firstColor = $colorsList[0]['name'];
+    }
 
-    if ($firstColor) {
-        $colorMatches = collect($variantsMatrix)->where('color', $firstColor);
-        $firstMatch = $colorMatches->firstWhere('inStock', true) ?? $colorMatches->first();
-        if ($firstMatch) {
-            $firstSize = $firstMatch['size'];
-            $defaultVariant = $liveVariants->firstWhere('id', $firstMatch['id']);
-        }
-    } else {
-        $firstMatch = collect($variantsMatrix)->firstWhere('inStock', true) ?? ($variantsMatrix[0] ?? null);
-        if ($firstMatch) {
-            $firstSize = $firstMatch['size'];
-            $defaultVariant = $liveVariants->firstWhere('id', $firstMatch['id']);
+    // 4. Resolve default variant and size if not already resolved via SKU
+    if (!$defaultVariant) {
+        if ($firstColor) {
+            $colorMatches = collect($variantsMatrix)->where('color', $firstColor);
+            $firstMatch = $colorMatches->firstWhere('inStock', true) ?? $colorMatches->first();
+            if ($firstMatch) {
+                $firstSize = $firstMatch['size'];
+                $defaultVariant = $liveVariants->firstWhere('id', $firstMatch['id']);
+            }
+        } else {
+            $firstMatch = collect($variantsMatrix)->firstWhere('inStock', true) ?? ($variantsMatrix[0] ?? null);
+            if ($firstMatch) {
+                $firstSize = $firstMatch['size'];
+                $defaultVariant = $liveVariants->firstWhere('id', $firstMatch['id']);
+            }
         }
     }
 
@@ -364,6 +399,26 @@
         inStock: {{ ($defaultVariant?->inventoryLevels->sum('on_hand') ?? 1) > 0 ? 'true' : 'false' }},
         quantity: 1,
         activeTab: 'description',
+        init() {
+            try {
+                const urlParams = new URLSearchParams(window.location.search);
+                const requestedSku = (urlParams.get('sku') || '').trim().toLowerCase();
+                if (requestedSku && this.variantsMatrix && this.variantsMatrix.length > 0) {
+                    const match = this.variantsMatrix.find(v => (v.sku || '').toLowerCase() === requestedSku)
+                        || this.variantsMatrix.find(v => (v.sku || '').toLowerCase().includes(requestedSku) || requestedSku.includes((v.sku || '').toLowerCase()));
+                    if (match) {
+                        if (match.color && match.color !== this.selectedColor) {
+                            this.selectColor(match.color);
+                        }
+                        if (match.size && match.size !== this.selectedSize) {
+                            this.selectSize(match.size);
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error('Error initializing variant from SKU:', e);
+            }
+        },
         get visibleImages() {
             if (this.isBedsheetMode) {
                 const sel = (this.selectedColor || (this.colors[0]?.name || '')).trim().toLowerCase();

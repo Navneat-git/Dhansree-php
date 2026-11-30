@@ -156,6 +156,12 @@ class StorefrontController extends Controller
 
         $productCards = $this->catalogService->expandProductsForListing($products);
 
+        // When viewing all bedsheet sizes, interleave cards across sizes (Super Jumbo, King, Queen)
+        // so customers see all size types in parallel right from the first few rows
+        if (!$isSubcat && $productCards->isNotEmpty()) {
+            $productCards = $this->interleaveBedsheetCards($productCards, $bedsheetSizes);
+        }
+
         return view('store.jaipuri-bedsheets', [
             'category' => $targetCategory ?? $rootCategory,
             'rootCategory' => $rootCategory,
@@ -471,5 +477,81 @@ class StorefrontController extends Controller
     public function terms(): View
     {
         return $this->renderContentPage('TERMS');
+    }
+
+    /**
+     * Interleaves bedsheet listing cards across different size buckets (e.g. 120x120, 100x108, 90x100)
+     * so that customers see various sizes in parallel rather than scrolling past one size entirely.
+     *
+     * @param \Illuminate\Support\Collection<int, \App\Support\Catalog\ProductListingCard> $cards
+     * @param array<int, array> $sizesList
+     * @return \Illuminate\Support\Collection<int, \App\Support\Catalog\ProductListingCard>
+     */
+    private function interleaveBedsheetCards(\Illuminate\Support\Collection $cards, array $sizesList): \Illuminate\Support\Collection
+    {
+        if ($cards->count() <= 1) {
+            return $cards;
+        }
+
+        $buckets = [];
+        foreach ($cards as $card) {
+            $search = strtolower(
+                $card->name . ' ' .
+                ($card->product->short_description ?? '') . ' ' .
+                $card->slug . ' ' .
+                ($card->selectedVariant?->size_option ?? '') . ' ' .
+                ($card->product->primaryVariant?->size_option ?? '')
+            );
+
+            $matchedKey = null;
+
+            // 1. Direct key match from configured bedsheet sizes (e.g. 120x120, 100x108, 90x100)
+            foreach ($sizesList as $s) {
+                $k = strtolower($s['key'] ?? '');
+                $kClean = str_replace(['x', 'X', ' ', '-'], '', $k);
+                if (
+                    str_contains($search, $k) ||
+                    str_contains(str_replace([' ', '×', '*'], ['x', 'x', 'x'], $search), $k) ||
+                    str_contains($search, $kClean)
+                ) {
+                    $matchedKey = $s['key'];
+                    break;
+                }
+            }
+
+            // 2. Keyword/dimension heuristic
+            if (!$matchedKey) {
+                if (str_contains($search, '120') || str_contains($search, 'jumbo')) {
+                    $matchedKey = '120x120';
+                } elseif (str_contains($search, '100') || str_contains($search, '108') || str_contains($search, 'king')) {
+                    $matchedKey = '100x108';
+                } elseif (str_contains($search, '90') || str_contains($search, 'queen')) {
+                    $matchedKey = '90x100';
+                } else {
+                    $matchedKey = 'other_' . $card->product->id;
+                }
+            }
+
+            $buckets[$matchedKey][] = $card;
+        }
+
+        // If only one size bucket exists, nothing to interleave
+        if (count($buckets) <= 1) {
+            return $cards;
+        }
+
+        $interleaved = collect();
+        $keys = array_keys($buckets);
+        $maxItems = max(array_map('count', $buckets));
+
+        for ($i = 0; $i < $maxItems; $i++) {
+            foreach ($keys as $k) {
+                if (isset($buckets[$k][$i])) {
+                    $interleaved->push($buckets[$k][$i]);
+                }
+            }
+        }
+
+        return $interleaved;
     }
 }
