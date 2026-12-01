@@ -651,6 +651,87 @@
                     </div>
                 </div>
             </div>
+
+            <!-- One-Click Customer Social Login (Google & Facebook OAuth) -->
+            <div class="rounded-xl border border-slate-200/80 bg-white shadow-xs p-6 space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900">One-Click Customer Social Login (Google &amp; Facebook)</h2>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Allows customers to sign up &amp; sign in with one click using their Google (Gmail) or Facebook account.</p>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold {{ ($socialOAuth['google_ready'] ?? false) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200' }}">
+                            Google: {{ ($socialOAuth['google_ready'] ?? false) ? 'Active' : 'Needs Credentials' }}
+                        </span>
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold {{ ($socialOAuth['facebook_ready'] ?? false) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200' }}">
+                            Facebook: {{ ($socialOAuth['facebook_ready'] ?? false) ? 'Active' : 'Needs Credentials' }}
+                        </span>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- Google OAuth Card -->
+                    <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-900">Google OAuth 2.0 (Sign in with Gmail)</span>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Google Client ID</label>
+                            <input type="text" name="google_oauth_client_id"
+                                   value="{{ old('google_oauth_client_id', $socialOAuth['google_client_id'] ?? '') }}"
+                                   placeholder="e.g. 1234567890-xxxx.apps.googleusercontent.com"
+                                   class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:border-amber-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">
+                                Google Client Secret
+                                @if($socialOAuth['google_has_secret'] ?? false)
+                                    <span class="text-emerald-600 font-normal">(Saved)</span>
+                                @endif
+                            </label>
+                            <input type="password" name="google_oauth_client_secret" value="" autocomplete="new-password"
+                                   placeholder="{{ ($socialOAuth['google_has_secret'] ?? false) ? 'Saved — leave blank to keep existing' : 'Enter Google Client Secret (GOCSPX-...)' }}"
+                                   class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:border-amber-500 focus:outline-none">
+                        </div>
+                        <div class="rounded-lg bg-white border border-slate-200 p-2.5 space-y-1">
+                            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Authorized Redirect URI (Add in Google Cloud Console)</span>
+                            <code class="block text-[11px] font-mono text-slate-800 break-all select-all">{{ $socialOAuth['google_redirect_uri'] ?? url('/account/auth/google/callback') }}</code>
+                        </div>
+                    </div>
+
+                    <!-- Facebook OAuth Card -->
+                    <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-900">Facebook Login (Meta App)</span>
+                            @if(!empty($socialOAuth['facebook_meta_fallback_id']) && empty($socialOAuth['facebook_app_id']))
+                                <span class="text-[10px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full">Using Meta App {{ $socialOAuth['facebook_meta_fallback_id'] }}</span>
+                            @endif
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Facebook App ID (Optional Override)</label>
+                            <input type="text" name="facebook_oauth_app_id"
+                                   value="{{ old('facebook_oauth_app_id', $socialOAuth['facebook_app_id'] ?? '') }}"
+                                   placeholder="{{ !empty($socialOAuth['facebook_meta_fallback_id']) ? 'Using Meta App ID: ' . $socialOAuth['facebook_meta_fallback_id'] : 'Enter Facebook App ID' }}"
+                                   class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:border-amber-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">
+                                Facebook App Secret
+                                @if($socialOAuth['facebook_has_secret'] ?? false)
+                                    <span class="text-emerald-600 font-normal">(Saved)</span>
+                                @endif
+                            </label>
+                            <input type="password" name="facebook_oauth_app_secret" value="" autocomplete="new-password"
+                                   placeholder="{{ ($socialOAuth['facebook_has_secret'] ?? false) ? 'Saved — leave blank to keep existing' : 'Enter Facebook App Secret' }}"
+                                   class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:border-amber-500 focus:outline-none">
+                        </div>
+                        <div class="rounded-lg bg-white border border-slate-200 p-2.5 space-y-1">
+                            <span class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Valid OAuth Redirect URI (Add in Meta Developers &rsaquo; Facebook Login)</span>
+                            <code class="block text-[11px] font-mono text-slate-800 break-all select-all">{{ $socialOAuth['facebook_redirect_uri'] ?? url('/account/auth/facebook/callback') }}</code>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
 
         @if($canEdit)

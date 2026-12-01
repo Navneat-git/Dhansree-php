@@ -218,6 +218,104 @@ class CustomerAuthTest extends TestCase
         ]);
     }
 
+    public function test_unconfigured_social_provider_redirects_to_login_with_visible_notice_instead_of_blinking(): void
+    {
+        config([
+            'services.google.client_id' => null,
+            'services.google.client_secret' => null,
+        ]);
+
+        // Ensure no Google DB override exists in transaction
+        if (\Illuminate\Support\Facades\Schema::hasTable('social_settings')) {
+            \App\Models\SocialSetting::whereIn('key', ['google_oauth_client_id', 'google_oauth_client_secret'])->delete();
+            \Illuminate\Support\Facades\Cache::forget('social_setting_google_oauth_client_id');
+            \Illuminate\Support\Facades\Cache::forget('social_setting_google_oauth_client_secret');
+        }
+
+        // From login page with default ?next=/account -> must redirect to /account/login (NOT /account!) so flash notice is preserved
+        $response = $this->get('/account/auth/google?next=%2Faccount');
+        $response->assertRedirect('/account/login?next=%2Faccount');
+        $response->assertSessionHas('notice');
+
+        // From checkout page -> redirects back to /checkout with flash notice
+        $checkoutResp = $this->get('/account/auth/google?next=%2Fcheckout');
+        $checkoutResp->assertRedirect('/checkout');
+        $checkoutResp->assertSessionHas('notice');
+    }
+
+    public function test_configured_google_and_facebook_oauth_redirect_to_provider_auth_pages(): void
+    {
+        config([
+            'services.google.client_id' => 'test-google-client-id.apps.googleusercontent.com',
+            'services.google.client_secret' => 'test-google-secret',
+            'services.facebook.client_id' => null,
+            'services.facebook.client_secret' => null,
+        ]);
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('social_settings')) {
+            \App\Models\SocialSetting::set('meta_app_id', '1149753364084797');
+            \App\Models\SocialSetting::set('meta_app_secret', 'test-meta-secret-123');
+        }
+
+        $googleResp = $this->get('/account/auth/google?next=%2Fcheckout');
+        $googleResp->assertStatus(302);
+        $googleTarget = $googleResp->headers->get('Location') ?? '';
+        $this->assertStringStartsWith('https://accounts.google.com/o/oauth2/auth', $googleTarget);
+        $this->assertStringContainsString('prompt=select_account', $googleTarget);
+
+        // Facebook automatically uses meta_app_id / meta_app_secret fallback
+        $fbResp = $this->get('/account/auth/facebook?next=%2Faccount');
+        $fbResp->assertStatus(302);
+        $fbTarget = $fbResp->headers->get('Location') ?? '';
+        $this->assertStringContainsString('facebook.com/', $fbTarget);
+        $this->assertStringContainsString('1149753364084797', $fbTarget);
+        $this->assertStringContainsString(urlencode('/account/auth/facebook/callback'), $fbTarget);
+    }
+
+    public function test_social_oauth_callback_signs_up_customer_with_gmail_and_logs_in(): void
+    {
+        config([
+            'services.google.client_id' => 'test-google-client-id.apps.googleusercontent.com',
+            'services.google.client_secret' => 'test-google-secret',
+        ]);
+
+        $email = 'kavya_' . uniqid() . '@gmail.com';
+        $guestOrder = $this->createTestOrder([
+            'customer_email' => $email,
+            'customer_name' => 'Kavya Joshi',
+            'customer_id' => null,
+        ]);
+
+        $socialUser = \Mockery::mock(\Laravel\Socialite\Two\User::class);
+        $socialUser->shouldReceive('getId')->andReturn('google-uid-999');
+        $socialUser->shouldReceive('getEmail')->andReturn($email);
+        $socialUser->shouldReceive('getName')->andReturn('Kavya Joshi');
+        $socialUser->shouldReceive('getAvatar')->andReturn('https://lh3.googleusercontent.com/a/test');
+
+        $providerMock = \Mockery::mock(\Laravel\Socialite\Contracts\Provider::class);
+        $providerMock->shouldReceive('redirectUrl')->andReturnSelf();
+        $providerMock->shouldReceive('user')->andReturn($socialUser);
+
+        \Laravel\Socialite\Facades\Socialite::shouldReceive('driver')
+            ->with('google')
+            ->andReturn($providerMock);
+
+        $response = $this->withSession(['social_auth_next' => '/checkout'])
+            ->get('/account/auth/google/callback?code=fake-code&state=fake-state');
+
+        $response->assertRedirect('/checkout');
+        $response->assertCookie(CustomerSessionManager::getCookieName());
+        $response->assertSessionHas('success', 'Welcome, Kavya Joshi!');
+
+        $customer = Customer::where('email', $email)->first();
+        $this->assertNotNull($customer);
+        $this->assertEquals('google-uid-999', $customer->google_id);
+        $this->assertNotNull($customer->email_verified_at);
+
+        $guestOrder->refresh();
+        $this->assertEquals($customer->id, $guestOrder->customer_id);
+    }
+
     private function createTestOrder(array $overrides = []): Order
     {
         $defaults = [

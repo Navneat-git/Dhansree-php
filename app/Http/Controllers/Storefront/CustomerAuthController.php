@@ -256,25 +256,37 @@ class CustomerAuthController extends Controller
         }
 
         $next = $this->safeNext($request->query('next'));
-        session(['social_auth_next' => $next]);
+        $fallbackUrl = $this->errorRedirectTarget($next, $request);
+        session([
+            'social_auth_next' => $next,
+            'social_auth_fallback' => $fallbackUrl,
+        ]);
 
-        $clientId = config("services.{$provider}.client_id");
+        $creds = $this->resolveSocialCredentials($provider);
 
-        if (empty($clientId) || $clientId === 'your-client-id') {
+        if (empty($creds['client_id']) || $creds['client_id'] === 'your-client-id' || empty($creds['client_secret'])) {
             $providerTitle = ucfirst($provider);
-            return redirect($next ?: route('storefront.account.login'))->with(
+            return redirect($fallbackUrl)->with(
                 'notice',
-                "{$providerTitle} Sign-In is being activated. Please use your email below to sign in instantly with a 6-digit code!"
+                "{$providerTitle} Sign-In is awaiting OAuth setup in Admin Settings. Please use your email below to sign in instantly with a 6-digit code!"
             );
         }
 
         try {
-            return Socialite::driver($provider)->redirect();
+            $driver = $this->buildSocialiteDriver($provider, $creds);
+            if ($provider === 'google' && method_exists($driver, 'with')) {
+                $driver->with(['prompt' => 'select_account']);
+            }
+            if ($provider === 'facebook' && method_exists($driver, 'scopes')) {
+                $driver->scopes(['email']);
+            }
+
+            return $driver->redirect();
         } catch (\Throwable $e) {
             Log::error("Socialite redirect to {$provider} failed: {$e->getMessage()}");
-            return redirect($next ?: route('storefront.account.login'))->with(
+            return redirect($fallbackUrl)->with(
                 'error',
-                "Could not connect to {$provider}. Please use email OTP sign-in."
+                'Could not connect to ' . ucfirst($provider) . '. Please use email OTP sign-in.'
             );
         }
     }
@@ -291,28 +303,50 @@ class CustomerAuthController extends Controller
 
         $nextUrl = session()->pull('social_auth_next', '/checkout');
         $safeNext = $this->safeNext($nextUrl);
+        $fallbackUrl = session()->pull('social_auth_fallback') ?: $this->errorRedirectTarget($safeNext, $request);
 
         if ($request->has('error') || $request->has('error_reason')) {
-            return redirect($safeNext)->with('error', 'Social sign-in was cancelled or encountered an error.');
+            $reason = trim((string) ($request->query('error_description') ?: $request->query('error_reason') ?: ''));
+            $message = $reason !== ''
+                ? ucfirst($provider) . ' sign-in was cancelled: ' . $reason
+                : ucfirst($provider) . ' sign-in was cancelled. Please try again or sign in with your email.';
+
+            return redirect($fallbackUrl)->with('error', $message);
+        }
+
+        $creds = $this->resolveSocialCredentials($provider);
+        if (empty($creds['client_id']) || empty($creds['client_secret'])) {
+            return redirect($fallbackUrl)->with(
+                'error',
+                ucfirst($provider) . ' Sign-In is not configured. Please sign in with your email code below.'
+            );
         }
 
         try {
-            $socialUser = Socialite::driver($provider)->user();
+            $driver = $this->buildSocialiteDriver($provider, $creds);
+            $socialUser = $driver->user();
             $email = strtolower(trim((string) $socialUser->getEmail()));
-            $name = trim((string) $socialUser->getName()) ?: substr(explode('@', $email)[0], 0, 100);
+            $name = trim((string) $socialUser->getName()) ?: ($email ? substr(explode('@', $email)[0], 0, 100) : 'Customer');
             $avatar = (string) $socialUser->getAvatar();
             $providerId = (string) $socialUser->getId();
 
             if (!$email) {
-                return redirect($safeNext)->with(
+                return redirect($fallbackUrl)->with(
                     'error',
-                    'Unable to retrieve email from ' . ucfirst($provider) . '. Please enter your email to sign in.'
+                    'We could not retrieve an email address from your ' . ucfirst($provider) . ' account. Please enter your email below to sign in with a 6-digit code.'
                 );
             }
 
             $customer = Customer::where('email', $email)->first();
 
             if ($customer) {
+                if ($customer->status !== CustomerStatus::ACTIVE) {
+                    return redirect($fallbackUrl)->with(
+                        'error',
+                        'Your account is currently disabled. Please contact support for assistance.'
+                    );
+                }
+
                 $updates = [];
                 if (!$customer->email_verified_at) {
                     $updates['email_verified_at'] = now();
@@ -366,13 +400,106 @@ class CustomerAuthController extends Controller
             return redirect($safeNext)
                 ->withCookie($sessionResult['cookie'])
                 ->with('success', "Welcome, {$customer->name}!");
+        } catch (\Laravel\Socialite\Two\InvalidStateException $e) {
+            Log::warning("Socialite state mismatch for {$provider}: {$e->getMessage()}");
+            return redirect($fallbackUrl)->with(
+                'error',
+                'Your ' . ucfirst($provider) . ' sign-in session expired. Please click Continue with ' . ucfirst($provider) . ' again.'
+            );
         } catch (\Throwable $e) {
             Log::error("Socialite callback failed for {$provider}: {$e->getMessage()}");
-            return redirect($safeNext)->with(
+            return redirect($fallbackUrl)->with(
                 'error',
-                "Could not sign in with {$provider}. Please use email OTP sign-in."
+                'Could not complete ' . ucfirst($provider) . ' sign-in. Please use email OTP sign-in below.'
             );
         }
+    }
+
+    /**
+     * Resolve OAuth client credentials from config/env with SocialSetting fallback.
+     *
+     * @return array{client_id: string, client_secret: string, redirect: string}
+     */
+    private function resolveSocialCredentials(string $provider): array
+    {
+        $clientId = trim((string) config("services.{$provider}.client_id", ''));
+        $clientSecret = trim((string) config("services.{$provider}.client_secret", ''));
+
+        if ($clientId === 'your-client-id') {
+            $clientId = '';
+        }
+
+        if ($clientId === '' || $clientSecret === '') {
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('social_settings')) {
+                    if ($provider === 'google') {
+                        $clientId = $clientId ?: trim((string) \App\Models\SocialSetting::get('google_oauth_client_id', ''));
+                        $clientSecret = $clientSecret ?: trim((string) \App\Models\SocialSetting::get('google_oauth_client_secret', ''));
+                    } elseif ($provider === 'facebook') {
+                        $clientId = $clientId ?: trim((string) \App\Models\SocialSetting::get('facebook_oauth_app_id', ''));
+                        $clientSecret = $clientSecret ?: trim((string) \App\Models\SocialSetting::get('facebook_oauth_app_secret', ''));
+
+                        // Fallback to existing Meta App credentials if dedicated Facebook Login App is not set
+                        $clientId = $clientId ?: trim((string) \App\Models\SocialSetting::get('meta_app_id', ''));
+                        $clientSecret = $clientSecret ?: trim((string) \App\Models\SocialSetting::get('meta_app_secret', ''));
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::warning("Failed to resolve {$provider} credentials from SocialSetting: {$e->getMessage()}");
+            }
+        }
+
+        $configuredRedirect = trim((string) config("services.{$provider}.redirect", ''));
+        $redirect = str_starts_with($configuredRedirect, 'http')
+            ? $configuredRedirect
+            : route('storefront.account.social.callback', ['provider' => $provider]);
+
+        return [
+            'client_id' => $clientId,
+            'client_secret' => $clientSecret,
+            'redirect' => $redirect,
+        ];
+    }
+
+    /**
+     * Build a fresh Socialite provider instance with resolved runtime config.
+     */
+    private function buildSocialiteDriver(string $provider, array $creds): mixed
+    {
+        config([
+            "services.{$provider}.client_id" => $creds['client_id'],
+            "services.{$provider}.client_secret" => $creds['client_secret'],
+            "services.{$provider}.redirect" => $creds['redirect'],
+        ]);
+
+        $root = Socialite::getFacadeRoot();
+        if (is_object($root) && !($root instanceof \Mockery\MockInterface) && method_exists($root, 'forgetDrivers')) {
+            $root->forgetDrivers();
+        }
+
+        $driver = Socialite::driver($provider);
+        if (is_object($driver) && method_exists($driver, 'redirectUrl')) {
+            $driver->redirectUrl($creds['redirect']);
+        }
+
+        return $driver;
+    }
+
+    /**
+     * Determine a guest-accessible URL to display auth notices/errors (avoiding /account middleware redirect loss).
+     */
+    private function errorRedirectTarget(string $next, Request $request): string
+    {
+        if (str_starts_with($next, '/checkout')) {
+            return '/checkout';
+        }
+
+        $referer = (string) $request->headers->get('referer', '');
+        if ($referer !== '' && str_contains($referer, '/account/register')) {
+            return route('storefront.account.register', ['next' => $next]);
+        }
+
+        return route('storefront.account.login', ['next' => $next]);
     }
 
     /**

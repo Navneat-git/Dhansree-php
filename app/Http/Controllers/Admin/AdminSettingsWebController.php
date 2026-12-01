@@ -35,9 +35,12 @@ class AdminSettingsWebController extends Controller
         $settings = StoreSettings::findOr(1, fn() => StoreSettings::first() ?? new StoreSettings(['id' => 1]));
         $coupons = \App\Models\Coupon::where('is_active', true)->orderBy('code')->get();
 
+        $socialOAuth = $this->getSocialOAuthViewData();
+
         return view('admin.settings.index', [
             'settings' => $settings,
             'coupons' => $coupons,
+            'socialOAuth' => $socialOAuth,
             'canEdit' => $admin->hasPermission(Permissions::SETTINGS_UPDATE),
         ]);
     }
@@ -223,6 +226,8 @@ class AdminSettingsWebController extends Controller
                         $settings->facebook_domain_verification = null;
                     }
                 }
+
+                $this->saveSocialOAuthSettings($request);
             }
 
             $settings->save();
@@ -243,6 +248,68 @@ class AdminSettingsWebController extends Controller
                 ->with('error', 'Failed to update store settings: ' . $e->getMessage())
                 ->withInput()
                 ->with('active_tab', $section);
+        }
+    }
+
+    /**
+     * Load OAuth provider status and identifiers for Admin Settings UI.
+     */
+    private function getSocialOAuthViewData(): array
+    {
+        $hasTable = Schema::hasTable('social_settings');
+
+        $googleEnvId = trim((string) config('services.google.client_id', ''));
+        $googleEnvSecret = trim((string) config('services.google.client_secret', ''));
+        $googleDbId = $hasTable ? trim((string) \App\Models\SocialSetting::get('google_oauth_client_id', '')) : '';
+        $googleDbSecret = $hasTable ? trim((string) \App\Models\SocialSetting::get('google_oauth_client_secret', '')) : '';
+
+        $fbEnvId = trim((string) config('services.facebook.client_id', ''));
+        $fbEnvSecret = trim((string) config('services.facebook.client_secret', ''));
+        $fbDbId = $hasTable ? trim((string) \App\Models\SocialSetting::get('facebook_oauth_app_id', '')) : '';
+        $fbDbSecret = $hasTable ? trim((string) \App\Models\SocialSetting::get('facebook_oauth_app_secret', '')) : '';
+        $metaAppId = $hasTable ? trim((string) \App\Models\SocialSetting::get('meta_app_id', '')) : '';
+        $metaAppSecret = $hasTable ? trim((string) \App\Models\SocialSetting::get('meta_app_secret', '')) : '';
+
+        $googleReady = ($googleEnvId !== '' && $googleEnvId !== 'your-client-id' && $googleEnvSecret !== '')
+            || ($googleDbId !== '' && $googleDbSecret !== '');
+        $fbReady = ($fbEnvId !== '' && $fbEnvId !== 'your-client-id' && $fbEnvSecret !== '')
+            || ($fbDbId !== '' && $fbDbSecret !== '')
+            || ($metaAppId !== '' && $metaAppSecret !== '');
+
+        return [
+            'google_client_id' => $googleDbId ?: ($googleEnvId !== 'your-client-id' ? $googleEnvId : ''),
+            'google_has_secret' => $googleDbSecret !== '' || $googleEnvSecret !== '',
+            'google_ready' => $googleReady,
+            'google_redirect_uri' => route('storefront.account.social.callback', ['provider' => 'google']),
+            'facebook_app_id' => $fbDbId ?: ($fbEnvId !== 'your-client-id' ? $fbEnvId : ''),
+            'facebook_has_secret' => $fbDbSecret !== '' || $fbEnvSecret !== '' || $metaAppSecret !== '',
+            'facebook_meta_fallback_id' => $metaAppId,
+            'facebook_ready' => $fbReady,
+            'facebook_redirect_uri' => route('storefront.account.social.callback', ['provider' => 'facebook']),
+        ];
+    }
+
+    /**
+     * Persist Google & Facebook OAuth settings in social_settings table.
+     */
+    private function saveSocialOAuthSettings(Request $request): void
+    {
+        if (!Schema::hasTable('social_settings')) {
+            return;
+        }
+
+        if ($request->has('google_oauth_client_id')) {
+            \App\Models\SocialSetting::set('google_oauth_client_id', trim((string) $request->input('google_oauth_client_id')));
+        }
+        if ($request->filled('google_oauth_client_secret')) {
+            \App\Models\SocialSetting::set('google_oauth_client_secret', trim((string) $request->input('google_oauth_client_secret')));
+        }
+
+        if ($request->has('facebook_oauth_app_id')) {
+            \App\Models\SocialSetting::set('facebook_oauth_app_id', trim((string) $request->input('facebook_oauth_app_id')));
+        }
+        if ($request->filled('facebook_oauth_app_secret')) {
+            \App\Models\SocialSetting::set('facebook_oauth_app_secret', trim((string) $request->input('facebook_oauth_app_secret')));
         }
     }
 
