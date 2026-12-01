@@ -35,6 +35,7 @@ class ProductFeedService
         'price',
         'link',
         'image_link',
+        'additional_image_link',
         'brand',
         'google_product_category',
         'fb_product_category',
@@ -134,6 +135,7 @@ class ProductFeedService
                     $item['price'],
                     $item['link'],
                     $item['image_link'],
+                    $item['meta_additional_image_link'],
                     $item['brand'],
                     $item['google_product_category'],
                     $item['fb_product_category'],
@@ -577,12 +579,20 @@ class ProductFeedService
             $imageLink = $fallbackImage;
         }
 
-        // Additional secondary images for Google (max 10)
-        $additionalImages = $product->images
+        // Additional secondary images for Google (max 10) and Meta (include size chart image for apparel)
+        $secondaryImageUrls = $product->images
             ->map(fn($img) => $img->url)
             ->filter(fn($url) => !empty($url) && $url !== $imageLink)
-            ->take(10)
-            ->implode(',');
+            ->unique()
+            ->values();
+
+        $additionalImages = $secondaryImageUrls->take(10)->implode(',');
+
+        $metaImageUrls = $secondaryImageUrls->take(9);
+        if (!empty($sizeChartUrl) && !$metaImageUrls->contains($sizeChartUrl) && $sizeChartUrl !== $imageLink) {
+            $metaImageUrls = $metaImageUrls->push($sizeChartUrl);
+        }
+        $metaAdditionalImages = $metaImageUrls->implode(',');
 
         // Material & Pattern from attributes or defaults
         $material = $this->resolveAttributeValue($product, ['fabric', 'material']) ?: $catInfo['material'];
@@ -601,6 +611,7 @@ class ProductFeedService
             'link' => $link,
             'image_link' => $imageLink,
             'additional_image_link' => $additionalImages,
+            'meta_additional_image_link' => $metaAdditionalImages,
             'meta_availability' => $metaAvailability,
             'google_availability' => $googleAvailability,
             'condition' => 'new',

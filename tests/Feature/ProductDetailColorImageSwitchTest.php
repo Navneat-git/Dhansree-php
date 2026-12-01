@@ -265,4 +265,55 @@ class ProductDetailColorImageSwitchTest extends TestCase
         $this->assertStringContainsString('<meta property="og:image" content="' . $imgMaroon->url . '">', $content);
         $this->assertStringContainsString("activeImage: '" . $imgMaroon->url . "'", $content);
     }
+
+    public function test_product_name_with_apostrophe_does_not_break_alpine_x_data(): void
+    {
+        $category = Category::firstOrCreate(
+            ['slug' => 'women-suit-set-apostrophe-test'],
+            ['name' => 'Women Suit Set Apostrophe Test', 'position' => 3]
+        );
+
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => "Women's Slate Blue Paisley Suit Set",
+            'slug' => 'womens-slate-blue-paisley-test-' . uniqid(),
+            'status' => ProductStatus::ACTIVE,
+            'published_at' => now(),
+        ]);
+
+        $variantService = app(ProductVariantService::class);
+        $variantService->syncOptions($product, [
+            ['name' => 'Color', 'values' => ['Blue']],
+            ['name' => 'Size', 'values' => ['L']],
+        ]);
+
+        $product->refresh();
+        $blueVal = $product->options->firstWhere('name', 'Color')->values->firstWhere('value', 'Blue');
+        $lVal = $product->options->firstWhere('name', 'Size')->values->firstWhere('value', 'L');
+
+        $variantService->createVariant($product, [
+            'sku' => 'SLATE-BLU-L-' . uniqid(),
+            'price_rupees' => 1264.00,
+            'mrp_rupees' => 2550.00,
+            'option_value_ids' => [$blueVal->id, $lVal->id],
+        ]);
+
+        ProductImage::create([
+            'product_id' => $product->id,
+            'storage_key' => 'products/' . $product->id . '/slate-blue.webp',
+            'alt_text' => "Women's Slate Blue Paisley Suit Set",
+            'position' => 0,
+            'width' => 800,
+            'height' => 1000,
+            'byte_size' => 100000,
+        ]);
+
+        $response = $this->get('/product/' . $product->slug . '?color=Blue');
+        $response->assertOk();
+        $content = $response->getContent();
+
+        $this->assertStringContainsString("productName: 'Women\\u0027s Slate Blue Paisley Suit Set'", $content);
+        $this->assertStringNotContainsString("alt: 'Women&#039;s", $content);
+        $this->assertStringNotContainsString("alt: img.alt || 'Women&#039;s", $content);
+    }
 }

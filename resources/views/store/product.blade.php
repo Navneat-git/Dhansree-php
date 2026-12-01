@@ -362,9 +362,10 @@
             'duration' => $approvedVideo->duration_seconds ?? 8,
             'is_ai_generated' => (bool) $approvedVideo->isAiGenerated(),
         ] : null),
+        productName: @js($product->name),
         activeIdx: 0,
         expanded: false,
-        activeImage: '{{ $firstImg }}',
+        activeImage: {!! \Illuminate\Support\Js::from($firstImg, JSON_UNESCAPED_SLASHES) !!},
         zoomModalOpen: false,
         videoModalOpen: false,
         sizeChartOpen: false,
@@ -390,12 +391,12 @@
         colors: @js($colorsList),
         hasColors: {{ !empty($colorsList) ? 'true' : 'false' }},
         hasSizes: {{ ($sizeOption && $sizeOption->values->count() > 0) ? 'true' : 'false' }},
-        selectedColor: '{{ $firstColor }}',
-        selectedSize: '{{ $firstSize }}',
+        selectedColor: @js($firstColor),
+        selectedSize: @js($firstSize),
         selectedVariantId: {{ $defaultVariant?->id ?? 'null' }},
-        selectedVariantPrice: '{{ $firstMatch['price'] ?? $product->formatted_price }}',
-        selectedVariantMrp: '{{ $firstMatch['mrp'] ?? ($product->formatted_mrp ?? '') }}',
-        selectedVariantDiscount: '{{ $firstMatch['discount'] ?? ($product->discount_percentage ? $product->discount_percentage . '% OFF' : '') }}',
+        selectedVariantPrice: @js($firstMatch['price'] ?? $product->formatted_price),
+        selectedVariantMrp: @js($firstMatch['mrp'] ?? ($product->formatted_mrp ?? '')),
+        selectedVariantDiscount: @js($firstMatch['discount'] ?? ($product->discount_percentage ? $product->discount_percentage . '% OFF' : '')),
         inStock: {{ ($defaultVariant?->inventoryLevels->sum('on_hand') ?? 1) > 0 ? 'true' : 'false' }},
         quantity: 1,
         activeTab: 'description',
@@ -432,7 +433,7 @@
                 cards.push({
                     id: 'sel-main-' + selectedDesign,
                     url: selectedImgUrl,
-                    alt: '{{ $product->name }} - Design ' + selectedDesign,
+                    alt: this.productName + ' - Design ' + selectedDesign,
                     design: selectedDesign,
                     is_closeup: false,
                     is_selected: true,
@@ -443,7 +444,7 @@
                 cards.push({
                     id: 'sel-detail-' + selectedDesign,
                     url: selectedImgUrl,
-                    alt: '{{ $product->name }} - Pure Cotton Weave & Print Detail (Design ' + selectedDesign + ')',
+                    alt: this.productName + ' - Pure Cotton Weave & Print Detail (Design ' + selectedDesign + ')',
                     design: selectedDesign,
                     is_closeup: true,
                     is_selected: true,
@@ -456,7 +457,7 @@
                         cards.push({
                             id: 'design-' + c.name,
                             url: c.imageUrl || selectedImgUrl,
-                            alt: '{{ $product->name }} - Design ' + c.name,
+                            alt: this.productName + ' - Design ' + c.name,
                             design: c.name,
                             is_closeup: false,
                             is_selected: false,
@@ -471,7 +472,7 @@
                     cards.push({
                         id: 'extra-' + img.id,
                         url: img.url,
-                        alt: img.alt || '{{ $product->name }}',
+                        alt: img.alt || this.productName,
                         design: '',
                         is_closeup: false,
                         is_selected: false,
@@ -510,7 +511,7 @@
 
             if (window.history && window.history.replaceState) {
                 const url = new URL(window.location.href);
-                const optKey = '{{ strtolower(trim($colorOption?->name ?? 'color')) }}';
+                const optKey = @js(strtolower(trim($colorOption?->name ?? 'color')));
                 url.searchParams.set(optKey, colorName);
                 window.history.replaceState({}, '', url.toString());
             }
@@ -569,7 +570,7 @@
             }
             if (found) {
                 this.selectedVariantId = found.id;
-                this.selectedVariantPrice = (found.price && found.price !== '₹0') ? found.price : '{{ $product->formatted_price }}';
+                this.selectedVariantPrice = (found.price && found.price !== '₹0') ? found.price : @js($product->formatted_price);
                 this.selectedVariantMrp = found.mrp;
                 this.selectedVariantDiscount = found.discount;
                 this.inStock = found.inStock;
@@ -1640,14 +1641,14 @@
                                 @if($relVideo)
                                     <button type="button"
                                             @click.stop.prevent="window.dhansreeOpenReel({
-                                                videoUrl: '{{ addslashes($relVideo->video_url) }}',
-                                                webmUrl: '{{ addslashes($relVideo->webm_url ?? '') }}',
-                                                poster: '{{ addslashes($relVideo->thumbnail_url ?? $rel->primary_image_url) }}',
-                                                productName: '{{ addslashes($rel->name) }}',
-                                                productUrl: '{{ addslashes(url('/product/' . $rel->slug)) }}',
-                                                price: '{{ addslashes($rel->formatted_price) }}',
-                                                mrp: '{{ addslashes($rel->formatted_mrp ?? '') }}',
-                                                discount: '{{ $rel->discount_percentage ? $rel->discount_percentage . '% OFF' : '' }}',
+                                                videoUrl: @js($relVideo->video_url),
+                                                webmUrl: @js($relVideo->webm_url ?? ''),
+                                                poster: @js($relVideo->thumbnail_url ?? $rel->primary_image_url),
+                                                productName: @js($rel->name),
+                                                productUrl: @js(url('/product/' . $rel->slug)),
+                                                price: @js($rel->formatted_price),
+                                                mrp: @js($rel->formatted_mrp ?? ''),
+                                                discount: @js($rel->discount_percentage ? $rel->discount_percentage . '% OFF' : ''),
                                                 isAi: {{ $relVideo->isAiGenerated() ? 'true' : 'false' }},
                                                 variantId: {{ $relFirstVariant?->id ?? 'null' }}
                                             })"
@@ -2040,13 +2041,13 @@
     document.addEventListener('DOMContentLoaded', function () {
         if (typeof window.dhansreeTrack === 'function') {
             window.dhansreeTrack('view_item', {
-                content_name: '{{ addslashes($product->name) }}',
+                content_name: @js($product->name),
                 content_ids: @js($catalogMatchIds),
                 content_type: 'product',
                 value: {{ $initialPrice }},
                 currency: 'INR',
                 contents: [{
-                    id: '{{ $initialSku }}',
+                    id: @js($initialSku),
                     quantity: 1,
                     item_price: {{ $initialPrice }}
                 }]
