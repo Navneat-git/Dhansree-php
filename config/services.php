@@ -55,4 +55,8 @@ return [
         'domain_verification' => env('META_DOMAIN_VERIFICATION', env('FACEBOOK_DOMAIN_VERIFICATION')),
     ],
 
+    'microsoft_clarity' => [
+        'project_id' => env('MICROSOFT_CLARITY_ID'),
+    ],
+
 ];

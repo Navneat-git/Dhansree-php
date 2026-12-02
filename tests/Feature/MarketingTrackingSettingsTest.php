@@ -287,4 +287,43 @@ HTML;
             }
         }
     }
+
+    public function test_admin_can_configure_microsoft_clarity_id_or_full_snippet_and_storefront_renders_tag(): void
+    {
+        // 1. Update with bare Clarity Project ID
+        $res1 = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->put(route('admin.settings.update'), [
+                'section' => 'social_seo',
+                'microsoft_clarity_id' => 'p1clarity99',
+            ]);
+        $res1->assertRedirect();
+        $res1->assertSessionHas('success');
+
+        $settings = StoreSettings::current();
+        $this->assertSame('p1clarity99', $settings->microsoft_clarity_id);
+
+        $frontRes = $this->get('/');
+        $frontRes->assertStatus(200);
+        $frontRes->assertSee('https://www.clarity.ms/tag/', false);
+        $frontRes->assertSee("'p1clarity99'", false);
+        $frontRes->assertSee("window.clarity('event', eventName);", false);
+
+        // 2. Update with full Clarity <script> snippet
+        $snippet = '<script type="text/javascript">(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window, document, "clarity", "script", "q9snippet88");</script>';
+
+        $res2 = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->put(route('admin.settings.update'), [
+                'section' => 'social_seo',
+                'microsoft_clarity_id' => $snippet,
+            ]);
+        $res2->assertRedirect();
+        $res2->assertSessionHas('success');
+
+        $settings->refresh();
+        $this->assertSame('q9snippet88', $settings->microsoft_clarity_id);
+
+        $frontRes2 = $this->get('/');
+        $frontRes2->assertStatus(200);
+        $frontRes2->assertSee("'q9snippet88'", false);
+    }
 }

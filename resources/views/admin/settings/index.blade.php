@@ -647,6 +647,18 @@
                                        class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
                                 <p class="text-[10px] text-slate-400 mt-1">Renders &lt;meta name="facebook-domain-verification" content="..."&gt; in &lt;head&gt; for Meta Business Manager domain verification.</p>
                             </div>
+
+                            <div class="sm:col-span-2">
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <label class="block text-xs font-semibold text-slate-700">Microsoft Clarity Project ID (Heatmaps &amp; Session Recordings)</label>
+                                    @if(!empty($settings->microsoft_clarity_id))
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Active</span>
+                                    @endif
+                                </div>
+                                <input type="text" name="microsoft_clarity_id" value="{{ old('microsoft_clarity_id', $settings->microsoft_clarity_id) }}" placeholder="e.g. p1abc23xyz (or paste the full Clarity <script> snippet)"
+                                       class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
+                                <p class="text-[10px] text-slate-400 mt-1">Paste your Clarity Project ID from clarity.microsoft.com (or the entire Clarity script tag — the Project ID will be extracted automatically). Tracks heatmaps, session replays, rage clicks, and ecommerce events (view_item, add_to_cart, begin_checkout, purchase).</p>
+                            </div>
                         </div>
                     </div>
                 </div>

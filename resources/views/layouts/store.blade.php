@@ -46,6 +46,7 @@
         $gtmId = config('services.google.gtm_id') ?: ($storeSettings?->gtm_container_id ?? null);
         $googleAdsId = ($storeSettings?->google_ads_id ?? null) ?: (config('services.google.ads_id') ?: 'AW-18539949937');
         $metaPixelId = ($storeSettings?->ads_meta_pixel_id ?? null) ?: (config('services.meta.pixel_id') ?: '1783488586189258');
+        $clarityId = ($storeSettings?->microsoft_clarity_id ?? null) ?: config('services.microsoft_clarity.project_id');
         $topBarCouponCode = $storeSettings?->featured_coupon_code ?? 'FESTIVE10';
         $topBarDiscount = $storeSettings ? $storeSettings->getActiveDiscountText(true) : 'Extra 10% OFF';
         $announcementMessages = $storeSettings ? $storeSettings->getAnnouncementMessages() : [];
@@ -58,6 +59,21 @@
 
     @if($facebookDomainVerification)
         <meta name="facebook-domain-verification" content="{{ $facebookDomainVerification }}" />
+    @endif
+
+    @if($clarityId)
+        <!-- Microsoft Clarity -->
+        <script type="text/javascript">
+            (function(c,l,a,r,i,t,y){
+                c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+                t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+                y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+            })(window, document, "clarity", "script", @js($clarityId));
+            @if(auth('customer')->check())
+                window.clarity("set", "customer_status", "logged_in");
+            @endif
+        </script>
+        <!-- End Microsoft Clarity -->
     @endif
 
     @if($gtmId)
@@ -142,6 +158,18 @@
                 };
                 const fbEvent = metaMap[eventName] || eventName;
                 window.fbq('track', fbEvent, payload);
+            }
+
+            if (typeof window.clarity === 'function') {
+                try {
+                    window.clarity('event', eventName);
+                    if (payload.content_name) {
+                        window.clarity('set', 'product', String(payload.content_name).slice(0, 100));
+                    }
+                    if (payload.value !== undefined && payload.value !== null) {
+                        window.clarity('set', 'order_value_inr', String(payload.value));
+                    }
+                } catch (e) {}
             }
         };
     </script>

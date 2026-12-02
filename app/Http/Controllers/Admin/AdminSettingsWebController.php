@@ -227,6 +227,21 @@ class AdminSettingsWebController extends Controller
                     }
                 }
 
+                if ($request->has('microsoft_clarity_id') && Schema::hasColumn('store_settings', 'microsoft_clarity_id')) {
+                    $raw = trim((string) $request->input('microsoft_clarity_id'));
+                    if ($raw !== '') {
+                        if (preg_match('/clarity\.ms\/tag\/["\']?([a-zA-Z0-9_-]+)/i', $raw, $m)) {
+                            $settings->microsoft_clarity_id = trim($m[1]);
+                        } elseif (preg_match('/"clarity"\s*,\s*"script"\s*,\s*"([a-zA-Z0-9_-]+)"/i', $raw, $m)) {
+                            $settings->microsoft_clarity_id = trim($m[1]);
+                        } else {
+                            $settings->microsoft_clarity_id = preg_replace('/[^a-zA-Z0-9_-]/', '', strip_tags($raw));
+                        }
+                    } else {
+                        $settings->microsoft_clarity_id = null;
+                    }
+                }
+
                 $this->saveSocialOAuthSettings($request);
             }
 
@@ -327,6 +342,7 @@ class AdminSettingsWebController extends Controller
                 'gtm_container_id' => fn(Blueprint $t) => $t->string('gtm_container_id', 64)->nullable(),
                 'ads_meta_pixel_id' => fn(Blueprint $t) => $t->string('ads_meta_pixel_id', 64)->nullable(),
                 'facebook_domain_verification' => fn(Blueprint $t) => $t->string('facebook_domain_verification', 100)->nullable()->default('jaur6cwxsewazavl4qh5goy7ylgewz'),
+                'microsoft_clarity_id' => fn(Blueprint $t) => $t->string('microsoft_clarity_id', 64)->nullable(),
                 'featured_coupon_code' => fn(Blueprint $t) => $t->string('featured_coupon_code', 64)->nullable()->default('FESTIVE10'),
                 'announcement_bar_enabled' => fn(Blueprint $t) => $t->boolean('announcement_bar_enabled')->default(true),
                 'announcement_bar_messages' => fn(Blueprint $t) => $t->text('announcement_bar_messages')->nullable(),
