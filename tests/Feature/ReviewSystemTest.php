@@ -383,4 +383,60 @@ class ReviewSystemTest extends TestCase
         $this->assertNull($review->published_at);
         $this->assertNull($review->moderated_at);
     }
+
+    public function test_product_page_shows_inline_write_review_button_for_delivered_buyer(): void
+    {
+        $item = $this->createOrderWithItem(OrderStatus::DELIVERED);
+
+        $res = $this->asCustomer()->get('/product/' . $this->product->slug);
+        $res->assertStatus(200);
+        $res->assertSee('Write a Review');
+        $res->assertSee('order_item_id');
+        $res->assertSee((string) $item->id);
+    }
+
+    public function test_admin_can_create_and_publish_customer_review_without_order(): void
+    {
+        $postRes = $this->asAdmin()->post('/admin/reviews', [
+            'product_id' => $this->product->id,
+            'reviewer_name' => 'Meera K.',
+            'variant_label' => 'Size M · Rose Pink',
+            'rating' => 5,
+            'title' => 'Soft breathable fabric',
+            'body' => 'Ordered via WhatsApp and loved the fitting and stitching finish.',
+            'publish_now' => '1',
+            'is_verified_purchase' => '0',
+        ]);
+
+        $postRes->assertRedirect();
+        $postRes->assertSessionHas('success');
+
+        $review = Review::where('product_id', $this->product->id)
+            ->where('reviewer_name', 'Meera K.')
+            ->firstOrFail();
+
+        $this->assertNull($review->customer_id);
+        $this->assertNull($review->order_id);
+        $this->assertNull($review->order_item_id);
+        $this->assertFalse($review->is_verified_purchase);
+        $this->assertEquals(ReviewStatus::APPROVED, $review->status);
+        $this->assertNotNull($review->published_at);
+        $this->assertNotNull($review->moderated_at);
+
+        $publicRes = $this->get('/product/' . $this->product->slug);
+        $publicRes->assertStatus(200);
+        $publicRes->assertSee('Soft breathable fabric');
+        $publicRes->assertSee('Meera K.');
+        $publicRes->assertSee('Size M · Rose Pink');
+        $publicRes->assertSee('Customer Feedback');
+    }
+
+    public function test_account_orders_shows_write_a_review_prompt_for_unreviewed_delivered_order(): void
+    {
+        $this->createOrderWithItem(OrderStatus::DELIVERED);
+
+        $res = $this->asCustomer()->get('/account/orders');
+        $res->assertStatus(200);
+        $res->assertSee('Write a Review');
+    }
 }

@@ -92,17 +92,19 @@ class ReviewService
         $summary = $this->ratingFor($productId);
 
         $reviews = collect($paginator->items())->map(function (Review $review) {
+            $variantTitle = ($review->orderItem?->variant_title && $review->orderItem->variant_title !== 'Default')
+                ? $review->orderItem->variant_title
+                : ($review->variant_label ?: null);
+
             return [
                 'id' => $review->id,
                 'rating' => $review->rating,
                 'title' => $review->title,
                 'body' => $review->body,
                 'author_name' => $review->author_name,
-                'verified_purchase' => true,
+                'verified_purchase' => $review->order_item_id !== null || (bool) $review->is_verified_purchase,
                 'published_at' => $review->published_at?->toIso8601String() ?? now()->toIso8601String(),
-                'variant_title' => $review->orderItem?->variant_title && $review->orderItem?->variant_title !== 'Default'
-                    ? $review->orderItem->variant_title
-                    : null,
+                'variant_title' => $variantTitle,
             ];
         })->all();
 
@@ -112,6 +114,76 @@ class ReviewService
             'total_items' => $paginator->total(),
             'current_page' => $paginator->currentPage(),
             'last_page' => $paginator->lastPage(),
+        ];
+    }
+
+    /**
+     * Resolve logged-in customer's review state for a specific product on the product detail page.
+     *
+     * @return array{eligibleOrderItem: ?OrderItem, existingReview: ?Review, pendingDeliveryOrder: ?\App\Models\Order}
+     */
+    public function customerProductReviewState(Customer $customer, int $productId): array
+    {
+        $customerEmail = strtolower(trim((string) $customer->email));
+
+        // 1. Check if customer has an unreviewed DELIVERED order item for this product
+        $eligibleOrderItem = OrderItem::query()
+            ->with('order:id,order_number,customer_id,status,payment_status')
+            ->where('product_id', $productId)
+            ->whereDoesntHave('review')
+            ->whereHas('order', function ($q) use ($customer, $customerEmail) {
+                $q->where(function ($ownerQ) use ($customer, $customerEmail) {
+                    $ownerQ->where('customer_id', $customer->id);
+                    if ($customerEmail !== '') {
+                        $ownerQ->orWhere('customer_email', $customerEmail);
+                    }
+                })
+                ->where('status', OrderStatus::DELIVERED)
+                ->where('payment_status', '!=', PaymentStatus::REFUNDED);
+            })
+            ->orderByDesc('id')
+            ->first();
+
+        if ($eligibleOrderItem && $eligibleOrderItem->order && $eligibleOrderItem->order->customer_id !== $customer->id) {
+            $eligibleOrderItem->order->update(['customer_id' => $customer->id]);
+        }
+
+        // 2. Existing review written by this customer for this product
+        $existingReview = Review::query()
+            ->where('customer_id', $customer->id)
+            ->where('product_id', $productId)
+            ->orderByDesc('id')
+            ->first();
+
+        // 3. Any non-delivered in-progress order for this product
+        $pendingDeliveryOrder = null;
+        if (!$eligibleOrderItem && !$existingReview) {
+            $pendingItem = OrderItem::query()
+                ->with('order:id,order_number,customer_id,status')
+                ->where('product_id', $productId)
+                ->whereHas('order', function ($q) use ($customer, $customerEmail) {
+                    $q->where(function ($ownerQ) use ($customer, $customerEmail) {
+                        $ownerQ->where('customer_id', $customer->id);
+                        if ($customerEmail !== '') {
+                            $ownerQ->orWhere('customer_email', $customerEmail);
+                        }
+                    })
+                    ->whereNotIn('status', [
+                        OrderStatus::DELIVERED,
+                        OrderStatus::CANCELLED,
+                        OrderStatus::EXPIRED,
+                    ]);
+                })
+                ->orderByDesc('id')
+                ->first();
+
+            $pendingDeliveryOrder = $pendingItem?->order;
+        }
+
+        return [
+            'eligibleOrderItem' => $eligibleOrderItem,
+            'existingReview' => $existingReview,
+            'pendingDeliveryOrder' => $pendingDeliveryOrder,
         ];
     }
 

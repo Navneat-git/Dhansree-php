@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\ProductStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AdminUser;
+use App\Models\Product;
 use App\Services\Review\AdminReviewsService;
 use App\Support\Rbac\Permissions;
 use Illuminate\Http\RedirectResponse;
@@ -39,13 +41,60 @@ class AdminReviewWebController extends Controller
 
         $data = $this->reviewsService->list($filters, $page, 25);
 
+        $products = Product::where('status', ProductStatus::ACTIVE)
+            ->orderBy('name')
+            ->get(['id', 'name', 'slug']);
+
         return view('admin.reviews.index', [
             'reviews' => $data['items'],
             'paginator' => $data['paginator'],
             'stats' => $data['stats'],
             'filters' => $filters,
+            'products' => $products,
             'canModerate' => $admin->hasPermission(Permissions::REVIEW_MODERATE),
         ]);
+    }
+
+    /**
+     * Create a genuine customer review (e.g. received via WhatsApp, Instagram, or offline order).
+     */
+    public function store(Request $request): RedirectResponse
+    {
+        /** @var AdminUser $admin */
+        $admin = Auth::guard('admin')->user();
+        if (!$admin->hasPermission(Permissions::REVIEW_MODERATE)) {
+            abort(403, 'You do not have permission to add reviews.');
+        }
+
+        $validated = $request->validate([
+            'product_id' => 'required|integer|exists:products,id',
+            'reviewer_name' => 'required|string|min:2|max:100',
+            'variant_label' => 'nullable|string|max:120',
+            'rating' => 'required|integer|min:1|max:5',
+            'title' => 'nullable|string|max:80',
+            'body' => 'required|string|min:10|max:2000',
+            'moderation_note' => 'nullable|string|max:255',
+            'is_verified_purchase' => 'nullable|boolean',
+            'publish_immediately' => 'nullable|boolean',
+        ]);
+
+        $review = $this->reviewsService->createManualReview([
+            'product_id' => $validated['product_id'],
+            'reviewer_name' => $validated['reviewer_name'],
+            'variant_label' => $validated['variant_label'] ?? null,
+            'rating' => $validated['rating'],
+            'title' => $validated['title'] ?? null,
+            'body' => $validated['body'],
+            'moderation_note' => $validated['moderation_note'] ?? null,
+            'is_verified_purchase' => $request->boolean('is_verified_purchase', true),
+            'publish_immediately' => $request->boolean('publish_immediately', true),
+        ], $admin, $request);
+
+        $msg = $review->status->value === 'APPROVED'
+            ? "Customer review #{$review->id} has been published on the storefront."
+            : "Customer review #{$review->id} saved as pending.";
+
+        return back()->with('success', $msg);
     }
 
     /**

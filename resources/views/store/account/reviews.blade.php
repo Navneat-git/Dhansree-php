@@ -145,7 +145,7 @@
                             @if($review->isEditable())
                                 <button
                                     type="button"
-                                    @click="openEdit({{ $review->id }}, {{ $review->rating }}, '{{ addslashes($review->title ?? '') }}', '{{ addslashes(str_replace(["\r", "\n"], [' ', ' '], $review->body)) }}')"
+                                    @click="openEdit({{ $review->id }}, {{ $review->rating }}, @js($review->title ?? ''), @js(str_replace(["\r", "\n"], [' ', ' '], $review->body)))"
                                     class="px-3 py-1.5 text-xs font-semibold text-maroon-800 bg-gold-200/40 hover:bg-gold-200 border border-gold-400 rounded-lg transition-colors"
                                 >
                                     Edit Review

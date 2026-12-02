@@ -17,6 +17,7 @@ class Review extends Model
 
     protected $casts = [
         'rating' => 'integer',
+        'is_verified_purchase' => 'boolean',
         'status' => \App\Enums\ReviewStatus::class,
         'published_at' => 'datetime',
         'moderated_at' => 'datetime',
@@ -57,6 +58,10 @@ class Review extends Model
 
     public function getAuthorNameAttribute(): string
     {
+        if (!empty($this->reviewer_name)) {
+            return trim((string) $this->reviewer_name);
+        }
+
         $name = $this->customer?->name;
         if (!$name) {
             return 'Verified Buyer';

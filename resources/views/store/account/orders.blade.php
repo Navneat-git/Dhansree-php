@@ -90,7 +90,13 @@
                                 Processing fulfillment
                             @endif
                         </div>
-                        <div class="flex items-center gap-3">
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            @if(!empty($order['hasUnreviewedItems']))
+                                <a href="{{ route('storefront.account.order-detail', $order['orderNumber']) }}"
+                                   class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-semibold tracking-wide transition-colors">
+                                    ★ Write a Review
+                                </a>
+                            @endif
                             <a href="{{ route('storefront.account.order-detail', $order['orderNumber']) }}"
                                class="px-4 py-2 rounded-xl bg-maroon-700 hover:bg-maroon-800 text-white text-xs font-semibold tracking-wide transition-colors">
                                 View Order & Invoices &rarr;

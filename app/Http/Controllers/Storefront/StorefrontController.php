@@ -284,6 +284,13 @@ class StorefrontController extends Controller
 
         $reviewsData = $this->reviewService->publicForProduct($product->id, 1, 10);
 
+        $customerReviewState = null;
+        if (auth('customer')->check()) {
+            /** @var \App\Models\Customer $loggedCustomer */
+            $loggedCustomer = auth('customer')->user();
+            $customerReviewState = $this->reviewService->customerProductReviewState($loggedCustomer, $product->id);
+        }
+
         return view('store.product', [
             'product' => $product,
             'relatedProducts' => $data['relatedProducts'],
@@ -295,6 +302,7 @@ class StorefrontController extends Controller
             'reviewSummary' => $reviewsData['summary'],
             'initialReviews' => $reviewsData['reviews'],
             'reviewsTotal' => $reviewsData['total_items'],
+            'customerReviewState' => $customerReviewState,
             'seoTitle' => $product->seo_title ?: "{$product->name} | Dhansree",
             'seoDescription' => $product->seo_description ?: $product->short_description ?: $product->description,
         ]);

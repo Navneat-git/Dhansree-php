@@ -64,7 +64,8 @@ class AdminReviewsService
                     })
                     ->orWhereHas('customer', function ($cq) use ($search) {
                         $cq->where('name', 'like', $search);
-                    });
+                    })
+                    ->orWhere('reviewer_name', 'like', $search);
             });
         }
 
@@ -96,6 +97,58 @@ class AdminReviewsService
     public function pendingCount(): int
     {
         return Review::where('status', ReviewStatus::PENDING)->count();
+    }
+
+    /**
+     * Create a customer review recorded by admin (e.g. from WhatsApp / Instagram / offline buyer feedback).
+     */
+    public function createManualReview(
+        array $data,
+        AdminUser $admin,
+        ?Request $request = null
+    ): Review {
+        $publishNow = !empty($data['publish_immediately']);
+        $now = now();
+
+        $status = $publishNow ? ReviewStatus::APPROVED : ReviewStatus::PENDING;
+        $publishedAt = $publishNow ? $now : null;
+        $moderatedAt = $publishNow ? $now : null;
+        $moderatedBy = $publishNow ? $admin->id : null;
+
+        $review = Review::create([
+            'product_id' => (int) $data['product_id'],
+            'customer_id' => null,
+            'reviewer_name' => trim((string) $data['reviewer_name']),
+            'order_id' => null,
+            'order_item_id' => null,
+            'variant_label' => !empty($data['variant_label']) ? trim((string) $data['variant_label']) : null,
+            'rating' => (int) $data['rating'],
+            'title' => !empty($data['title']) ? mb_substr(trim((string) $data['title']), 0, 80) : null,
+            'body' => trim((string) $data['body']),
+            'is_verified_purchase' => (bool) ($data['is_verified_purchase'] ?? false),
+            'status' => $status,
+            'published_at' => $publishedAt,
+            'moderated_at' => $moderatedAt,
+            'moderated_by_admin_user_id' => $moderatedBy,
+            'moderation_note' => !empty($data['moderation_note']) ? mb_substr(trim((string) $data['moderation_note']), 0, 255) : 'Added via Admin Review Manager',
+            'version' => 0,
+        ]);
+
+        AuditLogger::log(
+            action: 'REVIEW_CREATED_BY_ADMIN',
+            actorType: AuditActorType::ADMIN,
+            actorAdminUserId: $admin->id,
+            entityType: 'review',
+            entityId: $review->id,
+            metadata: [
+                'productId' => $review->product_id,
+                'rating' => $review->rating,
+                'status' => $status->value,
+            ],
+            request: $request
+        );
+
+        return $review;
     }
 
     /**

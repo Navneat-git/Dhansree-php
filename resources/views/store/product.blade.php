@@ -1450,25 +1450,71 @@
     @endif
 
     <!-- Customer Reviews Section -->
-    <section id="customer-reviews" class="mt-16 md:mt-24 pt-12 border-t border-light-gold">
+    @php
+        $eligibleOrderItem = $customerReviewState['eligibleOrderItem'] ?? null;
+        $existingCustomerReview = $customerReviewState['existingReview'] ?? null;
+        $pendingDeliveryOrder = $customerReviewState['pendingDeliveryOrder'] ?? null;
+    @endphp
+    <section id="customer-reviews"
+             class="mt-16 md:mt-24 pt-12 border-t border-light-gold"
+             x-data="{
+                writeReviewModalOpen: {{ $errors->has('body') || $errors->has('rating') ? 'true' : 'false' }},
+                reviewRating: {{ (int) old('rating', 5) }},
+                reviewTitle: @js((string) old('title', '')),
+                reviewBody: @js((string) old('body', ''))
+             }">
         <div class="space-y-8">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                     <p class="text-xs uppercase tracking-widest text-gold-600 font-semibold">Verified Feedback</p>
                     <h2 class="font-serif text-3xl text-maroon-800 font-normal">Customer Reviews</h2>
                 </div>
-                <div>
+                <div class="flex flex-wrap items-center gap-2">
                     @if(auth('customer')->check())
-                        <a href="{{ route('storefront.account.orders') }}" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-200/50 hover:bg-gold-200 text-maroon-900 border border-gold-400 text-xs font-semibold transition-colors">
-                            <span>★ Write a Review for Your Purchase</span>
-                        </a>
+                        @if($eligibleOrderItem)
+                            <button type="button"
+                                    @click="writeReviewModalOpen = true"
+                                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-maroon-800 hover:bg-maroon-900 text-white text-xs font-semibold shadow-xs transition-colors">
+                                <span>★ Write a Review</span>
+                            </button>
+                        @elseif($existingCustomerReview)
+                            <a href="{{ route('storefront.account.reviews') }}"
+                               class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold transition-colors">
+                                <span>✓ Reviewed ({{ $existingCustomerReview->status->label() }})</span>
+                            </a>
+                        @elseif($pendingDeliveryOrder)
+                            <a href="{{ route('storefront.account.order-detail', $pendingDeliveryOrder->order_number) }}"
+                               class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold transition-colors">
+                                <span>Order {{ $pendingDeliveryOrder->order_number }} in progress — Review unlocks on delivery</span>
+                            </a>
+                        @else
+                            <a href="{{ route('storefront.account.orders') }}"
+                               class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-200/50 hover:bg-gold-200 text-maroon-900 border border-gold-400 text-xs font-semibold transition-colors">
+                                <span>★ Review Your Delivered Purchases</span>
+                            </a>
+                        @endif
                     @else
-                        <a href="{{ route('storefront.account.login') }}?next={{ urlencode(request()->getRequestUri()) }}" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-200/50 hover:bg-gold-200 text-maroon-900 border border-gold-400 text-xs font-semibold transition-colors">
+                        <a href="{{ route('storefront.account.login') }}?next={{ urlencode(request()->getRequestUri() . '#customer-reviews') }}"
+                           class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-200/50 hover:bg-gold-200 text-maroon-900 border border-gold-400 text-xs font-semibold transition-colors">
                             <span>Sign in to Review Purchases</span>
                         </a>
                     @endif
                 </div>
             </div>
+
+            @if(session('success'))
+                <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm flex items-center gap-2.5">
+                    <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                    <span>{{ session('success') }}</span>
+                </div>
+            @endif
+
+            @if(session('error'))
+                <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm flex items-center gap-2.5">
+                    <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    <span>{{ session('error') }}</span>
+                </div>
+            @endif
 
             @if(!empty($reviewSummary))
                 <!-- Rating Breakdown Grid -->
@@ -1483,7 +1529,7 @@
                             @endfor
                         </div>
                         <div class="text-xs text-rich-black/60 font-medium">
-                            Based on {{ $reviewSummary['count'] }} verified {{ Str::plural('rating', $reviewSummary['count']) }}
+                            Based on {{ $reviewSummary['count'] }} {{ Str::plural('rating', $reviewSummary['count']) }}
                         </div>
                     </div>
 
@@ -1518,10 +1564,16 @@
                                         <div class="font-semibold text-xs text-rich-black">
                                             {{ $rev['author_name'] }}
                                         </div>
-                                        <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                                            <svg class="w-3 h-3 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                                            Verified Purchase
-                                        </span>
+                                        @if(!empty($rev['verified_purchase']))
+                                            <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                                                <svg class="w-3 h-3 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                                                Verified Purchase
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-rich-black/60 bg-cream px-2 py-0.5 rounded-full border border-light-gold">
+                                                Customer Feedback
+                                            </span>
+                                        @endif
                                     </div>
                                 </div>
                                 <div class="text-[11px] text-rich-black/40">
@@ -1553,11 +1605,100 @@
                     </div>
                     <h3 class="font-serif text-base font-semibold text-rich-black">No Reviews Yet</h3>
                     <p class="text-xs text-rich-black/60 max-w-md mx-auto">
-                        Be the first to review this product once your order is delivered to your doorstep.
+                        @if($eligibleOrderItem)
+                            You have received this item! Share your experience to help other shoppers.
+                        @else
+                            Be the first to review this product once your order is delivered to your doorstep.
+                        @endif
                     </p>
                 </div>
             @endif
         </div>
+
+        @if($eligibleOrderItem)
+            <!-- Inline Product Page Review Modal -->
+            <div x-show="writeReviewModalOpen"
+                 x-cloak
+                 class="fixed inset-0 z-50 overflow-y-auto bg-black/70 flex items-center justify-center p-4">
+                <div @click.away="writeReviewModalOpen = false"
+                     class="w-full max-w-lg bg-white rounded-2xl p-6 shadow-2xl space-y-4 border border-light-gold">
+                    <div class="flex items-center justify-between border-b border-light-gold/60 pb-3">
+                        <div>
+                            <h3 class="font-serif text-lg font-bold text-rich-black">Write a Review</h3>
+                            <p class="text-xs text-rich-black/60 mt-0.5">
+                                {{ $product->name }}
+                                @if($eligibleOrderItem->variant_title && $eligibleOrderItem->variant_title !== 'Default')
+                                    ({{ $eligibleOrderItem->variant_title }})
+                                @endif
+                            </p>
+                        </div>
+                        <button type="button" @click="writeReviewModalOpen = false" class="text-rich-black/40 hover:text-rich-black">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+
+                    @if($errors->any())
+                        <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs space-y-1">
+                            @foreach($errors->all() as $err)
+                                <p>{{ $err }}</p>
+                            @endforeach
+                        </div>
+                    @endif
+
+                    <form action="{{ route('storefront.account.reviews.store') }}" method="POST" class="space-y-4">
+                        @csrf
+                        <input type="hidden" name="order_item_id" value="{{ $eligibleOrderItem->id }}">
+
+                        <div>
+                            <label class="block text-xs font-semibold text-rich-black mb-1.5">Rating (1 to 5 Stars)</label>
+                            <div class="flex items-center gap-2">
+                                <template x-for="star in [1, 2, 3, 4, 5]" :key="star">
+                                    <button type="button"
+                                            @click="reviewRating = star"
+                                            class="text-2xl transition-transform hover:scale-110"
+                                            :class="star <= reviewRating ? 'text-amber-400' : 'text-zinc-300'">★</button>
+                                </template>
+                                <input type="hidden" name="rating" :value="reviewRating">
+                                <span class="text-xs font-bold text-rich-black/70 ml-2" x-text="reviewRating + ' of 5 Stars'"></span>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="prod_review_title" class="block text-xs font-semibold text-rich-black mb-1">Headline (Optional)</label>
+                            <input type="text"
+                                   id="prod_review_title"
+                                   name="title"
+                                   x-model="reviewTitle"
+                                   maxlength="80"
+                                   placeholder="e.g. Lovely pure cotton fabric and great fit"
+                                   class="w-full px-3 py-2 text-xs border border-light-gold rounded-xl focus:outline-none focus:border-maroon-700 text-rich-black">
+                        </div>
+
+                        <div>
+                            <label for="prod_review_body" class="block text-xs font-semibold text-rich-black mb-1">Your Review (Min 10 characters)</label>
+                            <textarea id="prod_review_body"
+                                      name="body"
+                                      x-model="reviewBody"
+                                      required
+                                      minlength="10"
+                                      maxlength="2000"
+                                      rows="4"
+                                      placeholder="Share what you liked about the fabric, print, comfort, and fit..."
+                                      class="w-full px-3 py-2 text-xs border border-light-gold rounded-xl focus:outline-none focus:border-maroon-700 text-rich-black"></textarea>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-3 pt-2 border-t border-light-gold/60">
+                            <button type="button" @click="writeReviewModalOpen = false" class="px-4 py-2 text-xs font-semibold text-rich-black/70 hover:text-rich-black">
+                                Cancel
+                            </button>
+                            <button type="submit" class="px-5 py-2.5 rounded-xl bg-maroon-800 hover:bg-maroon-900 text-white text-xs font-semibold shadow-xs transition-colors">
+                                Submit Review
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        @endif
     </section>
 
     <!-- Product FAQs Section (Accordion) -->

@@ -148,7 +148,7 @@ class CustomerAccountService
                     $q->orWhere('customer_email', $customerEmail);
                 }
             })
-            ->with(['items', 'shipments' => function ($q) {
+            ->with(['items.review', 'shipments' => function ($q) {
                 $q->latest('id')->limit(1);
             }])
             ->orderBy('placed_at', 'desc');
@@ -179,6 +179,8 @@ class CustomerAccountService
                 'totalPaise' => $order->total_paise,
                 'currency' => $order->currency,
                 'shipmentStatus' => $latestShipment?->status?->value ?? null,
+                'hasUnreviewedItems' => $order->status === OrderStatus::DELIVERED
+                    && $order->items->contains(fn (OrderItem $item) => $item->review === null),
                 'items' => $order->items->take(4)->map(fn (OrderItem $item) => [
                     'productName' => $item->product_name,
                     'variantTitle' => $item->variant_title,

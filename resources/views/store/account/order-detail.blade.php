@@ -140,7 +140,7 @@
                                     @else
                                         <button
                                             type="button"
-                                            @click="openReviewModal({{ $item->id }}, '{{ addslashes($item->product_name) }}', '{{ addslashes($item->variant_title ?? '') }}')"
+                                            @click="openReviewModal({{ $item->id }}, @js($item->product_name), @js($item->variant_title ?? ''))"
                                             class="mt-2 inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-maroon-800 hover:bg-maroon-900 text-white text-xs font-semibold shadow-xs transition-colors"
                                         >
                                             ★ Write a Review
