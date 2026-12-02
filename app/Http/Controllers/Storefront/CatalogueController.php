@@ -353,7 +353,7 @@ class CatalogueController extends Controller
 
         $shareCatalogueWaUrl = "https://wa.me/?text=" . rawurlencode($shareCatalogueMsg);
 
-        $firstProductImage = $catalogueItems->first()['image'] ?? null;
+        $firstProductImage = $catalogueItems->first()['primary_image_url'] ?? null;
         $quickLinksData = app(\App\Services\Storefront\CatalogBrowsingService::class)->resolveGlobalQuickLinks();
 
         return view('store.catalogue', [

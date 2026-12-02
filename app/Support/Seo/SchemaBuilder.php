@@ -567,7 +567,7 @@ class SchemaBuilder
         }
 
         if (is_array($entry) && !empty($entry['name']) && (!empty($entry['url']) || !empty($entry['slug']))) {
-            $price = (float) ($entry['price'] ?? preg_replace('/[^\d.]/', '', (string) ($entry['formatted_price'] ?? '0')));
+            $price = (float) ($entry['price'] ?? $entry['price_rupees'] ?? preg_replace('/[^\d.]/', '', (string) ($entry['formatted_price'] ?? '0')));
             return [
                 'name' => (string) $entry['name'],
                 'url' => self::absoluteUrl((string) ($entry['url'] ?? ('/product/' . $entry['slug']))),
