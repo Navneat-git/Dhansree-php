@@ -1074,6 +1074,40 @@ class CatalogBrowsingService
     }
 
     /**
+     * Resolve Quick Links for general storefront pages (search, catalogue, FAQ, content pages, etc.).
+     */
+    public function resolveGlobalQuickLinks(): ?array
+    {
+        $group = \App\Models\QuickLinkGroup::with(['quickLinks' => fn($q) => $q->orderBy('position')->orderBy('id')])
+            ->where('is_visible', true)
+            ->where(function ($q) {
+                $q->where('show_on_listing', true)
+                  ->orWhere('show_on_home', true)
+                  ->orWhere('show_on_product', true);
+            })
+            ->orderBy('position')
+            ->orderByDesc('id')
+            ->first();
+
+        if (!$group || $group->quickLinks->isEmpty()) {
+            $group = \App\Models\QuickLinkGroup::with(['quickLinks' => fn($q) => $q->orderBy('position')->orderBy('id')])
+                ->where('is_visible', true)
+                ->orderBy('position')
+                ->orderByDesc('id')
+                ->first();
+        }
+
+        if (!$group || $group->quickLinks->isEmpty()) {
+            return null;
+        }
+
+        return [
+            'title' => $group->title,
+            'links' => $group->quickLinks,
+        ];
+    }
+
+    /**
      * Resolve Quick Links for Category listing page.
      */
     public function resolveQuickLinksForCategory(?Category $category): ?array

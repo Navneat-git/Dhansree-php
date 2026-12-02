@@ -1,8 +1,37 @@
 @extends('layouts.store')
 
+@section('has_page_quick_links', '1')
+
 @section('title', $seoTitle ?? "Women's Ethnic Fashion Catalogue with Price & Delivery | Dhansree Trends")
 
+@push('head')
+@php
+    $catHubStoreSettings = $store ?? \App\Models\StoreSettings::current();
+    $catHubSchema = \App\Support\Seo\SchemaBuilder::productListPage(
+        'CollectionPage',
+        $seoTitle ?? "Women's Ethnic Fashion Catalogue with Price & Delivery | Dhansree Trends",
+        url('/catalogue'),
+        $seoDescription ?? null,
+        collect($products ?? [])->take(24),
+        $catHubStoreSettings,
+        $seoImage ?? null
+    );
+    $catHubBreadcrumbs = \App\Support\Seo\SchemaBuilder::breadcrumbs([
+        ['name' => 'Home', 'url' => url('/')],
+        ['name' => "Women's Fashion Digital Catalogue", 'url' => url('/catalogue')],
+    ]);
+@endphp
+<script type="application/ld+json">
+{!! json_encode($catHubSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+<script type="application/ld+json">
+{!! json_encode($catHubBreadcrumbs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+@endpush
+
 @section('content')
+@include('store.partials.quick-links')
+
 <div x-data="dhansreeCatalogueHub()" x-init="initCatalogue()" class="min-h-screen bg-ivory/40 pb-20">
 
     <!-- Toast Notification -->
@@ -251,6 +280,7 @@
         </div>
 
         <!-- 5. Product Grid (Catalogue Style) -->
+        <h2 class="sr-only">Women's Ethnic Fashion Catalogue Products</h2>
         <div :class="viewMode === 'grid' ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6' : 'space-y-6'">
             <template x-for="(product, pIdx) in sortedProducts" :key="product.id">
                 
@@ -511,10 +541,10 @@
                 <div class="flex items-start justify-between pb-2 border-b border-slate-100">
                     <div>
                         <span class="text-[10px] font-bold uppercase tracking-wider text-amber-700">Select Size to Order</span>
-                        <h4 class="text-sm font-bold text-slate-900 line-clamp-1">
+                        <p class="text-sm font-bold text-slate-900 line-clamp-1">
                             <span x-text="sizeModal.product?.name"></span>
                             <span x-show="sizeModal.product?.color_name" class="text-maroon-800 font-bold" x-text="' (' + sizeModal.product?.color_name + ')'"></span>
-                        </h4>
+                        </p>
                         <div x-show="sizeModal.product?.color_name" class="flex items-center gap-1.5 mt-0.5">
                             <span class="size-2 rounded-full border border-black/15 shrink-0" :style="'background-color: ' + (sizeModal.product?.color_hex || '#8b4513')"></span>
                             <span class="text-[11px] font-semibold text-slate-600" x-text="'Color: ' + sizeModal.product?.color_name"></span>

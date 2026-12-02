@@ -353,6 +353,9 @@ class CatalogueController extends Controller
 
         $shareCatalogueWaUrl = "https://wa.me/?text=" . rawurlencode($shareCatalogueMsg);
 
+        $firstProductImage = $catalogueItems->first()['image'] ?? null;
+        $quickLinksData = app(\App\Services\Storefront\CatalogBrowsingService::class)->resolveGlobalQuickLinks();
+
         return view('store.catalogue', [
             'store' => $store,
             'cleanPhone' => $cleanPhone,
@@ -362,6 +365,8 @@ class CatalogueController extends Controller
             'catalogueUrl' => $catalogueUrl,
             'shareCatalogueWaUrl' => $shareCatalogueMsg,
             'shareCatalogueUrl' => $shareCatalogueWaUrl,
+            'quickLinksData' => $quickLinksData,
+            'seoImage' => $firstProductImage,
             'seoTitle' => "Women's Ethnic Fashion Catalogue with Price & Delivery | Dhansree Trends",
             'seoDescription' => "Browse Dhansree's exclusive women's ethnic fashion catalogue. Handcrafted Jaipur Anarkali sets, kurta pant sets, and festive suits with prices, sizes M to 3XL, Free Delivery & Cash on Delivery (COD) all over India.",
         ]);

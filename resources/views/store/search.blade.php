@@ -1,6 +1,35 @@
 @extends('layouts.store')
 
+@section('has_page_quick_links', '1')
+
+@push('head')
+@php
+    $searchStoreSettings = $store ?? \App\Models\StoreSettings::current();
+    $searchSchema = \App\Support\Seo\SchemaBuilder::productListPage(
+        'SearchResultsPage',
+        $seoTitle ?? 'Search Products | Dhansree',
+        url()->full(),
+        $seoDescription ?? null,
+        $productCards ?? $products->items(),
+        $searchStoreSettings,
+        $seoImage ?? null
+    );
+    $searchBreadcrumbs = \App\Support\Seo\SchemaBuilder::breadcrumbs([
+        ['name' => 'Home', 'url' => url('/')],
+        ['name' => 'Search', 'url' => url('/search')],
+    ]);
+@endphp
+<script type="application/ld+json">
+{!! json_encode($searchSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+<script type="application/ld+json">
+{!! json_encode($searchBreadcrumbs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+@endpush
+
 @section('content')
+@include('store.partials.quick-links')
+
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-14">
     
     <div class="text-center max-w-xl mx-auto space-y-3 mb-10">
@@ -62,6 +91,7 @@
         </div>
     @else
         <!-- Products Grid -->
+        <h2 class="sr-only">Matching Products</h2>
         <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
             @foreach($productCards ?? $products as $product)
                 @php

@@ -5,22 +5,58 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>{{ $seoTitle ?? 'Dhansree Trends — Ethnic Elegance. Timeless You.' }}</title>
-    <meta name="description" content="{{ $seoDescription ?? 'Discover premium handcrafted women ethnic wear, kurties, and modern smart living essentials at Dhansree.' }}">
+    @php
+        $storeSettings = $store ?? \App\Models\StoreSettings::current();
+        $siteVerification = config('services.google.site_verification') ?: ($storeSettings?->seo_google_verification ?? null);
+        $facebookDomainVerification = ($storeSettings?->facebook_domain_verification ?? null) ?: (config('services.meta.domain_verification') ?: 'jaur6cwxsewazavl4qh5goy7ylgewz');
+        $analyticsId = config('services.google.analytics_id') ?: ($storeSettings?->analytics_google_measurement_id ?? null);
+        $gtmId = config('services.google.gtm_id') ?: ($storeSettings?->gtm_container_id ?? null);
+        $googleAdsId = ($storeSettings?->google_ads_id ?? null) ?: (config('services.google.ads_id') ?: 'AW-18539949937');
+        $metaPixelId = ($storeSettings?->ads_meta_pixel_id ?? null) ?: (config('services.meta.pixel_id') ?: '1783488586189258');
+        $clarityId = ($storeSettings?->microsoft_clarity_id ?? null) ?: config('services.microsoft_clarity.project_id');
+        $topBarCouponCode = $storeSettings?->featured_coupon_code ?? 'FESTIVE10';
+        $topBarDiscount = $storeSettings ? $storeSettings->getActiveDiscountText(true) : 'Extra 10% OFF';
+        $announcementMessages = $storeSettings ? $storeSettings->getAnnouncementMessages() : [];
+        $announcementBarEnabled = (bool) ($storeSettings?->announcement_bar_enabled ?? true);
+        $resolvedSeoTitle = $seoTitle ?? 'Dhansree Trends — Ethnic Elegance Timeless You';
+        $resolvedSeoDesc = $seoDescription ?? 'Discover premium handcrafted women ethnic wear, kurties, and Jaipuri pure cotton bedsheets at Dhansree Trends.';
+        $resolvedOgImage = \App\Support\Seo\SchemaBuilder::absoluteUrl($seoImage ?? null)
+            ?: \App\Support\Seo\SchemaBuilder::defaultOgImage($storeSettings);
+    @endphp
+
+    <title>{{ $resolvedSeoTitle }}</title>
+    <meta name="description" content="{{ $resolvedSeoDesc }}">
     <link rel="canonical" href="{{ url()->current() }}">
 
     <!-- Open Graph / Facebook -->
-    <meta property="og:type" content="website">
+    <meta property="og:type" content="@yield('og_type', 'website')">
     <meta property="og:url" content="{{ url()->current() }}">
-    <meta property="og:title" content="{{ $seoTitle ?? 'Dhansree Trends' }}">
-    <meta property="og:description" content="{{ $seoDescription ?? 'Ethnic Elegance. Timeless You.' }}">
-    <meta property="og:site_name" content="Dhansree">
+    <meta property="og:title" content="{{ $resolvedSeoTitle }}">
+    <meta property="og:description" content="{{ $resolvedSeoDesc }}">
+    <meta property="og:site_name" content="Dhansree Trends">
     <meta property="og:locale" content="en_IN">
+    @if(!\Illuminate\Support\Facades\View::hasSection('custom_og_image') && !empty($resolvedOgImage))
+        <meta property="og:image" content="{{ $resolvedOgImage }}">
+        <meta property="og:image:secure_url" content="{{ $resolvedOgImage }}">
+        <meta property="og:image:alt" content="{{ $resolvedSeoTitle }}">
+        <meta name="thumbnail" content="{{ $resolvedOgImage }}">
+    @endif
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="{{ $seoTitle ?? 'Dhansree Trends' }}">
-    <meta name="twitter:description" content="{{ $seoDescription ?? 'Ethnic Elegance. Timeless You.' }}">
+    <meta name="twitter:title" content="{{ $resolvedSeoTitle }}">
+    <meta name="twitter:description" content="{{ $resolvedSeoDesc }}">
+    @if(!\Illuminate\Support\Facades\View::hasSection('custom_og_image') && !empty($resolvedOgImage))
+        <meta name="twitter:image" content="{{ $resolvedOgImage }}">
+    @endif
+
+    <!-- Organization & WebSite Schema.org JSON-LD -->
+    <script type="application/ld+json">
+    {!! json_encode(\App\Support\Seo\SchemaBuilder::organization($storeSettings, $resolvedOgImage), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+    </script>
+    <script type="application/ld+json">
+    {!! json_encode(\App\Support\Seo\SchemaBuilder::website(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+    </script>
 
     <!-- Favicons -->
     <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
@@ -37,21 +73,6 @@
     <!-- Styles -->
     <link rel="stylesheet" href="{{ asset('css/app.css') }}">
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
-
-    @php
-        $storeSettings = $store ?? \App\Models\StoreSettings::current();
-        $siteVerification = config('services.google.site_verification') ?: ($storeSettings?->seo_google_verification ?? null);
-        $facebookDomainVerification = ($storeSettings?->facebook_domain_verification ?? null) ?: (config('services.meta.domain_verification') ?: 'jaur6cwxsewazavl4qh5goy7ylgewz');
-        $analyticsId = config('services.google.analytics_id') ?: ($storeSettings?->analytics_google_measurement_id ?? null);
-        $gtmId = config('services.google.gtm_id') ?: ($storeSettings?->gtm_container_id ?? null);
-        $googleAdsId = ($storeSettings?->google_ads_id ?? null) ?: (config('services.google.ads_id') ?: 'AW-18539949937');
-        $metaPixelId = ($storeSettings?->ads_meta_pixel_id ?? null) ?: (config('services.meta.pixel_id') ?: '1783488586189258');
-        $clarityId = ($storeSettings?->microsoft_clarity_id ?? null) ?: config('services.microsoft_clarity.project_id');
-        $topBarCouponCode = $storeSettings?->featured_coupon_code ?? 'FESTIVE10';
-        $topBarDiscount = $storeSettings ? $storeSettings->getActiveDiscountText(true) : 'Extra 10% OFF';
-        $announcementMessages = $storeSettings ? $storeSettings->getAnnouncementMessages() : [];
-        $announcementBarEnabled = (bool) ($storeSettings?->announcement_bar_enabled ?? true);
-    @endphp
 
     @if($siteVerification)
         <meta name="google-site-verification" content="{{ $siteVerification }}">
@@ -388,7 +409,7 @@
 
             <div class="flex-1 px-4 py-6 space-y-6">
                 <div>
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-maroon-800 mb-3">Women's Ethnic Fashion</h3>
+                    <p class="text-xs font-semibold uppercase tracking-wider text-maroon-800 mb-3">Women's Ethnic Fashion</p>
                     <div class="space-y-3">
                         <a href="{{ url('/kurta-set') }}" class="block text-sm text-rich-black hover:text-maroon-800 font-medium">Kurta Sets</a>
                         <a href="{{ url('/women-two-piece-sets-co-ord') }}" class="block text-sm text-rich-black hover:text-maroon-800 font-medium">Co-ord Sets</a>
@@ -540,7 +561,7 @@
                 <!-- Drawer Header -->
                 <div class="p-4 sm:p-5 border-b border-light-gold flex items-center justify-between bg-white shrink-0">
                     <div class="flex items-center gap-2">
-                        <h2 class="font-serif text-lg sm:text-xl font-semibold text-rich-black">Shopping Bag</h2>
+                        <p class="font-serif text-lg sm:text-xl font-semibold text-rich-black">Shopping Bag</p>
                         <span class="text-xs px-2 py-0.5 rounded-full bg-maroon-800/10 text-maroon-800 font-semibold"
                               x-text="'(' + cart.total_quantity + ')'"></span>
                     </div>
@@ -597,7 +618,7 @@
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993 1.263 12c.07.665-.45 1.243-1.119 1.243H4.25c-.669 0-1.189-.578-1.119-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z"/>
                                 </svg>
                             </div>
-                            <h3 class="font-serif text-lg font-medium text-rich-black">A little room for something lovely</h3>
+                            <p class="font-serif text-lg font-medium text-rich-black">A little room for something lovely</p>
                             <p class="text-xs text-rich-black/60 max-w-xs mx-auto">Your shopping bag is empty. Explore our latest arrivals and festive collections.</p>
                             <a href="{{ url('/') }}"
                                @click="cartDrawerOpen = false"
@@ -617,7 +638,7 @@
                             <!-- Details -->
                             <div class="flex-1 min-w-0 flex flex-col justify-between">
                                 <div>
-                                    <h4 class="text-xs font-medium text-rich-black truncate" x-text="item.product_name"></h4>
+                                    <p class="text-xs font-medium text-rich-black truncate" x-text="item.product_name"></p>
                                     <p class="text-[0.6875rem] text-rich-black/60" x-text="'Size: ' + item.variant_title"></p>
                                 </div>
 
@@ -755,7 +776,7 @@
                 </svg>
             </div>
 
-            <h3 class="font-serif text-2xl font-bold text-maroon-800 mb-2">Get ₹50 Off Your First Order</h3>
+            <p class="font-serif text-2xl font-bold text-maroon-800 mb-2">Get ₹50 Off Your First Order</p>
             <p class="text-xs text-rich-black/70 mb-5 leading-relaxed">
                 Join our private VIP circle for insider drops, handpicked festive edits, and enjoy an instant <strong>₹50 discount</strong> on orders above ₹799.
             </p>
@@ -932,6 +953,12 @@
 
     <!-- Main Content Slot -->
     <main class="flex-1 w-full max-w-full overflow-x-hidden">
+        @if(!\Illuminate\Support\Facades\View::hasSection('has_page_quick_links') && !request()->is('/', 'checkout*', 'account/login*', 'account/register*', 'account/auth*'))
+            @php
+                $autoQuickLinksData = $quickLinksData ?? app(\App\Services\Storefront\CatalogBrowsingService::class)->resolveGlobalQuickLinks();
+            @endphp
+            @include('store.partials.quick-links', ['quickLinksData' => $autoQuickLinksData])
+        @endif
         @yield('content')
     </main>
 
@@ -1014,7 +1041,7 @@
 
                 <!-- Col 2: Women Fashion -->
                 <div class="space-y-3">
-                    <h4 class="text-xs font-bold uppercase tracking-widest text-maroon-800">Women Fashion</h4>
+                    <p class="text-xs font-bold uppercase tracking-widest text-maroon-800">Women Fashion</p>
                     <ul class="space-y-2 text-xs text-rich-black/75">
                         <li><a href="{{ url('/kurta-set') }}" class="hover:text-maroon-800 transition-colors">Women Kurta Sets</a></li>
                         <li><a href="{{ url('/women-two-piece-sets-co-ord') }}" class="hover:text-maroon-800 transition-colors">Co-ord Sets</a></li>
@@ -1028,7 +1055,7 @@
 
                 <!-- Col 3: Support & Policies -->
                 <div class="space-y-3">
-                    <h4 class="text-xs font-bold uppercase tracking-widest text-rich-black">Help &amp; Legal</h4>
+                    <p class="text-xs font-bold uppercase tracking-widest text-rich-black">Help &amp; Legal</p>
                     <ul class="space-y-2 text-xs text-rich-black/75">
                         <li><a href="{{ url('/faq') }}" class="hover:text-maroon-800 transition-colors font-semibold text-maroon-900">Frequently Asked Questions (FAQ)</a></li>
                         <li><a href="{{ url('/about') }}" class="hover:text-maroon-800 transition-colors">About Us</a></li>

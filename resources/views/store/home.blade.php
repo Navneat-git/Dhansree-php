@@ -1,5 +1,37 @@
 @extends('layouts.store')
 
+@section('has_page_quick_links', '1')
+
+@push('head')
+@php
+    $homeStoreSettings = $store ?? \App\Models\StoreSettings::current();
+    $homePageSchema = \App\Support\Seo\SchemaBuilder::webPage(
+        'WebPage',
+        $seoTitle ?? 'Dhansree Trends — Ethnic Elegance Timeless You',
+        url('/'),
+        $seoDescription ?? null,
+        $seoImage ?? null
+    );
+    $homeProductsListSchema = \App\Support\Seo\SchemaBuilder::itemList(
+        'Featured Women Ethnic Wear & New Arrivals',
+        collect($featuredProducts ?? [])->filter(function ($p) {
+            if (method_exists($p, 'isBedsheet') && $p->isBedsheet()) return false;
+            $s = strtolower(($p->slug ?? '') . ' ' . ($p->name ?? ''));
+            return !str_contains($s, 'bedsheet');
+        })->take(16),
+        $homeStoreSettings
+    );
+@endphp
+<script type="application/ld+json">
+{!! json_encode($homePageSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+@if($homeProductsListSchema)
+<script type="application/ld+json">
+{!! json_encode($homeProductsListSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+@endif
+@endpush
+
 @section('content')
 @php
     $instagramBlock = $instagramBlock ?? null;
@@ -91,7 +123,18 @@
         ]);
 
     $quickLinksRendered = false;
+    $firstVisibleBlock = $orderedBlocks->first(fn($b) => (bool) ($b->is_visible ?? false));
+    $firstBlockType = $firstVisibleBlock
+        ? (is_string($firstVisibleBlock->type) ? $firstVisibleBlock->type : ($firstVisibleBlock->type->value ?? (string) $firstVisibleBlock->type))
+        : null;
+    $carouselHasTitle = !empty($banners) && $banners->contains(fn($b) => trim((string) ($b->title ?? '')) !== '');
+    $topBlockProvidesH1 = ($firstBlockType === 'HERO') || ($firstBlockType === 'PROMO_CAROUSEL' && $carouselHasTitle);
+    $primaryH1Rendered = !$topBlockProvidesH1;
 @endphp
+
+@if(!$topBlockProvidesH1)
+    <h1 class="sr-only">Dhansree Trends — Ethnic Elegance Timeless You | Handcrafted Women's Ethnic Wear &amp; Jaipuri Bedsheets</h1>
+@endif
 
 <style>
 .insta-slider-card {
@@ -282,7 +325,11 @@
                                             }
                                         @endphp
 
-                                        <h1 class="ds-hero-title">{!! $renderedTitle !!}</h1>
+                                        @php
+                                            $bannerHeadingTag = !$primaryH1Rendered ? 'h1' : 'h2';
+                                            $primaryH1Rendered = true;
+                                        @endphp
+                                        <{{ $bannerHeadingTag }} class="ds-hero-title">{!! $renderedTitle !!}</{{ $bannerHeadingTag }}>
 
                                         @if($bSubtitle)
                                             <p class="ds-hero-text">{{ $bSubtitle }}</p>
@@ -555,7 +602,11 @@
                             <span>{{ $block->eyebrow ?: 'New Season Festive Collection' }}</span>
                         </div>
 
-                        <h1 class="font-serif text-4xl sm:text-5xl lg:text-6xl font-normal text-maroon-800 leading-[1.15] tracking-tight">
+                        @php
+                            $heroHeadingTag = !$primaryH1Rendered ? 'h1' : 'h2';
+                            $primaryH1Rendered = true;
+                        @endphp
+                        <{{ $heroHeadingTag }} class="font-serif text-4xl sm:text-5xl lg:text-6xl font-normal text-maroon-800 leading-[1.15] tracking-tight">
                             @if(!empty($block->heading))
                                 @php
                                     $parts = explode('.', $block->heading, 2);
@@ -570,7 +621,7 @@
                                 Ethnic Elegance.<br>
                                 <span class="italic font-medium text-rich-black">Timeless You.</span>
                             @endif
-                        </h1>
+                        </{{ $heroHeadingTag }}>
 
                         <p class="text-sm sm:text-base text-rich-black/75 max-w-xl mx-auto lg:mx-0 leading-relaxed">
                             {{ $block->body ?: 'Immerse yourself in handcrafted pure cotton kurta sets, contemporary two-piece co-ords, and regal salwar suits. Designed for graceful everyday comfort and festive radiance.' }}
@@ -625,7 +676,7 @@
                                     <div class="absolute inset-0 bg-gradient-to-t from-rich-black/75 via-transparent to-transparent"></div>
                                     <div class="absolute bottom-6 left-6 right-6 text-white space-y-1">
                                         <span class="text-[0.625rem] uppercase tracking-widest text-gold-300 font-semibold">{{ $heroTag }}</span>
-                                        <h3 class="font-serif text-xl sm:text-2xl font-normal leading-snug group-hover:text-gold-200 transition-colors">{{ $heroTitle }}</h3>
+                                        <{{ $heroHeadingTag === 'h1' ? 'h2' : 'h3' }} class="font-serif text-xl sm:text-2xl font-normal leading-snug group-hover:text-gold-200 transition-colors">{{ $heroTitle }}</{{ $heroHeadingTag === 'h1' ? 'h2' : 'h3' }}>
                                         <p class="text-xs text-gold-200">{{ $heroPrice }} • Inclusive of all taxes</p>
                                     </div>
                                 </div>
@@ -771,22 +822,22 @@
                             <div class="grid grid-cols-2 gap-3 max-w-xs w-full">
                                 <div class="bg-maroon-950/60 rounded-xl p-4 border border-gold-400/20 text-center space-y-1">
                                     <span class="text-2xl">🌸</span>
-                                    <h4 class="text-xs font-bold text-white">Pure Cotton</h4>
+                                    <h3 class="text-xs font-bold text-white">Pure Cotton</h3>
                                     <p class="text-[0.625rem] text-white/70">Breathable weaves</p>
                                 </div>
                                 <div class="bg-maroon-950/60 rounded-xl p-4 border border-gold-400/20 text-center space-y-1">
                                     <span class="text-2xl">✨</span>
-                                    <h4 class="text-xs font-bold text-white">Festive Suits</h4>
+                                    <h3 class="text-xs font-bold text-white">Festive Suits</h3>
                                     <p class="text-[0.625rem] text-white/70">With mulmul dupatta</p>
                                 </div>
                                 <div class="bg-maroon-950/60 rounded-xl p-4 border border-gold-400/20 text-center space-y-1">
                                     <span class="text-2xl">👗</span>
-                                    <h4 class="text-xs font-bold text-white">Chic Co-ords</h4>
+                                    <h3 class="text-xs font-bold text-white">Chic Co-ords</h3>
                                     <p class="text-[0.625rem] text-white/70">Sizes S to XXL</p>
                                 </div>
                                 <div class="bg-maroon-950/60 rounded-xl p-4 border border-gold-400/20 text-center space-y-1">
                                     <span class="text-2xl">🚚</span>
-                                    <h4 class="text-xs font-bold text-white">Direct Value</h4>
+                                    <h3 class="text-xs font-bold text-white">Direct Value</h3>
                                     <p class="text-[0.625rem] text-white/70">Jaipur to you</p>
                                 </div>
                             </div>
@@ -800,26 +851,27 @@
     @elseif($blockType === 'FEATURES')
         <!-- Trust & Quality Strip (Positioned immediately below Hero Banner) -->
         <section class="border-b border-light-gold/60 bg-warm-beige/35 py-6 sm:py-7">
+            <h2 class="sr-only">{{ $block->heading ?: 'Why Shop With Dhansree Trends' }}</h2>
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 text-center">
                     <div class="p-3 rounded-xl bg-ivory/50 border border-light-gold/40 shadow-xs hover:border-gold-400 transition-colors">
                         <div class="text-xl sm:text-2xl text-maroon-800 mb-1">✨</div>
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-rich-black">100% Authentic Quality</h4>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">100% Authentic Quality</h3>
                         <p class="text-[0.6875rem] text-rich-black/65 mt-0.5">Finest pure cotton &amp; certified fabrics</p>
                     </div>
                     <div class="p-3 rounded-xl bg-ivory/50 border border-light-gold/40 shadow-xs hover:border-gold-400 transition-colors">
                         <div class="text-xl sm:text-2xl text-maroon-800 mb-1">🚚</div>
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-rich-black">Free Express Delivery</h4>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">Free Express Delivery</h3>
                         <p class="text-[0.6875rem] text-rich-black/65 mt-0.5">On all prepaid orders over ₹999</p>
                     </div>
                     <div class="p-3 rounded-xl bg-ivory/50 border border-light-gold/40 shadow-xs hover:border-gold-400 transition-colors">
                         <div class="text-xl sm:text-2xl text-maroon-800 mb-1">🔄</div>
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-rich-black">Easy 7-Day Returns</h4>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">Easy 7-Day Returns</h3>
                         <p class="text-[0.6875rem] text-rich-black/65 mt-0.5">Hassle-free replacement &amp; return</p>
                     </div>
                     <div class="p-3 rounded-xl bg-ivory/50 border border-light-gold/40 shadow-xs hover:border-gold-400 transition-colors">
                         <div class="text-xl sm:text-2xl text-maroon-800 mb-1">🛡️</div>
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-rich-black">Secure Checkout</h4>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">Secure Checkout</h3>
                         <p class="text-[0.6875rem] text-rich-black/65 mt-0.5">UPI, Cards, NetBanking &amp; COD</p>
                     </div>
                 </div>
@@ -1047,22 +1099,22 @@
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 py-1">
                     <div class="rounded-xl p-3 shadow-sm" style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(4px);">
                         <span class="text-lg">🌿</span>
-                        <h4 class="text-xs font-bold text-white mt-1">100% Cotton</h4>
+                        <h3 class="text-xs font-bold text-white mt-1">100% Cotton</h3>
                         <p class="text-[11px] font-medium" style="color: #fde68a;">210 Thread Count</p>
                     </div>
                     <div class="rounded-xl p-3 shadow-sm" style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(4px);">
                         <span class="text-lg">🖨️</span>
-                        <h4 class="text-xs font-bold text-white mt-1">Handblock Prints</h4>
+                        <h3 class="text-xs font-bold text-white mt-1">Handblock Prints</h3>
                         <p class="text-[11px] font-medium" style="color: #fde68a;">Sanganeri &amp; Bagru</p>
                     </div>
                     <div class="rounded-xl p-3 shadow-sm" style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(4px);">
                         <span class="text-lg">👑</span>
-                        <h4 class="text-xs font-bold text-white mt-1">King &amp; Queen</h4>
+                        <h3 class="text-xs font-bold text-white mt-1">King &amp; Queen</h3>
                         <p class="text-[11px] font-medium" style="color: #fde68a;">+2 Pillow Covers</p>
                     </div>
                     <div class="rounded-xl p-3 shadow-sm" style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(4px);">
                         <span class="text-lg">🚚</span>
-                        <h4 class="text-xs font-bold text-white mt-1">Free Delivery</h4>
+                        <h3 class="text-xs font-bold text-white mt-1">Free Delivery</h3>
                         <p class="text-[11px] font-medium" style="color: #fde68a;">Cash on Delivery</p>
                     </div>
                 </div>
@@ -1145,7 +1197,7 @@
                             </div>
                             <div class="p-2.5 sm:p-3" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.8) 0%, rgba(12, 1, 2, 0.96) 100%);">
                                 <span class="text-[10px] font-bold uppercase tracking-wider block" style="color: #fde68a;">{{ $bTag }}</span>
-                                <h4 class="text-xs font-bold text-white truncate mt-0.5" title="{{ $bProduct->name }}">{{ $bTitle }}</h4>
+                                <h3 class="text-xs font-bold text-white truncate mt-0.5" title="{{ $bProduct->name }}">{{ $bTitle }}</h3>
                                 <div class="flex items-center justify-between mt-1 text-[11px]">
                                     <span class="font-bold" style="color: #fbbf24;">{{ $bPriceCalc['formatted_price'] }} <span class="line-through text-white/50 text-[10px]">{{ $bPriceCalc['formatted_mrp'] }}</span></span>
                                     <span class="font-semibold text-[10px] group-hover:translate-x-0.5 transition-transform" style="color: #fde68a;">View ➔</span>
@@ -1171,7 +1223,7 @@
                             </div>
                             <div class="p-2.5 sm:p-3" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.8) 0%, rgba(12, 1, 2, 0.96) 100%);">
                                 <span class="text-[10px] font-bold uppercase tracking-wider block" style="color: #fde68a;">Jaipuri Heritage</span>
-                                <h4 class="text-xs font-bold text-white truncate mt-0.5">Explore All Designs &amp; Sizes</h4>
+                                <h3 class="text-xs font-bold text-white truncate mt-0.5">Explore All Designs &amp; Sizes</h3>
                                 <div class="flex items-center justify-between mt-1 text-[11px]">
                                     <span class="font-bold" style="color: #fbbf24;">From ₹1,039</span>
                                     <span class="font-semibold text-[10px] group-hover:translate-x-0.5 transition-transform" style="color: #fde68a;">View All ➔</span>

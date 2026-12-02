@@ -1,5 +1,36 @@
 @extends('layouts.store')
 
+@section('has_page_quick_links', '1')
+
+@push('head')
+@php
+    $catStoreSettings = $store ?? \App\Models\StoreSettings::current();
+    $catSchema = \App\Support\Seo\SchemaBuilder::productListPage(
+        'CollectionPage',
+        $seoTitle ?? $category->name,
+        url()->current(),
+        $seoDescription ?? $category->description ?? null,
+        $productCards ?? $products->items(),
+        $catStoreSettings,
+        $seoImage ?? null
+    );
+    $catCrumbs = [
+        ['name' => 'Home', 'url' => url('/')],
+    ];
+    if ($category->parent) {
+        $catCrumbs[] = ['name' => $category->parent->name, 'url' => url('/' . $category->parent->slug)];
+    }
+    $catCrumbs[] = ['name' => $category->name, 'url' => url('/' . $category->slug)];
+    $catBreadcrumbSchema = \App\Support\Seo\SchemaBuilder::breadcrumbs($catCrumbs);
+@endphp
+<script type="application/ld+json">
+{!! json_encode($catSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+<script type="application/ld+json">
+{!! json_encode($catBreadcrumbSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+@endpush
+
 @section('content')
 @php
     $hasActiveFilters = !empty($filters['min_price']) 

@@ -57,6 +57,11 @@ class StorefrontController extends Controller
             }
         }
 
+        $homeOgImage = collect($data['banners'] ?? [])->first(fn($b) => !empty($b->image_url))?->image_url
+            ?: ($data['store']?->home_hero_image_url ?: null)
+            ?: collect($data['featuredProducts'] ?? [])->first()?->primary_image_url
+            ?: \App\Support\Seo\SchemaBuilder::defaultOgImage($data['store'] ?? null);
+
         return view('store.home', [
             'homeBlocks' => $data['homeBlocks'] ?? collect(),
             'categories' => $data['categories'],
@@ -70,7 +75,8 @@ class StorefrontController extends Controller
             'instagramBlock' => $data['instagramBlock'] ?? null,
             'instagramFeed' => $data['instagramFeed'] ?? collect(),
             'isSmartLivingHub' => false,
-            'seoTitle' => 'Dhansree Trends — Ethnic Elegance. Timeless You.',
+            'seoImage' => $homeOgImage,
+            'seoTitle' => 'Dhansree Trends — Ethnic Elegance Timeless You',
             'seoDescription' => 'Explore premium handcrafted women kurties, suit sets, and elegant ethnic co-ords. Pure fabrics, exquisite embroidery, and fast shipping across India.',
         ]);
     }
@@ -162,8 +168,13 @@ class StorefrontController extends Controller
             $productCards = $this->interleaveBedsheetCards($productCards, $bedsheetSizes);
         }
 
+        $bedsheetCat = $targetCategory ?? $rootCategory;
+        $bedsheetOgImage = $productCards->first()?->primaryImageUrl
+            ?: $products->first()?->primary_image_url
+            ?: asset('images/bedsheets/royal_jaipuri_hero.jpg');
+
         return view('store.jaipuri-bedsheets', [
-            'category' => $targetCategory ?? $rootCategory,
+            'category' => $bedsheetCat,
             'rootCategory' => $rootCategory,
             'isSubcat' => $isSubcat,
             'activeSubcatBadge' => $activeSubcatBadge,
@@ -171,6 +182,9 @@ class StorefrontController extends Controller
             'productCards' => $productCards,
             'store' => $store,
             'bedsheetSizes' => $bedsheetSizes,
+            'quickLinksData' => $this->catalogService->resolveQuickLinksForCategory($bedsheetCat)
+                ?? $this->catalogService->resolveGlobalQuickLinks(),
+            'seoImage' => $bedsheetOgImage,
             'seoTitle' => $targetCategory?->seo_title ?: 'Authentic Jaipuri Pure Cotton Bedsheets | Dhansree Trends',
             'seoDescription' => $targetCategory?->seo_description ?: 'Shop 100% pure cotton handcrafted Jaipuri bedsheets online. Discover traditional Sanganeri & Bagru handblock prints, 210 TC softness, king & queen sizes with matching pillow covers. Free shipping & COD.',
         ]);
@@ -216,6 +230,10 @@ class StorefrontController extends Controller
         $data = $this->catalogService->getCategoryPageData($slug, $request->all());
         $category = $data['category'];
 
+        $catOgImage = collect($data['productCards'] ?? [])->first()?->primaryImageUrl
+            ?: collect($data['products']?->items() ?? [])->first()?->primary_image_url
+            ?: \App\Support\Seo\SchemaBuilder::defaultOgImage();
+
         return view('store.category', [
             'category' => $category,
             'products' => $data['products'],
@@ -224,8 +242,9 @@ class StorefrontController extends Controller
             'filters' => $data['filters'],
             'availableOptions' => $data['availableOptions'] ?? [],
             'selectedOptions' => $data['selectedOptions'] ?? [],
-            'quickLinksData' => $data['quickLinksData'] ?? null,
+            'quickLinksData' => $data['quickLinksData'] ?? $this->catalogService->resolveGlobalQuickLinks(),
             'store' => StoreSettings::current(),
+            'seoImage' => $catOgImage,
             'seoTitle' => $category->seo_title ?: "{$category->name} | Dhansree",
             'seoDescription' => $category->seo_description ?: $category->description ?: "Shop our latest {$category->name} collection.",
         ]);
@@ -244,6 +263,9 @@ class StorefrontController extends Controller
 
         $data = $this->catalogService->getCollectionPageData($slug, $request->all());
         $collection = $data['collection'];
+        $colOgImage = collect($data['productCards'] ?? [])->first()?->primaryImageUrl
+            ?: collect($data['products']?->items() ?? [])->first()?->primary_image_url
+            ?: \App\Support\Seo\SchemaBuilder::defaultOgImage();
 
         return view('store.collection', [
             'collection' => $collection,
@@ -253,8 +275,9 @@ class StorefrontController extends Controller
             'filters' => $data['filters'],
             'availableOptions' => $data['availableOptions'] ?? [],
             'selectedOptions' => $data['selectedOptions'] ?? [],
-            'quickLinksData' => $data['quickLinksData'] ?? null,
+            'quickLinksData' => $data['quickLinksData'] ?? $this->catalogService->resolveGlobalQuickLinks(),
             'store' => StoreSettings::current(),
+            'seoImage' => $colOgImage,
             'seoTitle' => $collection->seo_title ?: "{$collection->name} | Dhansree",
             'seoDescription' => $collection->seo_description ?: $collection->intro ?: "Shop our latest {$collection->name} collection.",
         ]);
@@ -297,12 +320,13 @@ class StorefrontController extends Controller
             'sizeChart' => $data['sizeChart'] ?? null,
             'isSmartLivingHub' => $data['isSmartLiving'],
             'store' => $data['store'],
-            'quickLinksData' => $data['quickLinksData'] ?? null,
+            'quickLinksData' => $data['quickLinksData'] ?? $this->catalogService->resolveGlobalQuickLinks(),
             'faqs' => $data['faqs'] ?? collect(),
             'reviewSummary' => $reviewsData['summary'],
             'initialReviews' => $reviewsData['reviews'],
             'reviewsTotal' => $reviewsData['total_items'],
             'customerReviewState' => $customerReviewState,
+            'seoImage' => $product->primary_image_url,
             'seoTitle' => $product->seo_title ?: "{$product->name} | Dhansree",
             'seoDescription' => $product->seo_description ?: $product->short_description ?: $product->description,
         ]);
@@ -319,6 +343,9 @@ class StorefrontController extends Controller
             : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 16);
 
         $productCards = $this->catalogService->expandProductsForListing($products->items());
+        $searchOgImg = collect($productCards)->first()?->primaryImageUrl
+            ?: collect($products->items())->first()?->primary_image_url
+            ?: \App\Support\Seo\SchemaBuilder::defaultOgImage();
 
         return view('store.search', [
             'query' => $query,
@@ -326,7 +353,10 @@ class StorefrontController extends Controller
             'productCards' => $productCards,
             'isSmartLivingHub' => false,
             'store' => StoreSettings::current(),
+            'quickLinksData' => $this->catalogService->resolveGlobalQuickLinks(),
+            'seoImage' => $searchOgImg,
             'seoTitle' => $query !== '' ? "Search results for '{$query}' | Dhansree" : 'Search Products | Dhansree',
+            'seoDescription' => $query !== '' ? "Explore matching women's ethnic wear and Jaipuri bedsheets for '{$query}' at Dhansree Trends." : 'Search handcrafted ethnic kurtas, suit sets, co-ords, and Jaipuri cotton bedsheets at Dhansree Trends.',
         ]);
     }
 
@@ -340,10 +370,14 @@ class StorefrontController extends Controller
             ->where('is_visible', true)
             ->firstOrFail();
 
+        $store = StoreSettings::current();
+
         return view('store.pages.content', [
             'page' => $page,
-            'store' => StoreSettings::current(),
+            'store' => $store,
             'isSmartLivingHub' => false,
+            'quickLinksData' => $this->catalogService->resolveGlobalQuickLinks(),
+            'seoImage' => \App\Support\Seo\SchemaBuilder::defaultOgImage($store),
             'seoTitle' => $page->seo_title ?: "{$page->title} | Dhansree",
             'seoDescription' => $page->seo_description ?: \Illuminate\Support\Str::limit(strip_tags((string) ($page->intro ?? '')), 160),
         ]);
@@ -380,12 +414,16 @@ class StorefrontController extends Controller
             ->where('is_visible', true)
             ->first();
 
+        $store = StoreSettings::current();
+
         return view('store.pages.faq', [
             'page' => $page,
             'faqGroups' => $faqGroups,
             'ungroupedEntries' => $ungroupedEntries,
-            'store' => StoreSettings::current(),
+            'store' => $store,
             'isSmartLivingHub' => false,
+            'quickLinksData' => $this->catalogService->resolveGlobalQuickLinks(),
+            'seoImage' => \App\Support\Seo\SchemaBuilder::defaultOgImage($store),
             'seoTitle' => 'Frequently Asked Questions (FAQ) | Dhansree',
             'seoDescription' => 'Find instant answers to questions regarding orders, payments, shipping times, returns, exchanges, and sizing for Dhansree Trends.',
         ]);
@@ -399,9 +437,14 @@ class StorefrontController extends Controller
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         $xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">' . "\n";
 
-        // Core Static Pages
+        // Core Static & Hub Pages
         $staticRoutes = [
             ['url' => url('/'), 'priority' => '1.0', 'freq' => 'daily'],
+            ['url' => url('/shop'), 'priority' => '0.9', 'freq' => 'daily'],
+            ['url' => url('/collections/women-fashion'), 'priority' => '0.9', 'freq' => 'daily'],
+            ['url' => url('/jaipuri-bedsheets'), 'priority' => '0.9', 'freq' => 'daily'],
+            ['url' => url('/catalogue'), 'priority' => '0.8', 'freq' => 'weekly'],
+            ['url' => url('/instagram'), 'priority' => '0.7', 'freq' => 'weekly'],
             ['url' => url('/faq'), 'priority' => '0.7', 'freq' => 'weekly'],
             ['url' => url('/about'), 'priority' => '0.6', 'freq' => 'monthly'],
             ['url' => url('/contact'), 'priority' => '0.6', 'freq' => 'monthly'],

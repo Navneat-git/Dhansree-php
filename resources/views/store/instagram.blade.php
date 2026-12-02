@@ -1,9 +1,39 @@
 @extends('layouts.store')
 
+@section('has_page_quick_links', '1')
+
 @section('title', $seoTitle ?? 'Dhansree Trends on Instagram (@dhansreetrends) — Reels, Styles & Shop The Look')
 @section('description', $seoDescription ?? 'Explore the official Dhansree Trends Instagram lookbook. Watch trending Jaipur kurta reels, festive co-ord styling, and shop authentic ethnic fashion straight from our feed.')
 
+@push('head')
+@php
+    $instaStoreSettings = $settings ?? \App\Models\StoreSettings::current();
+    $instaTaggedProducts = collect($shopTheLook ?? [])->pluck('taggedProduct')->filter()->values();
+    $instaSchema = \App\Support\Seo\SchemaBuilder::productListPage(
+        'CollectionPage',
+        $seoTitle ?? 'Dhansree Trends on Instagram (@dhansreetrends)',
+        url('/instagram'),
+        $seoDescription ?? null,
+        $instaTaggedProducts,
+        $instaStoreSettings,
+        $seoImage ?? null
+    );
+    $instaBreadcrumbs = \App\Support\Seo\SchemaBuilder::breadcrumbs([
+        ['name' => 'Home', 'url' => url('/')],
+        ['name' => 'Instagram Lookbook', 'url' => url('/instagram')],
+    ]);
+@endphp
+<script type="application/ld+json">
+{!! json_encode($instaSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+<script type="application/ld+json">
+{!! json_encode($instaBreadcrumbs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+@endpush
+
 @section('content')
+@include('store.partials.quick-links')
+
 <div class="bg-ivory/60 min-h-screen py-6 sm:py-10" x-data="{
     activeTab: 'all',
     modalOpen: false,
@@ -334,7 +364,7 @@
         <!-- ─── Bottom Community Callout Banner ─────────────────────────────── -->
         <div class="mt-8 rounded-2xl bg-gradient-to-r from-warm-beige via-ivory to-warm-beige p-6 sm:p-8 border border-light-gold text-center space-y-3 shadow-xs">
             <span class="text-xs uppercase tracking-widest text-gold-600 font-bold">Join Our Family • #DhansreeStyle</span>
-            <h3 class="font-serif text-2xl sm:text-3xl text-maroon-800 font-normal">Want to Be Featured on Our Feed?</h3>
+            <h2 class="font-serif text-2xl sm:text-3xl text-maroon-800 font-normal">Want to Be Featured on Our Feed?</h2>
             <p class="text-xs sm:text-sm text-rich-black/70 max-w-xl mx-auto leading-relaxed">
                 Post your Dhansree outfit reel or photo, tag <strong>{{ '@' . $instagramHandle }}</strong> and use <strong>#DhansreeStyle</strong> to get featured on our official Instagram page &amp; website.
             </p>
@@ -460,8 +490,8 @@
                             <a :href="currentItem.tagged_product.url" class="flex items-center gap-3 group">
                                 <img :src="currentItem.tagged_product.image" alt="" class="size-14 rounded-lg object-cover border border-light-gold shrink-0">
                                 <div class="min-w-0 flex-1">
-                                    <h4 class="text-xs font-semibold text-slate-900 truncate group-hover:text-maroon-800 transition-colors"
-                                        x-text="currentItem.tagged_product.name"></h4>
+                                    <p class="text-xs font-semibold text-slate-900 truncate group-hover:text-maroon-800 transition-colors"
+                                       x-text="currentItem.tagged_product.name"></p>
                                     <div class="flex items-baseline gap-1.5 mt-0.5">
                                         <span class="text-xs font-bold text-maroon-800" x-text="currentItem.tagged_product.price"></span>
                                         <template x-if="currentItem.tagged_product.mrp">

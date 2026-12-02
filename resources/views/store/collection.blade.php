@@ -1,5 +1,33 @@
 @extends('layouts.store')
 
+@section('has_page_quick_links', '1')
+
+@push('head')
+@php
+    $colStoreSettings = $store ?? \App\Models\StoreSettings::current();
+    $colSchema = \App\Support\Seo\SchemaBuilder::productListPage(
+        'CollectionPage',
+        $seoTitle ?? $collection->name,
+        url()->current(),
+        $seoDescription ?? $collection->intro ?? null,
+        $productCards ?? $products->items(),
+        $colStoreSettings,
+        $seoImage ?? null
+    );
+    $colBreadcrumbSchema = \App\Support\Seo\SchemaBuilder::breadcrumbs([
+        ['name' => 'Home', 'url' => url('/')],
+        ['name' => 'Collections', 'url' => url('/collections/' . $collection->slug)],
+        ['name' => $collection->name, 'url' => url('/collections/' . $collection->slug)],
+    ]);
+@endphp
+<script type="application/ld+json">
+{!! json_encode($colSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+<script type="application/ld+json">
+{!! json_encode($colBreadcrumbSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+@endpush
+
 @section('content')
 @php
     $hasActiveFilters = !empty($filters['min_price']) 

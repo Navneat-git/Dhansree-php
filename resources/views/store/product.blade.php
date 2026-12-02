@@ -1,59 +1,8 @@
 @extends('layouts.store')
 
-@push('head')
-<!-- Product Schema.org JSON-LD -->
-<script type="application/ld+json">
-@php
-    $schemaData = [
-        '@context' => 'https://schema.org/',
-        '@type' => 'Product',
-        'name' => $product->name,
-        'image' => $product->images->pluck('url')->all(),
-        'description' => strip_tags((string) ($product->short_description ?? $product->description)),
-        'sku' => $product->variants->first()?->sku ?? $product->slug,
-        'brand' => [
-            '@type' => 'Brand',
-            'name' => $product->brand ?? 'Dhansree',
-        ],
-        'offers' => [
-            '@type' => 'Offer',
-            'url' => url()->current(),
-            'priceCurrency' => 'INR',
-            'price' => $product->min_price_rupees ?? 0,
-            'availability' => 'https://schema.org/InStock',
-        ],
-    ];
-
-    if (!empty($reviewSummary)) {
-        $schemaData['aggregateRating'] = [
-            '@type' => 'AggregateRating',
-            'ratingValue' => $reviewSummary['average'],
-            'reviewCount' => $reviewSummary['count'],
-            'bestRating' => 5,
-            'worstRating' => 1,
-        ];
-        if (!empty($initialReviews)) {
-            $schemaData['review'] = collect($initialReviews)->take(5)->map(fn($r) => [
-                '@type' => 'Review',
-                'reviewRating' => [
-                    '@type' => 'Rating',
-                    'ratingValue' => $r['rating'],
-                    'bestRating' => 5,
-                    'worstRating' => 1,
-                ],
-                'author' => [
-                    '@type' => 'Person',
-                    'name' => $r['author_name'],
-                ],
-                'reviewBody' => $r['body'],
-                'datePublished' => $r['published_at'],
-            ])->all();
-        }
-    }
-@endphp
-{!! json_encode($schemaData, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) !!}
-</script>
-@endpush
+@section('has_page_quick_links', '1')
+@section('custom_og_image', '1')
+@section('og_type', 'product')
 
 @section('content')
 @php
@@ -333,9 +282,49 @@
 @endphp
 
 @push('head')
-    @if(!empty($firstImg))
-        <meta property="og:image" content="{{ $firstImg }}">
-        <meta name="twitter:image" content="{{ $firstImg }}">
+    @php
+        $productStoreSettings = $store ?? \App\Models\StoreSettings::current();
+        $resolvedProductOgImg = \App\Support\Seo\SchemaBuilder::absoluteUrl($firstImg)
+            ?: \App\Support\Seo\SchemaBuilder::defaultOgImage($productStoreSettings);
+        $productSchema = \App\Support\Seo\SchemaBuilder::productDetail(
+            $product,
+            $productStoreSettings,
+            $variantsMatrix,
+            $resolvedProductOgImg,
+            $reviewSummary ?? null,
+            $initialReviews ?? null
+        );
+
+        $productBreadcrumbs = [
+            ['name' => 'Home', 'url' => url('/')],
+        ];
+        if ($product->category) {
+            if ($product->category->parent) {
+                $productBreadcrumbs[] = ['name' => $product->category->parent->name, 'url' => url('/' . $product->category->parent->slug)];
+            }
+            $productBreadcrumbs[] = ['name' => $product->category->name, 'url' => url('/' . $product->category->slug)];
+        }
+        $productBreadcrumbs[] = ['name' => $product->name, 'url' => url('/product/' . $product->slug)];
+        $breadcrumbSchema = \App\Support\Seo\SchemaBuilder::breadcrumbs($productBreadcrumbs);
+        $productFaqSchema = !empty($faqs) ? \App\Support\Seo\SchemaBuilder::faqPage($faqs) : null;
+    @endphp
+    @if(!empty($resolvedProductOgImg))
+        <meta property="og:image" content="{{ $resolvedProductOgImg }}">
+        <meta property="og:image:secure_url" content="{{ $resolvedProductOgImg }}">
+        <meta property="og:image:alt" content="{{ $product->name }}">
+        <meta name="twitter:image" content="{{ $resolvedProductOgImg }}">
+        <meta name="thumbnail" content="{{ $resolvedProductOgImg }}">
+    @endif
+    <script type="application/ld+json">
+    {!! json_encode($productSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+    </script>
+    <script type="application/ld+json">
+    {!! json_encode($breadcrumbSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+    </script>
+    @if($productFaqSchema)
+        <script type="application/ld+json">
+        {!! json_encode($productFaqSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+        </script>
     @endif
 @endpush
 
@@ -1591,7 +1580,7 @@
                             </div>
 
                             @if(!empty($rev['title']))
-                                <h4 class="font-bold text-rich-black text-sm">{{ $rev['title'] }}</h4>
+                                <h3 class="font-bold text-rich-black text-sm">{{ $rev['title'] }}</h3>
                             @endif
 
                             <p class="text-xs text-rich-black/75 leading-relaxed whitespace-pre-line">{{ $rev['body'] }}</p>
@@ -1827,13 +1816,13 @@
                                     </div>
                                 @endif
                             </div>
-                            <h4 class="text-xs font-medium text-rich-black leading-snug line-clamp-2 min-h-[2.25rem]"
+                            <h3 class="text-xs font-medium text-rich-black leading-snug line-clamp-2 min-h-[2.25rem]"
                                 style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;"
                                 title="{{ $rel->name }}">
                                 <a href="{{ url('/product/' . $rel->slug) }}" class="hover:text-maroon-800">
                                     {{ $rel->name }}
                                 </a>
-                            </h4>
+                            </h3>
                             <div class="flex items-baseline gap-1.5 mt-1">
                                 <span class="text-sm font-bold text-maroon-800">{{ $rel->formatted_price }}</span>
                                 @if($rel->formatted_mrp)
@@ -2048,9 +2037,9 @@
                             </svg>
                         </span>
                         <div>
-                            <h4 id="size-chart-zoom-title" class="text-sm font-semibold text-white tracking-wide">
+                            <p id="size-chart-zoom-title" class="text-sm font-semibold text-white tracking-wide">
                                 Size Guide – Fullscreen Enlarge View
-                            </h4>
+                            </p>
                             <p class="text-[11px] text-white/60 hidden sm:block">
                                 Click image or use + / − buttons to inspect measurements closely
                             </p>

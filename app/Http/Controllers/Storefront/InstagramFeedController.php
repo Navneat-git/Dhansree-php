@@ -57,6 +57,9 @@ class InstagramFeedController extends Controller
         $shopTheLook = $posts->filter(fn ($p) => $p->tagged_product_id !== null && $p->taggedProduct !== null)->values();
 
 
+        $firstMediaImg = $posts->first()?->display_media_url ?: ($shopTheLook->first()?->taggedProduct?->primary_image_url);
+        $quickLinksData = app(\App\Services\Storefront\CatalogBrowsingService::class)->resolveGlobalQuickLinks();
+
         return view('store.instagram', [
             'posts' => $posts,
             'reels' => $reels,
@@ -65,6 +68,8 @@ class InstagramFeedController extends Controller
             'settings' => $settings,
             'instagramHandle' => 'dhansreetrends',
             'instagramProfileUrl' => $settings->instagram_url ?: 'https://www.instagram.com/dhansreetrends',
+            'quickLinksData' => $quickLinksData,
+            'seoImage' => $firstMediaImg,
             'seoTitle' => 'Dhansree Trends on Instagram (@dhansreetrends) — Reels, Styles & Shop The Look',
             'seoDescription' => 'Explore the official Dhansree Trends Instagram lookbook. Watch trending Jaipur kurta reels, festive co-ord styling, and shop authentic ethnic fashion straight from our feed.',
         ]);

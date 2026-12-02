@@ -1,5 +1,7 @@
 @extends('layouts.store')
 
+@section('has_page_quick_links', '1')
+
 @push('head')
     @php
         $allFaqs = collect();
@@ -16,30 +18,35 @@
             }
         }
 
-        $faqSchema = null;
-        if ($allFaqs->isNotEmpty()) {
-            $faqSchema = [
-                '@context' => 'https://schema.org',
-                '@type' => 'FAQPage',
-                'mainEntity' => $allFaqs->map(fn($f) => [
-                    '@type' => 'Question',
-                    'name' => $f->question,
-                    'acceptedAnswer' => [
-                        '@type' => 'Answer',
-                        'text' => $f->answer,
-                    ],
-                ])->values()->all(),
-            ];
-        }
+        $faqSchema = \App\Support\Seo\SchemaBuilder::faqPage($allFaqs);
+        $faqBreadcrumbs = \App\Support\Seo\SchemaBuilder::breadcrumbs([
+            ['name' => 'Home', 'url' => url('/')],
+            ['name' => 'Frequently Asked Questions', 'url' => url('/faq')],
+        ]);
+        $faqWebPage = \App\Support\Seo\SchemaBuilder::webPage(
+            'WebPage',
+            $seoTitle ?? 'Frequently Asked Questions (FAQ) | Dhansree',
+            url('/faq'),
+            $seoDescription ?? null,
+            $seoImage ?? null
+        );
     @endphp
     @if($faqSchema)
         <script type="application/ld+json">
-        {!! json_encode($faqSchema, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+        {!! json_encode($faqSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
         </script>
     @endif
+    <script type="application/ld+json">
+    {!! json_encode($faqBreadcrumbs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+    </script>
+    <script type="application/ld+json">
+    {!! json_encode($faqWebPage, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+    </script>
 @endpush
 
 @section('content')
+@include('store.partials.quick-links')
+
 <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-16">
     
     <!-- Breadcrumb -->
@@ -154,7 +161,7 @@
     <!-- Still Have Questions Support Card -->
     <div class="p-6 sm:p-8 rounded-2xl bg-warm-beige/40 border border-light-gold flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs">
         <div class="space-y-1 text-center sm:text-left">
-            <h3 class="font-serif text-lg font-semibold text-rich-black">Still have questions?</h3>
+            <h2 class="font-serif text-lg font-semibold text-rich-black">Still have questions?</h2>
             <p class="text-xs text-rich-black/60">Our friendly customer support team is just an email away.</p>
         </div>
         <div class="flex items-center gap-3">

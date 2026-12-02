@@ -1,7 +1,61 @@
 @extends('layouts.store')
 
+@section('has_page_quick_links', '1')
+
 @section('title', $seoTitle ?? 'Authentic Jaipuri Pure Cotton Bedsheets | Dhansree Trends')
 @section('meta_description', $seoDescription ?? 'Shop 100% pure cotton handcrafted Jaipuri bedsheets online. Discover traditional Sanganeri & Bagru handblock prints, 210 TC softness, super jumbo, king & queen sizes with matching pillow covers. Free shipping & COD.')
+
+@push('head')
+@php
+    $bedsheetStoreSettings = $store ?? \App\Models\StoreSettings::current();
+    $bedsheetListSchema = \App\Support\Seo\SchemaBuilder::productListPage(
+        'CollectionPage',
+        $seoTitle ?? 'Authentic Jaipuri Pure Cotton Bedsheets | Dhansree Trends',
+        url()->current(),
+        $seoDescription ?? null,
+        $productCards ?? $products ?? [],
+        $bedsheetStoreSettings,
+        $seoImage ?? null
+    );
+    $bedsheetBreadcrumbs = [['name' => 'Home', 'url' => url('/')]];
+    if (!empty($isSubcat) && !empty($category)) {
+        $bedsheetBreadcrumbs[] = ['name' => 'Jaipuri Bedsheets', 'url' => url('/jaipuri-bedsheets')];
+        $bedsheetBreadcrumbs[] = ['name' => $category->name, 'url' => url()->current()];
+    } else {
+        $bedsheetBreadcrumbs[] = ['name' => 'Jaipuri Bedsheets', 'url' => url('/jaipuri-bedsheets')];
+    }
+    $bedsheetBreadcrumbsSchema = \App\Support\Seo\SchemaBuilder::breadcrumbs($bedsheetBreadcrumbs);
+    $bedsheetFaqSchema = \App\Support\Seo\SchemaBuilder::faqPage([
+        [
+            'question' => 'What is included in the package?',
+            'answer' => 'Each package contains 1 double bedsheet (Super Jumbo: 120" × 120", King Size: 100" × 108" or Queen Size: 90" × 100") and 2 matching pillow covers (18" × 27") with envelope flap closures.',
+        ],
+        [
+            'question' => 'Does the color bleed or fade after washing?',
+            'answer' => 'No. Our bedsheets undergo a specialized pre-washing and color-fixing process using skin-friendly azo-free dyes. For the very first wash, wash separately in cold water with a pinch of salt to naturally preserve the artisanal colors.',
+        ],
+        [
+            'question' => 'Is Cash on Delivery (COD) available for bedsheets?',
+            'answer' => 'Yes! We offer Cash on Delivery across 19,000+ pin codes in India via our official logistics partners Delhivery and Shiprocket. You pay only upon delivery.',
+        ],
+        [
+            'question' => 'How long does delivery take?',
+            'answer' => 'Orders are dispatched directly from our Jaipur workshop within 24 hours. Standard delivery takes 3–5 business days for metro cities and 5–7 business days for the rest of India. You will receive live SMS and WhatsApp tracking updates.',
+        ],
+    ]);
+@endphp
+<script type="application/ld+json">
+{!! json_encode($bedsheetListSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+<script type="application/ld+json">
+{!! json_encode($bedsheetBreadcrumbsSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+@if($bedsheetFaqSchema)
+<script type="application/ld+json">
+{!! json_encode($bedsheetFaqSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+</script>
+@endif
+@endpush
 
 @php
     $bedsheetSizes = $bedsheetSizes ?? ($store?->getBedsheetSizes() ?? []);
@@ -73,6 +127,8 @@
 @endphp
 
 @section('content')
+@include('store.partials.quick-links')
+
 <div class="bg-ivory/60 min-h-screen" x-data="{
     activeTab: 'all',
     activeSize: 'all',
@@ -583,7 +639,7 @@
             <div x-show="activeSize !== 'all' && Object.values(productSizes).filter(s => s === activeSize).length === 0"
                  class="col-span-full py-12 text-center space-y-3 bg-white rounded-2xl border border-light-gold/80 p-8 shadow-xs">
                 <span class="text-3xl block">🛏️</span>
-                <h4 class="font-serif text-lg font-medium text-rich-black">No designs found matching this size filter</h4>
+                <h3 class="font-serif text-lg font-medium text-rich-black">No designs found matching this size filter</h3>
                 <p class="text-xs text-rich-black/60 max-w-md mx-auto">We are actively crafting more handcrafted designs in this size. Explore all available sizes below.</p>
                 <button type="button" @click="activeSize = 'all'"
                         class="inline-block px-5 py-2 rounded-lg bg-maroon-800 text-white text-xs font-semibold hover:bg-maroon-900 transition-colors shadow-xs">
@@ -698,25 +754,25 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                     <div class="p-4 rounded-xl bg-white border border-light-gold/60 shadow-xs space-y-1">
                         <div class="text-lg text-maroon-800">🌿</div>
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-rich-black">100% Breathable Cotton</h4>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">100% Breathable Cotton</h3>
                         <p class="text-[11.5px] text-rich-black/70">Pure natural cotton weave allows air circulation, keeping you cool during warm Indian summers and pleasantly cozy during winter.</p>
                     </div>
 
                     <div class="p-4 rounded-xl bg-white border border-light-gold/60 shadow-xs space-y-1">
                         <div class="text-lg text-maroon-800">🛡️</div>
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-rich-black">Fast Colors Guarantee</h4>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">Fast Colors Guarantee</h3>
                         <p class="text-[11.5px] text-rich-black/70">Pre-washed with skin-safe, azo-free dyes so colors remain vivid wash after wash without bleeding onto your clothes.</p>
                     </div>
 
                     <div class="p-4 rounded-xl bg-white border border-light-gold/60 shadow-xs space-y-1">
                         <div class="text-lg text-maroon-800">🖨️</div>
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-rich-black">Artisan Wooden Block Print</h4>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">Artisan Wooden Block Print</h3>
                         <p class="text-[11.5px] text-rich-black/70">Each print carries subtle, authentic handcrafted nuances that machine prints can never replicate, adding unique character to your bedroom.</p>
                     </div>
 
                     <div class="p-4 rounded-xl bg-white border border-light-gold/60 shadow-xs space-y-1">
                         <div class="text-lg text-maroon-800">✨</div>
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-rich-black">Double Bed + Pillow Covers</h4>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">Double Bed + Pillow Covers</h3>
                         <p class="text-[11.5px] text-rich-black/70">Every bedsheet arrives with two perfectly matching flapped pillow covers (18" × 27") for a coordinated luxury look.</p>
                     </div>
                 </div>
