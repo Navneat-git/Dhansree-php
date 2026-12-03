@@ -7,17 +7,78 @@
     moderateModalOpen: false,
     addModalOpen: false,
     importModalOpen: false,
+    inviteModalOpen: false,
     addRating: 5,
     selectedReviewId: null,
     selectedAction: '',
     actionTitle: '',
     moderationNote: '',
+    inviteForm: {
+        product_id: '',
+        customer_name: '',
+        customer_phone: '',
+        customer_email: '',
+        variant_label: ''
+    },
+    inviteLoading: false,
+    inviteError: '',
+    inviteResult: null,
+    copiedField: '',
     openModal(id, action, title) {
         this.selectedReviewId = id;
         this.selectedAction = action;
         this.actionTitle = title;
         this.moderationNote = '';
         this.moderateModalOpen = true;
+    },
+    openInviteModal() {
+        this.inviteError = '';
+        this.inviteResult = null;
+        this.copiedField = '';
+        this.inviteModalOpen = true;
+    },
+    async generateInvite() {
+        if (!this.inviteForm.product_id) {
+            this.inviteError = 'Please select a product first.';
+            return;
+        }
+        this.inviteLoading = true;
+        this.inviteError = '';
+        try {
+            const res = await fetch('{{ route('admin.reviews.invite') }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content
+                },
+                body: JSON.stringify(this.inviteForm)
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                this.inviteError = data.message || 'Could not generate review link. Please check your inputs.';
+            } else {
+                this.inviteResult = data;
+            }
+        } catch (e) {
+            this.inviteError = 'Network error while generating review link.';
+        } finally {
+            this.inviteLoading = false;
+        }
+    },
+    get inviteWhatsappHref() {
+        if (!this.inviteResult) return '#';
+        let digits = (this.inviteForm.customer_phone || '').replace(/\D+/g, '');
+        if (digits.length === 10) digits = '91' + digits;
+        const encoded = encodeURIComponent(this.inviteResult.message || '');
+        return digits ? ('https://wa.me/' + digits + '?text=' + encoded) : ('https://wa.me/?text=' + encoded);
+    },
+    async copyInviteText(text, fieldKey) {
+        try {
+            await navigator.clipboard.writeText(text);
+            this.copiedField = fieldKey;
+            setTimeout(() => { if (this.copiedField === fieldKey) this.copiedField = ''; }, 2500);
+        } catch (e) {}
     }
 }">
     <!-- Header -->
@@ -30,6 +91,14 @@
         </div>
         @if($canModerate)
             <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+                <button
+                    type="button"
+                    @click="openInviteModal()"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors"
+                >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+                    <span>Send Review Link</span>
+                </button>
                 <a
                     href="{{ route('admin.reviews.template') }}"
                     class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold shadow-2xs transition-colors"
@@ -246,6 +315,10 @@
                                         <a href="{{ url('/admin/orders') }}?search={{ $review->order?->order_number }}" class="text-[11px] font-mono text-amber-700 hover:underline">
                                             {{ $review->order?->order_number ?? '#' . $review->order_id }}
                                         </a>
+                                    @elseif($review->review_invite_id)
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium">
+                                            Via Review Link
+                                        </span>
                                     @else
                                         <span class="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
                                             Direct / Offline Feedback
@@ -259,6 +332,11 @@
                                 <div class="text-xs font-semibold text-slate-900">
                                     {{ $review->reviewer_name ?: ($review->customer?->name ?? 'Customer') }}
                                 </div>
+                                @if($review->reviewer_email || $review->customer?->email)
+                                    <div class="text-[11px] text-slate-500 mt-0.5">
+                                        {{ $review->reviewer_email ?: $review->customer?->email }}
+                                    </div>
+                                @endif
                                 @if($review->order_item_id || $review->is_verified_purchase)
                                     <div class="text-[11px] text-emerald-700 font-medium flex items-center gap-1 mt-0.5">
                                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
@@ -584,6 +662,130 @@
                         </button>
                     </div>
                 </form>
+            </div>
+        </div>
+
+        <!-- Send Review Link Modal -->
+        <div
+            x-show="inviteModalOpen"
+            x-cloak
+            class="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 flex items-center justify-center p-4"
+        >
+            <div
+                @click.away="inviteModalOpen = false"
+                class="w-full max-w-lg bg-white border border-slate-200 rounded-2xl p-6 shadow-2xl space-y-4"
+            >
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900">Send Customer Review Link</h3>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Select the product and generate a direct review link + WhatsApp message. Customer can submit without logging in; you approve before publishing.</p>
+                    </div>
+                    <button type="button" @click="inviteModalOpen = false" class="text-slate-400 hover:text-slate-700">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                <template x-if="inviteError">
+                    <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium" x-text="inviteError"></div>
+                </template>
+
+                <div class="space-y-3">
+                    <div>
+                        <label for="invite_product_id" class="block text-xs font-semibold text-slate-700 mb-1">Select Product *</label>
+                        <select id="invite_product_id" x-model="inviteForm.product_id"
+                                class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-600">
+                            <option value="">Choose a product for the review...</option>
+                            @foreach($products ?? [] as $prod)
+                                <option value="{{ $prod->id }}">{{ $prod->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="invite_customer_name" class="block text-xs font-semibold text-slate-700 mb-1">Customer Name (Optional)</label>
+                            <input type="text" id="invite_customer_name" x-model="inviteForm.customer_name" maxlength="100"
+                                   placeholder="e.g. Priya Sharma"
+                                   class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-600">
+                        </div>
+                        <div>
+                            <label for="invite_customer_phone" class="block text-xs font-semibold text-slate-700 mb-1">WhatsApp / Phone (Optional)</label>
+                            <input type="text" id="invite_customer_phone" x-model="inviteForm.customer_phone" maxlength="30"
+                                   placeholder="e.g. 9876543210"
+                                   class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-600">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="invite_customer_email" class="block text-xs font-semibold text-slate-700 mb-1">Customer Email (Optional)</label>
+                            <input type="email" id="invite_customer_email" x-model="inviteForm.customer_email" maxlength="191"
+                                   placeholder="e.g. priya@example.com"
+                                   class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-600">
+                        </div>
+                        <div>
+                            <label for="invite_variant_label" class="block text-xs font-semibold text-slate-700 mb-1">Variant / Size (Optional)</label>
+                            <input type="text" id="invite_variant_label" x-model="inviteForm.variant_label" maxlength="120"
+                                   placeholder="e.g. Yellow / Size M"
+                                   class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-600">
+                        </div>
+                    </div>
+
+                    <div class="pt-1 flex justify-end">
+                        <button type="button"
+                                @click="generateInvite()"
+                                :disabled="inviteLoading"
+                                class="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg shadow-xs transition-colors">
+                            <span x-text="inviteLoading ? 'Generating...' : (inviteResult ? 'Generate New Link' : 'Generate Review Link & Message')"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Generated Link & Shareable Message -->
+                <template x-if="inviteResult">
+                    <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+                        <div>
+                            <label class="block text-[11px] font-bold uppercase tracking-wider text-emerald-900 mb-1">Direct Review Link (No Login Required)</label>
+                            <div class="flex items-center gap-2">
+                                <input type="text" readonly :value="inviteResult.review_url"
+                                       class="flex-1 px-3 py-1.5 text-xs font-mono bg-white border border-emerald-300 rounded-lg text-slate-800">
+                                <button type="button"
+                                        @click="copyInviteText(inviteResult.review_url, 'url')"
+                                        class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg shrink-0">
+                                    <span x-text="copiedField === 'url' ? 'Copied!' : 'Copy Link'"></span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-emerald-900">Ready-to-Share Message</label>
+                                <button type="button"
+                                        @click="copyInviteText(inviteResult.message, 'msg')"
+                                        class="text-[11px] font-semibold text-emerald-800 hover:underline">
+                                    <span x-text="copiedField === 'msg' ? 'Message Copied!' : 'Copy Message'"></span>
+                                </button>
+                            </div>
+                            <textarea x-model="inviteResult.message" rows="5"
+                                      class="w-full px-3 py-2 text-xs bg-white border border-emerald-300 rounded-lg text-slate-800 focus:outline-none focus:border-emerald-600"></textarea>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <a :href="inviteWhatsappHref"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors">
+                                <span>Open in WhatsApp</span>
+                                <span>→</span>
+                            </a>
+                            <button type="button"
+                                    @click="inviteModalOpen = false"
+                                    class="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg">
+                                Done
+                            </button>
+                        </div>
+                    </div>
+                </template>
             </div>
         </div>
     @endif

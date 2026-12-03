@@ -209,6 +209,45 @@ class AdminReviewWebController extends Controller
     }
 
     /**
+     * Generate a shareable product review invite link + WhatsApp share message.
+     */
+    public function createInvite(Request $request)
+    {
+        /** @var AdminUser $admin */
+        $admin = Auth::guard('admin')->user();
+        if (!$admin->hasPermission(Permissions::REVIEW_MODERATE)) {
+            abort(403, 'You do not have permission to send review links.');
+        }
+
+        $validated = $request->validate([
+            'product_id' => 'required|integer|exists:products,id',
+            'customer_name' => 'nullable|string|max:100',
+            'customer_email' => 'nullable|email|max:191',
+            'customer_phone' => 'nullable|string|max:30',
+            'variant_label' => 'nullable|string|max:120',
+        ]);
+
+        $invite = $this->reviewsService->createReviewInvite($validated, $admin, $request);
+        $share = $this->reviewsService->buildSharePayload($invite);
+
+        if ($request->expectsJson() || $request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'invite_id' => $invite->id,
+                'token' => $invite->token,
+                'review_url' => $share['review_url'],
+                'whatsapp_url' => $share['whatsapp_url'],
+                'message' => $share['message'],
+                'product_name' => $share['product_name'],
+            ]);
+        }
+
+        return back()
+            ->with('success', "Review link generated for {$share['product_name']}.")
+            ->with('generated_invite', $share);
+    }
+
+    /**
      * Moderate a review (APPROVE, REJECT, or HIDE).
      */
     public function moderate(Request $request, int $id): RedirectResponse

@@ -114,4 +114,68 @@ class ReviewController extends Controller
 
         return ApiResponse::success($data);
     }
+
+    /**
+     * Show public guest review submission form for an admin-generated product review link.
+     */
+    public function showInvite(string $token): View
+    {
+        $invite = \App\Models\ReviewInvite::with([
+            'product.category',
+            'product.images',
+            'product.variants' => fn ($q) => $q->whereNull('archived_at'),
+        ])
+            ->where('token', $token)
+            ->firstOrFail();
+
+        if ($invite->isExpired()) {
+            abort(410, 'This review link has expired.');
+        }
+
+        $product = $invite->product;
+        $variantLabels = $product?->variants
+            ?->map(fn ($v) => $v->display_option_label ?: $v->sku)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all() ?? [];
+
+        return view('store.review-invite', [
+            'invite' => $invite,
+            'product' => $product,
+            'variantLabels' => $variantLabels,
+            'isSmartLivingHub' => false,
+            'seoImage' => $product?->primary_image_url,
+            'seoTitle' => $product ? "Write a Review for {$product->name} | Dhansree Trends" : 'Write a Product Review | Dhansree Trends',
+            'seoDescription' => $product ? "Share your shopping experience and review for {$product->name} at Dhansree Trends." : 'Share your feedback for Dhansree Trends.',
+        ]);
+    }
+
+    /**
+     * Handle guest review submission via review invite link (saved as PENDING for admin approval).
+     */
+    public function submitInvite(Request $request, string $token): RedirectResponse
+    {
+        $invite = \App\Models\ReviewInvite::with('product')
+            ->where('token', $token)
+            ->firstOrFail();
+
+        $validated = $request->validate([
+            'reviewer_name' => 'required|string|min:2|max:100',
+            'reviewer_email' => 'nullable|email|max:191',
+            'variant_label' => 'nullable|string|max:120',
+            'rating' => 'required|integer|min:1|max:5',
+            'title' => 'nullable|string|max:80',
+            'body' => 'required|string|min:10|max:2000',
+        ]);
+
+        try {
+            $this->reviewService->submitViaInvite($invite, $validated, $request);
+        } catch (\Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        return back()->with('review_submitted', true)
+            ->with('success', 'Thank you! Your review has been received and will appear on the product page after a quick quality check.');
+    }
 }

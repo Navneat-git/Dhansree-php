@@ -51,6 +51,11 @@ class Review extends Model
         return $this->belongsTo(Product::class, 'product_id', 'id');
     }
 
+    public function reviewInvite(): BelongsTo
+    {
+        return $this->belongsTo(ReviewInvite::class, 'review_invite_id', 'id');
+    }
+
     public function scopeApproved($query)
     {
         return $query->where('status', \App\Enums\ReviewStatus::APPROVED);

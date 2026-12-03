@@ -395,4 +395,98 @@ class ReviewService
             ->orderByDesc('created_at')
             ->paginate($perPage, ['*'], 'page', $page);
     }
+
+    /**
+     * Submit a customer review via an admin-shared review invite link (no login required).
+     * Always creates the review with PENDING status so admin approves/rejects before public display.
+     */
+    public function submitViaInvite(
+        \App\Models\ReviewInvite $invite,
+        array $data,
+        ?Request $request = null
+    ): Review {
+        if ($invite->isExpired()) {
+            throw new UnprocessableEntityHttpException('This review link has expired.');
+        }
+
+        $rating = (int) ($data['rating'] ?? 0);
+        if ($rating < self::REVIEW_MIN_RATING || $rating > self::REVIEW_MAX_RATING) {
+            throw new UnprocessableEntityHttpException('Rating must be between 1 and 5 stars.');
+        }
+
+        $reviewerName = trim((string) ($data['reviewer_name'] ?? ''));
+        if (mb_strlen($reviewerName) < 2 || mb_strlen($reviewerName) > 100) {
+            throw new UnprocessableEntityHttpException('Please enter your name (at least 2 characters).');
+        }
+
+        $reviewerEmail = !empty($data['reviewer_email']) ? strtolower(trim((string) $data['reviewer_email'])) : null;
+
+        $body = trim((string) ($data['body'] ?? ''));
+        if (mb_strlen($body) < self::REVIEW_BODY_MIN_LENGTH) {
+            throw new UnprocessableEntityHttpException('Review text must be at least 10 characters.');
+        }
+        if (mb_strlen($body) > self::REVIEW_BODY_MAX_LENGTH) {
+            throw new UnprocessableEntityHttpException('Review text cannot exceed 2000 characters.');
+        }
+
+        $title = !empty($data['title'])
+            ? mb_substr(trim((string) $data['title']), 0, self::REVIEW_TITLE_MAX_LENGTH)
+            : null;
+        $variantLabel = !empty($data['variant_label'])
+            ? mb_substr(trim((string) $data['variant_label']), 0, 120)
+            : ($invite->variant_label ? mb_substr(trim((string) $invite->variant_label), 0, 120) : null);
+
+        // Check if reviewer's email matches a real delivered online order for this product
+        $isVerifiedPurchase = false;
+        if ($reviewerEmail) {
+            $isVerifiedPurchase = OrderItem::where('product_id', $invite->product_id)
+                ->whereHas('order', function ($oq) use ($reviewerEmail) {
+                    $oq->whereRaw('LOWER(customer_email) = ?', [$reviewerEmail])
+                        ->where('status', OrderStatus::DELIVERED->value);
+                })
+                ->exists();
+        }
+
+        return DB::transaction(function () use ($invite, $reviewerName, $reviewerEmail, $variantLabel, $rating, $title, $body, $isVerifiedPurchase, $request) {
+            $review = Review::create([
+                'product_id' => $invite->product_id,
+                'customer_id' => null,
+                'reviewer_name' => $reviewerName,
+                'reviewer_email' => $reviewerEmail,
+                'order_id' => null,
+                'order_item_id' => null,
+                'review_invite_id' => $invite->id,
+                'variant_label' => $variantLabel,
+                'rating' => $rating,
+                'title' => $title,
+                'body' => $body,
+                'is_verified_purchase' => $isVerifiedPurchase,
+                'status' => ReviewStatus::PENDING,
+                'published_at' => null,
+                'moderated_at' => null,
+                'moderated_by_admin_user_id' => null,
+                'moderation_note' => 'Submitted via customer review link',
+                'version' => 0,
+            ]);
+
+            $invite->increment('submission_count');
+            $invite->update(['last_submitted_at' => now()]);
+
+            AuditLogger::log(
+                action: 'REVIEW_SUBMITTED_VIA_INVITE',
+                actorType: AuditActorType::CUSTOMER,
+                entityType: 'review',
+                entityId: $review->id,
+                metadata: [
+                    'productId' => $invite->product_id,
+                    'inviteId' => $invite->id,
+                    'rating' => $rating,
+                    'reviewerEmail' => $reviewerEmail,
+                ],
+                request: $request
+            );
+
+            return $review;
+        });
+    }
 }

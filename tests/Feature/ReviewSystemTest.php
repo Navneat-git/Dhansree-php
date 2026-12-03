@@ -504,4 +504,75 @@ class ReviewSystemTest extends TestCase
         $publicRes->assertSee('Sunita Verma');
         $publicRes->assertSee('Kavya R.');
     }
+
+    public function test_admin_can_generate_review_link_and_guest_can_submit_without_login_for_moderation(): void
+    {
+        // 1. Admin generates a review link for a selected product
+        $inviteRes = $this->asAdmin()->postJson('/admin/reviews/invite', [
+            'product_id' => $this->product->id,
+            'customer_name' => 'Neha Gupta',
+            'customer_phone' => '9876543210',
+            'variant_label' => 'Size M · Rose Pink',
+        ]);
+
+        $inviteRes->assertStatus(200);
+        $inviteRes->assertJsonPath('success', true);
+        $token = $inviteRes->json('token');
+        $this->assertNotEmpty($token);
+        $this->assertStringContainsString('/review/' . $token, (string) $inviteRes->json('review_url'));
+        $this->assertStringContainsString('https://wa.me/919876543210', (string) $inviteRes->json('whatsapp_url'));
+
+        // 2. Clear admin session/cookies and verify guest can open the link with NO login restriction
+        $this->defaultCookies = [];
+        app('auth')->forgetGuards();
+        $this->flushSession();
+
+        $guestGet = $this->withCookies([])->get('/review/' . $token);
+        $guestGet->assertStatus(200);
+        $guestGet->assertSee($this->product->name);
+        $guestGet->assertSee('Neha Gupta');
+        $guestGet->assertSee('Submit My Review');
+
+        // 3. Guest submits review with name, email, and feedback
+        $guestPost = $this->post('/review/' . $token, [
+            'reviewer_name' => 'Neha Gupta',
+            'reviewer_email' => 'neha.gupta@example.com',
+            'variant_label' => 'Size M · Rose Pink',
+            'rating' => 5,
+            'title' => 'Awesome handblock print',
+            'body' => 'Received my kurta set on time and the fabric feels so breathable.',
+        ]);
+
+        $guestPost->assertRedirect();
+        $guestPost->assertSessionHas('review_submitted', true);
+
+        $review = Review::where('product_id', $this->product->id)
+            ->where('reviewer_email', 'neha.gupta@example.com')
+            ->firstOrFail();
+
+        // Starts PENDING and NOT yet shown publicly until admin approves
+        $this->assertEquals(ReviewStatus::PENDING, $review->status);
+        $this->assertNull($review->published_at);
+
+        $beforeApprove = $this->get('/product/' . $this->product->slug);
+        $beforeApprove->assertDontSee('Awesome handblock print');
+
+        // 4. Admin sees it in /admin/reviews and approves it
+        $adminList = $this->asAdmin()->get('/admin/reviews');
+        $adminList->assertStatus(200);
+        $adminList->assertSee('Neha Gupta');
+        $adminList->assertSee('neha.gupta@example.com');
+        $adminList->assertSee('Via Review Link');
+
+        $approveRes = $this->asAdmin()->post("/admin/reviews/{$review->id}/moderate", [
+            'action' => 'APPROVE',
+            'note' => 'Verified offline buyer via review invite link',
+        ]);
+        $approveRes->assertRedirect();
+
+        $afterApprove = $this->get('/product/' . $this->product->slug);
+        $afterApprove->assertStatus(200);
+        $afterApprove->assertSee('Awesome handblock print');
+        $afterApprove->assertSee('Neha Gupta');
+    }
 }

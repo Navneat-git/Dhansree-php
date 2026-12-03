@@ -133,6 +133,8 @@ Route::get('/search', [StorefrontController::class, 'search'])->name('store.sear
 Route::get('/product/{slug}', [StorefrontController::class, 'product'])->name('store.product');
 Route::get('/product/{slug}/reviews', [\App\Http\Controllers\Storefront\ReviewController::class, 'productReviews'])->name('store.product.reviews');
 Route::redirect('/products/{slug}', '/product/{slug}', 301);
+Route::get('/review/{token}', [\App\Http\Controllers\Storefront\ReviewController::class, 'showInvite'])->name('store.review-invite.show');
+Route::post('/review/{token}', [\App\Http\Controllers\Storefront\ReviewController::class, 'submitInvite'])->middleware('throttle:10,1')->name('store.review-invite.submit');
 
 // ─── Static Pages & Policies ───────────────────────────────────────────────
 Route::get('/about', [StorefrontController::class, 'about'])->name('store.about');
@@ -380,6 +382,7 @@ Route::prefix('admin')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'index'])->name('index');
             Route::get('/template', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'downloadTemplate'])->name('template');
             Route::post('/import', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'import'])->name('import');
+            Route::post('/invite', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'createInvite'])->name('invite');
             Route::post('/', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'store'])->name('store');
             Route::post('/{id}/moderate', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'moderate'])->name('moderate');
         });

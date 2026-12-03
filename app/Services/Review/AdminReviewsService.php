@@ -33,6 +33,7 @@ class AdminReviewsService
                 'customer:id,name',
                 'order:id,order_number',
                 'orderItem:id,variant_title',
+                'reviewInvite:id,token',
                 'moderatedByAdminUser:id,name',
             ]);
 
@@ -65,7 +66,8 @@ class AdminReviewsService
                     ->orWhereHas('customer', function ($cq) use ($search) {
                         $cq->where('name', 'like', $search);
                     })
-                    ->orWhere('reviewer_name', 'like', $search);
+                    ->orWhere('reviewer_name', 'like', $search)
+                    ->orWhere('reviewer_email', 'like', $search);
             });
         }
 
@@ -415,5 +417,96 @@ class AdminReviewsService
         }
 
         return $default;
+    }
+
+    /**
+     * Create a shareable review link for a specific product (no customer login required).
+     */
+    public function createReviewInvite(
+        array $data,
+        AdminUser $admin,
+        ?Request $request = null
+    ): \App\Models\ReviewInvite {
+        $product = \App\Models\Product::find((int) ($data['product_id'] ?? 0));
+        if (!$product) {
+            throw new NotFoundHttpException('Selected product was not found.');
+        }
+
+        do {
+            $token = 'rv-' . strtolower(\Illuminate\Support\Str::random(8));
+        } while (\App\Models\ReviewInvite::where('token', $token)->exists());
+
+        $invite = \App\Models\ReviewInvite::create([
+            'token' => $token,
+            'product_id' => $product->id,
+            'customer_name' => !empty($data['customer_name']) ? mb_substr(trim((string) $data['customer_name']), 0, 100) : null,
+            'customer_email' => !empty($data['customer_email']) ? mb_substr(strtolower(trim((string) $data['customer_email'])), 0, 191) : null,
+            'customer_phone' => !empty($data['customer_phone']) ? mb_substr(trim((string) $data['customer_phone']), 0, 30) : null,
+            'variant_label' => !empty($data['variant_label']) ? mb_substr(trim((string) $data['variant_label']), 0, 120) : null,
+            'created_by_admin_user_id' => $admin->id,
+            'submission_count' => 0,
+        ]);
+
+        $invite->setRelation('product', $product);
+
+        AuditLogger::log(
+            action: 'REVIEW_INVITE_CREATED',
+            actorType: AuditActorType::ADMIN,
+            actorAdminUserId: $admin->id,
+            entityType: 'review_invite',
+            entityId: $invite->id,
+            metadata: [
+                'productId' => $product->id,
+                'token' => $invite->token,
+                'customerPhone' => $invite->customer_phone,
+                'customerEmail' => $invite->customer_email,
+            ],
+            request: $request
+        );
+
+        return $invite;
+    }
+
+    /**
+     * Build a ready-to-share message, direct URL, and WhatsApp wa.me deep link for an invite.
+     *
+     * @return array{review_url: string, whatsapp_url: string, message: string, product_name: string}
+     */
+    public function buildSharePayload(\App\Models\ReviewInvite $invite): array
+    {
+        $invite->loadMissing('product:id,name,slug');
+        $productName = $invite->product?->name ?? 'your Dhansree Trends order';
+        $reviewUrl = $invite->review_url;
+
+        $greeting = $invite->customer_name
+            ? "Namaste {$invite->customer_name} Ji,"
+            : 'Namaste!';
+
+        $variantLine = $invite->variant_label ? " ({$invite->variant_label})" : '';
+
+        $message = "{$greeting}\n\n"
+            . "Thank you for shopping with *Dhansree Trends*! We would love to hear your valuable feedback for:\n"
+            . "*{$productName}{$variantLine}*\n\n"
+            . "Please tap this link to share your review in 30 seconds (no login needed):\n"
+            . "{$reviewUrl}\n\n"
+            . "Warm regards,\n"
+            . "Team Dhansree Trends";
+
+        $digits = preg_replace('/\D+/', '', (string) ($invite->customer_phone ?? ''));
+        if (strlen($digits) === 10) {
+            $digits = '91' . $digits;
+        }
+
+        $encodedMsg = rawurlencode($message);
+        $whatsappUrl = $digits !== ''
+            ? "https://wa.me/{$digits}?text={$encodedMsg}"
+            : "https://wa.me/?text={$encodedMsg}";
+
+        return [
+            'review_url' => $reviewUrl,
+            'whatsapp_url' => $whatsappUrl,
+            'message' => $message,
+            'product_name' => $productName,
+        ];
     }
 }
