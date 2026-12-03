@@ -378,6 +378,8 @@ Route::prefix('admin')->group(function () {
         // Reviews Moderation
         Route::prefix('reviews')->name('admin.reviews.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'index'])->name('index');
+            Route::get('/template', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'downloadTemplate'])->name('template');
+            Route::post('/import', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'import'])->name('import');
             Route::post('/', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'store'])->name('store');
             Route::post('/{id}/moderate', [\App\Http\Controllers\Admin\AdminReviewWebController::class, 'moderate'])->name('moderate');
         });

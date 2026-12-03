@@ -439,4 +439,69 @@ class ReviewSystemTest extends TestCase
         $res->assertStatus(200);
         $res->assertSee('Write a Review');
     }
+
+    public function test_admin_can_download_review_csv_template(): void
+    {
+        $res = $this->asAdmin()->get('/admin/reviews/template');
+        $res->assertStatus(200);
+        $this->assertStringContainsString('text/csv', (string) $res->headers->get('Content-Type'));
+
+        $content = $res->streamedContent();
+        $this->assertStringContainsString('product_id,product_name,product_slug,sku,reviewer_name,variant_label,rating,review_title,review_body,verified_purchase,publish_now', $content);
+        $this->assertStringContainsString($this->product->slug, $content);
+    }
+
+    public function test_admin_can_bulk_import_offline_and_phone_reviews_from_csv(): void
+    {
+        $csv = implode("\n", [
+            'product_id,product_name,product_slug,sku,reviewer_name,variant_label,rating,review_title,review_body,verified_purchase,publish_now',
+            // Unfilled template row should be skipped cleanly
+            "{$this->product->id},\"{$this->product->name}\",{$this->product->slug},,,,,,YES,YES",
+            // Valid offline/call review matched by product_id
+            "{$this->product->id},\"{$this->product->name}\",{$this->product->slug},,Sunita Verma,Size M · Pink,5,Loved the cotton quality,\"Ordered over WhatsApp call and received on time. Very soft cotton.\",YES,YES",
+            // Valid review matched by product_slug with verified=NO
+            ",\"{$this->product->name}\",{$this->product->slug},,Kavya R.,Size L,4,Nice festive look,\"Really comfortable fitting for full day festive wear.\",NO,YES",
+            // Invalid row (body too short) should report row error without blocking valid rows
+            "{$this->product->id},\"{$this->product->name}\",{$this->product->slug},,Bad Row,,5,Too short,Short,YES,YES",
+        ]);
+
+        $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('offline_reviews.csv', $csv);
+
+        $res = $this->asAdmin()->post('/admin/reviews/import', [
+            'file' => $file,
+            'default_verified_purchase' => '1',
+            'default_publish_immediately' => '1',
+        ]);
+
+        $res->assertRedirect();
+        $res->assertSessionHas('success');
+        $res->assertSessionHas('import_errors');
+
+        $this->assertDatabaseHas('reviews', [
+            'product_id' => $this->product->id,
+            'reviewer_name' => 'Sunita Verma',
+            'variant_label' => 'Size M · Pink',
+            'rating' => 5,
+            'is_verified_purchase' => 1,
+            'status' => ReviewStatus::APPROVED->value,
+        ]);
+
+        $this->assertDatabaseHas('reviews', [
+            'product_id' => $this->product->id,
+            'reviewer_name' => 'Kavya R.',
+            'rating' => 4,
+            'is_verified_purchase' => 0,
+            'status' => ReviewStatus::APPROVED->value,
+        ]);
+
+        $this->assertDatabaseMissing('reviews', [
+            'product_id' => $this->product->id,
+            'reviewer_name' => 'Bad Row',
+        ]);
+
+        $publicRes = $this->get('/product/' . $this->product->slug);
+        $publicRes->assertStatus(200);
+        $publicRes->assertSee('Sunita Verma');
+        $publicRes->assertSee('Kavya R.');
+    }
 }

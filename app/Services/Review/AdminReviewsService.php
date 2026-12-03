@@ -214,4 +214,206 @@ class AdminReviewsService
 
         return $review->fresh(['product:id,name', 'customer:id,name', 'moderatedByAdminUser:id,name']);
     }
+
+    /**
+     * Bulk import customer reviews from a filled CSV template file.
+     *
+     * @return array{imported: int, skipped: int, errors: array<int, string>}
+     */
+    public function importFromCsv(
+        string $filePath,
+        AdminUser $admin,
+        bool $defaultVerifiedPurchase = true,
+        bool $defaultPublishNow = true,
+        ?Request $request = null
+    ): array {
+        $handle = @fopen($filePath, 'rb');
+        if ($handle === false) {
+            throw new UnprocessableEntityHttpException('Unable to read the uploaded CSV file.');
+        }
+
+        try {
+            $firstLine = fgets($handle);
+            if ($firstLine === false) {
+                throw new UnprocessableEntityHttpException('The uploaded CSV file is empty.');
+            }
+
+            $delimiter = $this->detectCsvDelimiter($firstLine);
+            rewind($handle);
+
+            $rawHeaders = fgetcsv($handle, 0, $delimiter);
+            if ($rawHeaders === false || empty($rawHeaders)) {
+                throw new UnprocessableEntityHttpException('Could not parse CSV header row.');
+            }
+
+            $headers = array_map(fn ($h) => $this->normalizeImportHeader((string) $h), $rawHeaders);
+
+            if (!in_array('reviewer_name', $headers, true) || !in_array('rating', $headers, true) || !in_array('review_body', $headers, true)) {
+                throw new UnprocessableEntityHttpException('Missing required CSV columns (reviewer_name, rating, review_body). Please use the downloadable template.');
+            }
+
+            // Preload product & SKU lookups cleanly
+            $productsById = [];
+            $productsBySlug = [];
+            $productsByName = [];
+            foreach (\App\Models\Product::get(['id', 'slug', 'name']) as $prod) {
+                $productsById[(int) $prod->id] = (int) $prod->id;
+                $productsBySlug[strtolower(trim((string) $prod->slug))] = (int) $prod->id;
+                $productsByName[strtolower(trim((string) $prod->name))] = (int) $prod->id;
+            }
+
+            $productsBySku = [];
+            foreach (\App\Models\ProductVariant::get(['product_id', 'sku']) as $var) {
+                $skuKey = strtoupper(trim((string) $var->sku));
+                if ($skuKey !== '' && !isset($productsBySku[$skuKey])) {
+                    $productsBySku[$skuKey] = (int) $var->product_id;
+                }
+            }
+
+            $imported = 0;
+            $skipped = 0;
+            $errors = [];
+            $rowNumber = 1;
+
+            while (($rawRow = fgetcsv($handle, 0, $delimiter)) !== false) {
+                $rowNumber++;
+
+                // Ignore completely empty lines
+                if (count($rawRow) === 1 && trim((string) $rawRow[0]) === '') {
+                    continue;
+                }
+
+                $row = [];
+                foreach ($headers as $idx => $key) {
+                    if ($key === '') {
+                        continue;
+                    }
+                    $row[$key] = isset($rawRow[$idx]) ? trim((string) $rawRow[$idx]) : '';
+                }
+
+                $reviewerName = $row['reviewer_name'] ?? '';
+                $ratingRaw = $row['rating'] ?? '';
+                $reviewTitle = $row['review_title'] ?? '';
+                $reviewBody = $row['review_body'] ?? '';
+
+                // Skip unfilled product template rows gracefully
+                if ($reviewerName === '' && $ratingRaw === '' && $reviewBody === '' && $reviewTitle === '') {
+                    $skipped++;
+                    continue;
+                }
+
+                // Resolve product_id via product_id, product_slug, sku, or product_name
+                $productId = null;
+                if (!empty($row['product_id']) && ctype_digit((string) $row['product_id'])) {
+                    $productId = $productsById[(int) $row['product_id']] ?? null;
+                }
+                if (!$productId && !empty($row['product_slug'])) {
+                    $productId = $productsBySlug[strtolower($row['product_slug'])] ?? null;
+                }
+                if (!$productId && !empty($row['sku'])) {
+                    $productId = $productsBySku[strtoupper($row['sku'])] ?? null;
+                }
+                if (!$productId && !empty($row['product_name'])) {
+                    $productId = $productsByName[strtolower($row['product_name'])] ?? null;
+                }
+
+                if (!$productId) {
+                    $errors[] = "Row {$rowNumber}: Product not found (check product_id, product_slug, or sku).";
+                    continue;
+                }
+
+                $nameLen = mb_strlen($reviewerName);
+                if ($nameLen < 2 || $nameLen > 100) {
+                    $errors[] = "Row {$rowNumber}: Customer name must be 2–100 characters.";
+                    continue;
+                }
+
+                if (!is_numeric($ratingRaw) || (int) $ratingRaw < 1 || (int) $ratingRaw > 5 || (string) (int) $ratingRaw !== (string) trim($ratingRaw)) {
+                    $errors[] = "Row {$rowNumber}: Rating must be a whole number between 1 and 5.";
+                    continue;
+                }
+
+                $bodyLen = mb_strlen($reviewBody);
+                if ($bodyLen < 10 || $bodyLen > 2000) {
+                    $errors[] = "Row {$rowNumber}: Review text must be between 10 and 2000 characters.";
+                    continue;
+                }
+
+                $isVerified = $this->parseCsvBool($row['verified_purchase'] ?? '', $defaultVerifiedPurchase);
+                $publishNow = $this->parseCsvBool($row['publish_now'] ?? '', $defaultPublishNow);
+
+                $this->createManualReview([
+                    'product_id' => $productId,
+                    'reviewer_name' => $reviewerName,
+                    'variant_label' => !empty($row['variant_label']) ? mb_substr($row['variant_label'], 0, 120) : null,
+                    'rating' => (int) $ratingRaw,
+                    'title' => $reviewTitle !== '' ? $reviewTitle : null,
+                    'body' => $reviewBody,
+                    'moderation_note' => !empty($row['source_note']) ? $row['source_note'] : 'Imported via Admin CSV Template',
+                    'is_verified_purchase' => $isVerified,
+                    'publish_immediately' => $publishNow,
+                ], $admin, $request);
+
+                $imported++;
+            }
+
+            return [
+                'imported' => $imported,
+                'skipped' => $skipped,
+                'errors' => $errors,
+            ];
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    protected function detectCsvDelimiter(string $line): string
+    {
+        $counts = [
+            ',' => substr_count($line, ','),
+            ';' => substr_count($line, ';'),
+            "\t" => substr_count($line, "\t"),
+        ];
+        arsort($counts);
+        $top = array_key_first($counts);
+        return ($top !== null && $counts[$top] > 0) ? $top : ',';
+    }
+
+    protected function normalizeImportHeader(string $header): string
+    {
+        $clean = preg_replace('/^\xEF\xBB\xBF/', '', $header);
+        $clean = strtolower(trim((string) $clean));
+        $clean = str_replace([' ', '-', '/'], '_', $clean);
+        $clean = preg_replace('/_+/', '_', $clean);
+
+        return match ($clean) {
+            'id', 'prod_id' => 'product_id',
+            'slug' => 'product_slug',
+            'name', 'customer_name', 'customer', 'author_name' => 'reviewer_name',
+            'variant', 'size_color', 'color_size', 'size' => 'variant_label',
+            'stars', 'star_rating' => 'rating',
+            'title', 'headline', 'heading' => 'review_title',
+            'body', 'review', 'review_text', 'feedback', 'comment', 'comments' => 'review_body',
+            'is_verified_purchase', 'verified', 'verified_buyer' => 'verified_purchase',
+            'publish', 'publish_immediately', 'approved' => 'publish_now',
+            'note', 'source', 'moderation_note' => 'source_note',
+            default => (string) $clean,
+        };
+    }
+
+    protected function parseCsvBool(string $value, bool $default): bool
+    {
+        $v = strtolower(trim($value));
+        if ($v === '') {
+            return $default;
+        }
+        if (in_array($v, ['1', 'yes', 'y', 'true', 'approved'], true)) {
+            return true;
+        }
+        if (in_array($v, ['0', 'no', 'n', 'false', 'pending'], true)) {
+            return false;
+        }
+
+        return $default;
+    }
 }

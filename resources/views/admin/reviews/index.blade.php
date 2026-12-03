@@ -6,6 +6,7 @@
 <div class="space-y-6" x-data="{
     moderateModalOpen: false,
     addModalOpen: false,
+    importModalOpen: false,
     addRating: 5,
     selectedReviewId: null,
     selectedAction: '',
@@ -28,14 +29,31 @@
             </p>
         </div>
         @if($canModerate)
-            <button
-                type="button"
-                @click="addModalOpen = true"
-                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition-colors self-start sm:self-auto"
-            >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                <span>Add Customer Review</span>
-            </button>
+            <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+                <a
+                    href="{{ route('admin.reviews.template') }}"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold shadow-2xs transition-colors"
+                >
+                    <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                    <span>Download Template (CSV)</span>
+                </a>
+                <button
+                    type="button"
+                    @click="importModalOpen = true"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-colors"
+                >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                    <span>Bulk Upload CSV</span>
+                </button>
+                <button
+                    type="button"
+                    @click="addModalOpen = true"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition-colors"
+                >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                    <span>Add Customer Review</span>
+                </button>
+            </div>
         @endif
     </div>
 
@@ -60,6 +78,20 @@
         <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center gap-3">
             <svg class="w-5 h-5 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
             <span>{{ session('error') }}</span>
+        </div>
+    @endif
+
+    @if(session('import_errors') && is_array(session('import_errors')))
+        <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1">
+            <p class="font-bold">Some CSV rows could not be imported:</p>
+            <ul class="list-disc pl-5 space-y-0.5">
+                @foreach(array_slice(session('import_errors'), 0, 10) as $rowErr)
+                    <li>{{ $rowErr }}</li>
+                @endforeach
+            </ul>
+            @if(count(session('import_errors')) > 10)
+                <p class="text-amber-800 font-medium pt-1">...and {{ count(session('import_errors')) - 10 }} more row errors.</p>
+            @endif
         </div>
     @endif
 
@@ -476,6 +508,79 @@
                         </button>
                         <button type="submit" class="px-5 py-2 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg shadow-xs">
                             Save Review
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Bulk Upload Reviews CSV Modal -->
+        <div
+            x-show="importModalOpen"
+            x-cloak
+            class="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 flex items-center justify-center p-4"
+        >
+            <div
+                @click.away="importModalOpen = false"
+                class="w-full max-w-lg bg-white border border-slate-200 rounded-2xl p-6 shadow-2xl space-y-4"
+            >
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900">Bulk Upload Customer Reviews (CSV)</h3>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Upload offline, WhatsApp, Instagram, or phone call reviews in bulk.</p>
+                    </div>
+                    <button type="button" @click="importModalOpen = false" class="text-slate-400 hover:text-slate-700">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-700 space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-slate-900">How it works:</span>
+                        <a href="{{ route('admin.reviews.template') }}" class="text-amber-700 hover:text-amber-800 font-semibold underline">
+                            Download Pre-Filled Template (.csv)
+                        </a>
+                    </div>
+                    <ol class="list-decimal pl-4 space-y-1 text-[11px] text-slate-600">
+                        <li>The downloaded CSV comes pre-filled with all active products (<code class="text-slate-800">product_id</code>, <code class="text-slate-800">product_name</code>, <code class="text-slate-800">product_slug</code>, <code class="text-slate-800">sku</code>).</li>
+                        <li>Fill in <code class="text-slate-800">reviewer_name</code>, <code class="text-slate-800">rating</code> (1–5), and <code class="text-slate-800">review_body</code> (min 10 chars). Optionally fill <code class="text-slate-800">variant_label</code> and <code class="text-slate-800">review_title</code>.</li>
+                        <li>Leave unfilled product rows blank (they are skipped automatically). Duplicate rows are supported to add multiple reviews for one product.</li>
+                    </ol>
+                </div>
+
+                <form action="{{ route('admin.reviews.import') }}" method="POST" enctype="multipart/form-data" class="space-y-4">
+                    @csrf
+
+                    <div>
+                        <label for="reviews_csv_file" class="block text-xs font-semibold text-slate-700 mb-1.5">Select Filled CSV File *</label>
+                        <input
+                            type="file"
+                            id="reviews_csv_file"
+                            name="file"
+                            accept=".csv,text/csv"
+                            required
+                            class="block w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-amber-50 file:text-amber-800 hover:file:bg-amber-100 border border-slate-300 rounded-lg p-1.5 bg-white"
+                        >
+                        <p class="text-[11px] text-slate-500 mt-1">Supports CSV files saved from Excel or Google Sheets (up to 5 MB).</p>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row sm:items-center gap-4 pt-1">
+                        <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                            <input type="checkbox" name="default_verified_purchase" value="1" checked class="rounded border-slate-300 text-amber-600 focus:ring-amber-500">
+                            <span>Default Verified Purchase (if blank)</span>
+                        </label>
+                        <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                            <input type="checkbox" name="default_publish_immediately" value="1" checked class="rounded border-slate-300 text-amber-600 focus:ring-amber-500">
+                            <span>Publish immediately</span>
+                        </label>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
+                        <button type="button" @click="importModalOpen = false" class="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 bg-white border border-slate-300 rounded-lg">
+                            Cancel
+                        </button>
+                        <button type="submit" class="px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs">
+                            Upload &amp; Import Reviews
                         </button>
                     </div>
                 </form>

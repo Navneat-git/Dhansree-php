@@ -98,6 +98,117 @@ class AdminReviewWebController extends Controller
     }
 
     /**
+     * Download pre-filled CSV template with all active products for offline/phone customer reviews.
+     */
+    public function downloadTemplate()
+    {
+        /** @var AdminUser $admin */
+        $admin = Auth::guard('admin')->user();
+        if (!$admin->hasPermission(Permissions::REVIEW_MODERATE)) {
+            abort(403, 'You do not have permission to download the review template.');
+        }
+
+        $products = Product::where('status', ProductStatus::ACTIVE)
+            ->with(['variants' => fn ($q) => $q->whereNull('archived_at')->orderBy('id')])
+            ->orderBy('name')
+            ->get(['id', 'name', 'slug']);
+
+        $filename = 'dhansree-customer-reviews-template-' . now()->format('Y-m-d') . '.csv';
+
+        return response()->streamDownload(function () use ($products) {
+            $out = fopen('php://output', 'w');
+            // UTF-8 BOM for clean Excel opening
+            fwrite($out, "\xEF\xBB\xBF");
+
+            fputcsv($out, [
+                'product_id',
+                'product_name',
+                'product_slug',
+                'sku',
+                'reviewer_name',
+                'variant_label',
+                'rating',
+                'review_title',
+                'review_body',
+                'verified_purchase',
+                'publish_now',
+            ]);
+
+            foreach ($products as $product) {
+                $firstSku = $product->variants->first()?->sku ?? '';
+                fputcsv($out, [
+                    $product->id,
+                    $product->name,
+                    $product->slug,
+                    $firstSku,
+                    '',
+                    '',
+                    '',
+                    '',
+                    '',
+                    'YES',
+                    'YES',
+                ]);
+            }
+
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * Upload and import filled CSV template of offline/call customer reviews.
+     */
+    public function import(Request $request): RedirectResponse
+    {
+        /** @var AdminUser $admin */
+        $admin = Auth::guard('admin')->user();
+        if (!$admin->hasPermission(Permissions::REVIEW_MODERATE)) {
+            abort(403, 'You do not have permission to upload customer reviews.');
+        }
+
+        $request->validate([
+            'file' => 'required|file|mimes:csv,txt|max:5120',
+            'default_verified_purchase' => 'nullable|boolean',
+            'default_publish_immediately' => 'nullable|boolean',
+        ]);
+
+        $file = $request->file('file');
+        try {
+            $result = $this->reviewsService->importFromCsv(
+                filePath: $file->getRealPath(),
+                admin: $admin,
+                defaultVerifiedPurchase: $request->boolean('default_verified_purchase', true),
+                defaultPublishNow: $request->boolean('default_publish_immediately', true),
+                request: $request
+            );
+        } catch (\Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        $redirect = back();
+
+        if ($result['imported'] > 0) {
+            $summary = "{$result['imported']} customer " . \Illuminate\Support\Str::plural('review', $result['imported']) . ' imported successfully.';
+            if ($result['skipped'] > 0) {
+                $summary .= " ({$result['skipped']} blank template " . \Illuminate\Support\Str::plural('row', $result['skipped']) . ' skipped.)';
+            }
+            $redirect = $redirect->with('success', $summary);
+        } elseif (!empty($result['errors'])) {
+            $redirect = $redirect->with('error', 'No reviews were imported. Please fix the row errors below and try again.');
+        } else {
+            $redirect = $redirect->with('error', 'No filled review rows were found in the uploaded CSV. Please fill in reviewer_name, rating, and review_body.');
+        }
+
+        if (!empty($result['errors'])) {
+            $redirect = $redirect->with('import_errors', $result['errors']);
+        }
+
+        return $redirect;
+    }
+
+    /**
      * Moderate a review (APPROVE, REJECT, or HIDE).
      */
     public function moderate(Request $request, int $id): RedirectResponse
