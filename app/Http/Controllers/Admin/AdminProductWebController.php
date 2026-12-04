@@ -83,10 +83,32 @@ class AdminProductWebController extends Controller
     {
         $categoryOptions = $this->treeService->toCategoryOptions();
         $store = StoreSettings::current();
+        $defaultCoupon = $store->getDefaultCoupon();
+
+        $defaultCouponConfig = null;
+        if ($defaultCoupon) {
+            $isPct = $defaultCoupon->type === \App\Enums\CouponType::PERCENTAGE;
+            $rawVal = (float) $defaultCoupon->value;
+            $rate = $isPct ? ($rawVal / 10000) : 0.0;
+            $percentLabel = $isPct ? rtrim(rtrim(number_format($rawVal / 100, 2), '0'), '.') : null;
+            $fixedRupees = !$isPct ? ($rawVal / 100) : 0.0;
+
+            $defaultCouponConfig = [
+                'code' => $defaultCoupon->code,
+                'type' => $isPct ? 'PERCENTAGE' : 'FIXED_AMOUNT',
+                'rate' => $rate,
+                'percent_label' => $percentLabel,
+                'fixed_rupees' => $fixedRupees,
+                'label' => $isPct ? "{$percentLabel}% OFF" : '₹' . number_format($fixedRupees, 0) . ' OFF',
+            ];
+        }
 
         return view('admin.catalog.products.create', [
             'categoryOptions' => $categoryOptions,
             'defaultGstRateBps' => $store->default_gst_rate_bps ?? 1800,
+            'defaultCouponConfig' => $defaultCouponConfig,
+            'defaultMarkup' => 1.7,
+            'defaultMrpAddon' => 1200,
         ]);
     }
 
@@ -104,6 +126,7 @@ class AdminProductWebController extends Controller
             'price_rupees' => 'required|numeric|min:0',
             'mrp_rupees' => 'nullable|numeric|min:0',
             'cost_rupees' => 'nullable|numeric|min:0',
+            'markup_multiplier' => 'nullable|numeric|min:0.1|max:50',
             'initial_stock' => 'nullable|integer|min:0',
             'hsn_code' => 'nullable|string|max:8',
             'gst_rate_bps' => 'nullable|integer',

@@ -460,6 +460,10 @@ class ProductFeedService
             $q->whereIn('slug', $smartSlugs)
               ->where('slug', 'not like', '%bedsheet%');
         })
+        ->whereDoesntHave('category.parent', function (Builder $q) use ($smartSlugs) {
+            $q->whereIn('slug', $smartSlugs)
+              ->where('slug', 'not like', '%bedsheet%');
+        })
         ->orderBy('id')
         ->get()
         ->filter(function (Product $product) use ($browsingService) {

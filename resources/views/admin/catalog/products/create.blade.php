@@ -86,39 +86,95 @@
 
         <!-- Pricing & Inventory Card -->
         <div class="rounded-xl border border-slate-200/80 bg-white shadow-xs p-6 space-y-5">
-            <h2 class="text-base font-bold text-slate-900 border-b border-slate-200/80 pb-3">Pricing & Inventory</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
+                <h2 class="text-base font-bold text-slate-900">Pricing & Inventory</h2>
+                <div class="flex items-center gap-2">
+                    @if(!empty($defaultCouponConfig))
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span>Default Coupon:</span>
+                            <span class="font-mono font-bold">{{ $defaultCouponConfig['code'] }}</span>
+                            <span>({{ $defaultCouponConfig['label'] }})</span>
+                        </span>
+                    @else
+                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                            No Default Coupon Active
+                        </span>
+                    @endif
+                    <button type="button" id="pricing-reset-auto-btn"
+                            class="hidden px-2.5 py-1 rounded-lg text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors">
+                        Reset Auto-Calc
+                    </button>
+                </div>
+            </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Selling Price (₹) <span class="text-rose-500">*</span></label>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Cost Price (₹)</label>
                     <div class="relative">
                         <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">₹</span>
-                        <input type="number" step="0.01" min="0" name="price_rupees" value="{{ old('price_rupees') }}" required placeholder="699.00"
+                        <input type="number" step="0.01" min="0" name="cost_rupees" id="cost-price-input" value="{{ old('cost_rupees') }}" placeholder="1000.00"
                                class="w-full pl-8 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
                     </div>
-                    @error('price_rupees')<p class="text-xs text-rose-600 mt-1">{{ $message }}</p>@enderror
+                    <p class="text-[11px] text-slate-500 mt-1">Auto-calculates MRP &amp; Selling Price.</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Markup Multiplier</label>
+                    <div class="relative">
+                        <input type="number" step="0.05" min="0.1" max="50" name="markup_multiplier" id="markup-input" value="{{ old('markup_multiplier', $defaultMarkup ?? 1.7) }}" placeholder="1.7"
+                               class="w-full pl-3.5 pr-8 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-semibold text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
+                        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-semibold">&times;</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-1">Default 1.7&times; for Women's Suits (editable).</p>
                 </div>
 
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 mb-1.5">MRP / Strikethrough (₹)</label>
                     <div class="relative">
                         <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">₹</span>
-                        <input type="number" step="0.01" min="0" name="mrp_rupees" value="{{ old('mrp_rupees') }}" placeholder="1299.00"
+                        <input type="number" step="0.01" min="0" name="mrp_rupees" id="mrp-price-input" value="{{ old('mrp_rupees') }}" placeholder="2200.00"
                                class="w-full pl-8 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
                     </div>
-                    <p class="text-[11px] text-slate-500 mt-1">Must be &ge; Selling Price for discount display.</p>
+                    <p id="mrp-helper-text" class="text-[11px] text-slate-500 mt-1">Auto: Cost + ₹{{ number_format($defaultMrpAddon ?? 1200, 0) }} (must be &ge; Selling Price).</p>
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Cost Price (₹)</label>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Selling Price (₹) <span class="text-rose-500">*</span></label>
                     <div class="relative">
                         <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">₹</span>
-                        <input type="number" step="0.01" min="0" name="cost_rupees" value="{{ old('cost_rupees') }}" placeholder="350.00"
-                               class="w-full pl-8 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
+                        <input type="number" step="0.01" min="0" name="price_rupees" id="selling-price-input" value="{{ old('price_rupees') }}" required placeholder="1889.00"
+                               class="w-full pl-8 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-semibold text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
                     </div>
-                    <p class="text-[11px] text-slate-500 mt-1">Internal cost for margin tracking.</p>
+                    @error('price_rupees')<p class="text-xs text-rose-600 mt-1">{{ $message }}</p>@enderror
+                    <p class="text-[11px] text-slate-500 mt-1">Catalog price (before coupon discount).</p>
                 </div>
+            </div>
 
+            <!-- Live Actual Selling Price & Margin Preview -->
+            <div id="actual-selling-price-preview" class="rounded-xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50/70 via-white to-amber-50/60 p-4">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 items-center">
+                    <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Target Net (Cost &times; Markup)</p>
+                        <p id="preview-target-net" class="text-sm font-bold text-slate-800 mt-0.5">—</p>
+                    </div>
+                    <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            Default Coupon {{ !empty($defaultCouponConfig) ? '(' . $defaultCouponConfig['code'] . ')' : '' }}
+                        </p>
+                        <p id="preview-coupon-discount" class="text-sm font-bold text-amber-700 mt-0.5">—</p>
+                    </div>
+                    <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Actual Selling Price</p>
+                        <p id="preview-actual-price" class="text-lg font-extrabold text-emerald-700 mt-0.5">—</p>
+                    </div>
+                    <div>
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Est. Profit vs Cost</p>
+                        <p id="preview-profit-margin" class="text-sm font-bold text-slate-800 mt-0.5">—</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-1">
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 mb-1.5">SKU (Stock Keeping Unit)</label>
                     <input type="text" name="sku" id="product-sku" value="{{ old('sku') }}" maxlength="64" placeholder="Auto-generated if blank"
@@ -179,4 +235,184 @@
         </div>
     </form>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const couponConfig = @json($defaultCouponConfig ?? null);
+    const defaultMrpAddon = {{ (int) ($defaultMrpAddon ?? 1200) }};
+    const defaultMarkup = {{ (float) ($defaultMarkup ?? 1.7) }};
+
+    const costInput = document.getElementById('cost-price-input');
+    const markupInput = document.getElementById('markup-input');
+    const mrpInput = document.getElementById('mrp-price-input');
+    const priceInput = document.getElementById('selling-price-input');
+    const resetBtn = document.getElementById('pricing-reset-auto-btn');
+    const mrpHelper = document.getElementById('mrp-helper-text');
+
+    const previewTargetNet = document.getElementById('preview-target-net');
+    const previewCouponDiscount = document.getElementById('preview-coupon-discount');
+    const previewActualPrice = document.getElementById('preview-actual-price');
+    const previewProfitMargin = document.getElementById('preview-profit-margin');
+
+    if (!costInput || !markupInput || !mrpInput || !priceInput) return;
+
+    let priceManuallyEdited = priceInput.value.trim() !== '';
+    let mrpManuallyEdited = mrpInput.value.trim() !== '';
+
+    function formatInr(num) {
+        if (num === null || num === undefined || isNaN(num)) return '—';
+        return '₹' + Math.round(num).toLocaleString('en-IN');
+    }
+
+    function computeCouponDiscountForCatalogPrice(catalogPrice) {
+        if (!couponConfig || catalogPrice <= 0) return 0;
+        if (couponConfig.type === 'PERCENTAGE') {
+            return catalogPrice * (parseFloat(couponConfig.rate) || 0);
+        }
+        if (couponConfig.type === 'FIXED_AMOUNT') {
+            return parseFloat(couponConfig.fixed_rupees) || 0;
+        }
+        return 0;
+    }
+
+    function computeCatalogPriceFromTarget(targetNetPrice) {
+        if (targetNetPrice <= 0) return 0;
+        if (!couponConfig) return Math.round(targetNetPrice);
+
+        if (couponConfig.type === 'PERCENTAGE') {
+            const rate = parseFloat(couponConfig.rate) || 0;
+            if (rate > 0 && rate < 1) {
+                return Math.round(targetNetPrice / (1 - rate));
+            }
+        } else if (couponConfig.type === 'FIXED_AMOUNT') {
+            const fixed = parseFloat(couponConfig.fixed_rupees) || 0;
+            return Math.round(targetNetPrice + fixed);
+        }
+        return Math.round(targetNetPrice);
+    }
+
+    function toggleResetButton() {
+        if (!resetBtn) return;
+        if (priceManuallyEdited || mrpManuallyEdited) {
+            resetBtn.classList.remove('hidden');
+        } else {
+            resetBtn.classList.add('hidden');
+        }
+    }
+
+    function recalculateFromCostAndMarkup(forceAll = false) {
+        const cost = parseFloat(costInput.value);
+        const markup = parseFloat(markupInput.value) || defaultMarkup;
+
+        if (!isNaN(cost) && cost > 0) {
+            const targetNet = cost * markup;
+            const autoSellingPrice = computeCatalogPriceFromTarget(targetNet);
+
+            if (forceAll || !priceManuallyEdited) {
+                priceInput.value = autoSellingPrice > 0 ? autoSellingPrice : '';
+            }
+
+            const currentSelling = parseFloat(priceInput.value) || autoSellingPrice;
+            const rawSuggestedMrp = Math.round(cost + defaultMrpAddon);
+            const effectiveAutoMrp = Math.max(rawSuggestedMrp, Math.round(currentSelling));
+
+            if (forceAll || !mrpManuallyEdited) {
+                mrpInput.value = effectiveAutoMrp;
+                if (mrpHelper) {
+                    if (effectiveAutoMrp > rawSuggestedMrp) {
+                        mrpHelper.textContent = `Auto: Cost + ₹${defaultMrpAddon.toLocaleString('en-IN')} was ₹${rawSuggestedMrp.toLocaleString('en-IN')}; matched to Selling Price (₹${effectiveAutoMrp.toLocaleString('en-IN')}).`;
+                    } else {
+                        mrpHelper.textContent = `Auto: Cost + ₹${defaultMrpAddon.toLocaleString('en-IN')} (editable).`;
+                    }
+                }
+            }
+        } else if (forceAll) {
+            priceInput.value = '';
+            mrpInput.value = '';
+        }
+
+        updatePreview();
+        toggleResetButton();
+    }
+
+    function updatePreview() {
+        const cost = parseFloat(costInput.value);
+        const markup = parseFloat(markupInput.value) || defaultMarkup;
+        const catalogPrice = parseFloat(priceInput.value);
+
+        if (!isNaN(cost) && cost > 0) {
+            previewTargetNet.textContent = formatInr(cost * markup);
+        } else {
+            previewTargetNet.textContent = '—';
+        }
+
+        if (isNaN(catalogPrice) || catalogPrice <= 0) {
+            previewCouponDiscount.textContent = couponConfig ? `-${couponConfig.label}` : '₹0';
+            previewActualPrice.textContent = '—';
+            previewProfitMargin.textContent = '—';
+            previewProfitMargin.className = 'text-sm font-bold text-slate-800 mt-0.5';
+            return;
+        }
+
+        const discountAmt = computeCouponDiscountForCatalogPrice(catalogPrice);
+        const actualCustomerPrice = Math.max(1, Math.round(catalogPrice - discountAmt));
+
+        if (couponConfig && discountAmt > 0) {
+            previewCouponDiscount.textContent = `-${formatInr(discountAmt)} (${couponConfig.label})`;
+        } else {
+            previewCouponDiscount.textContent = '₹0 (No coupon)';
+        }
+
+        previewActualPrice.textContent = formatInr(actualCustomerPrice);
+
+        if (!isNaN(cost) && cost > 0) {
+            const profit = actualCustomerPrice - cost;
+            const marginPct = ((profit / actualCustomerPrice) * 100).toFixed(1);
+            const sign = profit >= 0 ? '+' : '-';
+            previewProfitMargin.textContent = `${sign}${formatInr(Math.abs(profit))} (${marginPct}%)`;
+            previewProfitMargin.className = profit >= 0
+                ? 'text-sm font-bold text-emerald-700 mt-0.5'
+                : 'text-sm font-bold text-rose-600 mt-0.5';
+        } else {
+            previewProfitMargin.textContent = 'Enter cost to view';
+            previewProfitMargin.className = 'text-sm font-bold text-slate-500 mt-0.5';
+        }
+    }
+
+    costInput.addEventListener('input', function () {
+        // Changing cost refreshes auto-calculated fields unless reset logic wants lock;
+        // unlock so updating cost immediately updates Selling Price & MRP for quick entry.
+        priceManuallyEdited = false;
+        mrpManuallyEdited = false;
+        recalculateFromCostAndMarkup();
+    });
+
+    markupInput.addEventListener('input', function () {
+        priceManuallyEdited = false;
+        recalculateFromCostAndMarkup();
+    });
+
+    mrpInput.addEventListener('input', function () {
+        mrpManuallyEdited = mrpInput.value.trim() !== '';
+        toggleResetButton();
+    });
+
+    priceInput.addEventListener('input', function () {
+        priceManuallyEdited = priceInput.value.trim() !== '';
+        updatePreview();
+        toggleResetButton();
+    });
+
+    if (resetBtn) {
+        resetBtn.addEventListener('click', function () {
+            priceManuallyEdited = false;
+            mrpManuallyEdited = false;
+            recalculateFromCostAndMarkup(true);
+        });
+    }
+
+    updatePreview();
+    toggleResetButton();
+});
+</script>
 @endsection
