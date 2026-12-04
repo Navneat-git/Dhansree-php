@@ -295,6 +295,7 @@ Route::prefix('admin')->group(function () {
         Route::post('/catalog/variants/{variant}/archive', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'archiveVariant'])->name('admin.variants.archive');
         Route::post('/catalog/variants/{variant}/restore', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'restoreVariant'])->name('admin.variants.restore');
         Route::post('/catalog/products/{product}/variants/bulk-stock', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'bulkStock'])->name('admin.products.variants.bulk-stock');
+        Route::post('/catalog/products/{product}/variants/bulk-cost', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'bulkCost'])->name('admin.products.variants.bulk-cost');
         Route::delete('/catalog/products/{product}/variants/delete-all', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'destroyAllVariants'])->name('admin.products.variants.delete-all');
 
         Route::delete('/catalog/images/{image}', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'deleteImage'])->name('admin.images.delete');

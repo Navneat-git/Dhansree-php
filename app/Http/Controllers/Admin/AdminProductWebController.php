@@ -76,6 +76,29 @@ class AdminProductWebController extends Controller
         ]);
     }
 
+    private function resolveDefaultCouponConfig(StoreSettings $store): ?array
+    {
+        $defaultCoupon = $store->getDefaultCoupon();
+        if (!$defaultCoupon) {
+            return null;
+        }
+
+        $isPct = $defaultCoupon->type === \App\Enums\CouponType::PERCENTAGE;
+        $rawVal = (float) $defaultCoupon->value;
+        $rate = $isPct ? ($rawVal / 10000) : 0.0;
+        $percentLabel = $isPct ? rtrim(rtrim(number_format($rawVal / 100, 2), '0'), '.') : null;
+        $fixedRupees = !$isPct ? ($rawVal / 100) : 0.0;
+
+        return [
+            'code' => $defaultCoupon->code,
+            'type' => $isPct ? 'PERCENTAGE' : 'FIXED_AMOUNT',
+            'rate' => $rate,
+            'percent_label' => $percentLabel,
+            'fixed_rupees' => $fixedRupees,
+            'label' => $isPct ? "{$percentLabel}% OFF" : '₹' . number_format($fixedRupees, 0) . ' OFF',
+        ];
+    }
+
     /**
      * Fast product create form.
      */
@@ -83,30 +106,11 @@ class AdminProductWebController extends Controller
     {
         $categoryOptions = $this->treeService->toCategoryOptions();
         $store = StoreSettings::current();
-        $defaultCoupon = $store->getDefaultCoupon();
-
-        $defaultCouponConfig = null;
-        if ($defaultCoupon) {
-            $isPct = $defaultCoupon->type === \App\Enums\CouponType::PERCENTAGE;
-            $rawVal = (float) $defaultCoupon->value;
-            $rate = $isPct ? ($rawVal / 10000) : 0.0;
-            $percentLabel = $isPct ? rtrim(rtrim(number_format($rawVal / 100, 2), '0'), '.') : null;
-            $fixedRupees = !$isPct ? ($rawVal / 100) : 0.0;
-
-            $defaultCouponConfig = [
-                'code' => $defaultCoupon->code,
-                'type' => $isPct ? 'PERCENTAGE' : 'FIXED_AMOUNT',
-                'rate' => $rate,
-                'percent_label' => $percentLabel,
-                'fixed_rupees' => $fixedRupees,
-                'label' => $isPct ? "{$percentLabel}% OFF" : '₹' . number_format($fixedRupees, 0) . ' OFF',
-            ];
-        }
 
         return view('admin.catalog.products.create', [
             'categoryOptions' => $categoryOptions,
             'defaultGstRateBps' => $store->default_gst_rate_bps ?? 1800,
-            'defaultCouponConfig' => $defaultCouponConfig,
+            'defaultCouponConfig' => $this->resolveDefaultCouponConfig($store),
             'defaultMarkup' => 1.7,
             'defaultMrpAddon' => 1200,
         ]);
@@ -168,6 +172,7 @@ class AdminProductWebController extends Controller
             'product' => $detail,
             'categoryOptions' => $categoryOptions,
             'store' => $store,
+            'defaultCouponConfig' => $this->resolveDefaultCouponConfig($store),
             'publishIssues' => $detail->publish_issues ?? [],
             'productContent' => $productContent,
             'customFaqs' => $customFaqs,
@@ -421,6 +426,33 @@ class AdminProductWebController extends Controller
     }
 
     /**
+     * Bulk update cost price across all live variants of a product.
+     */
+    public function bulkCost(Request $request, Product $product): RedirectResponse
+    {
+        $validated = $request->validate([
+            'bulk_cost_rupees' => 'nullable|numeric|min:0',
+        ]);
+
+        $adminUser = $request->attributes->get('admin_user');
+        $costRupees = ($validated['bulk_cost_rupees'] !== null && $validated['bulk_cost_rupees'] !== '')
+            ? (float) $validated['bulk_cost_rupees']
+            : null;
+
+        try {
+            $count = $this->variantService->bulkUpdateCost($product, $costRupees, $adminUser?->id, $request);
+            $costLabel = $costRupees !== null ? '₹' . number_format($costRupees, 2) : 'cleared';
+            return redirect()->route('admin.products.edit', ['product' => $product, 'tab' => 'variants'])
+                ->with('active_tab', 'variants')
+                ->with('success', "Cost price updated ({$costLabel}) for all {$count} variant(s).");
+        } catch (Throwable $e) {
+            return redirect()->route('admin.products.edit', ['product' => $product, 'tab' => 'variants'])
+                ->with('active_tab', 'variants')
+                ->with('error', $e->getMessage());
+        }
+    }
+
+    /**
      * Archive variant.
      */
     public function archiveVariant(Request $request, ProductVariant $variant): RedirectResponse
@@ -504,12 +536,16 @@ class AdminProductWebController extends Controller
         $validated = $request->validate([
             'price_rupees' => 'required|numeric|min:0',
             'mrp_rupees' => 'nullable|numeric|min:0',
+            'cost_rupees' => 'nullable|numeric|min:0',
             'base_sku' => 'nullable|string|max:40',
             'default_stock' => 'nullable|integer|min:0',
         ]);
 
         $adminUser = $request->attributes->get('admin_user');
         $defaultStock = isset($validated['default_stock']) ? (int) $validated['default_stock'] : 0;
+        $defaultCost = isset($validated['cost_rupees']) && $validated['cost_rupees'] !== '' && $validated['cost_rupees'] !== null
+            ? (float) $validated['cost_rupees']
+            : null;
 
         try {
             $created = $this->variantService->generateVariantMatrix(
@@ -519,7 +555,8 @@ class AdminProductWebController extends Controller
                 $validated['base_sku'] ?? null,
                 $adminUser?->id,
                 $request,
-                $defaultStock
+                $defaultStock,
+                $defaultCost
             );
 
             $count = count($created);

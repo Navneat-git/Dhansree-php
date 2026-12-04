@@ -555,6 +555,40 @@ class ProductVariantService
     }
 
     /**
+     * Bulk update cost price across all live variants of a product.
+     */
+    public function bulkUpdateCost(Product $product, ?float $costRupees, ?int $adminUserId = null, ?Request $request = null): int
+    {
+        return DB::transaction(function () use ($product, $costRupees, $adminUserId, $request) {
+            $costPaise = ($costRupees !== null && $costRupees >= 0) ? (int) round($costRupees * 100) : null;
+            $variants = ProductVariant::where('product_id', $product->id)
+                ->whereNull('archived_at')
+                ->get();
+
+            foreach ($variants as $variant) {
+                $variant->update([
+                    'cost_paise' => $costPaise,
+                    'version' => $variant->version + 1,
+                ]);
+            }
+
+            if ($adminUserId) {
+                AuditLogger::log(
+                    'catalog.variant.bulk_cost_updated',
+                    AuditActorType::ADMIN,
+                    actorAdminUserId: $adminUserId,
+                    entityType: 'product',
+                    entityId: $product->id,
+                    metadata: ['cost_paise' => $costPaise, 'variants_count' => $variants->count()],
+                    request: $request
+                );
+            }
+
+            return $variants->count();
+        });
+    }
+
+    /**
      * Generate Cartesian matrix of variants from existing product options.
      * Skips combinations that already exist.
      *
@@ -567,9 +601,10 @@ class ProductVariantService
         ?string $baseSku = null,
         ?int $adminUserId = null,
         ?Request $request = null,
-        int $defaultStock = 0
+        int $defaultStock = 0,
+        ?float $defaultCostRupees = null
     ): array {
-        return DB::transaction(function () use ($product, $defaultPriceRupees, $defaultMrpRupees, $baseSku, $adminUserId, $request, $defaultStock) {
+        return DB::transaction(function () use ($product, $defaultPriceRupees, $defaultMrpRupees, $baseSku, $adminUserId, $request, $defaultStock, $defaultCostRupees) {
             $options = ProductOption::where('product_id', $product->id)
                 ->with(['values' => fn($q) => $q->orderBy('position')])
                 ->orderBy('position')
@@ -806,6 +841,7 @@ class ProductVariantService
                     'sku' => $finalSku,
                     'price_rupees' => $defaultPriceRupees,
                     'mrp_rupees' => $defaultMrpRupees,
+                    'cost_rupees' => $defaultCostRupees,
                     'option_value_ids' => $valueIds,
                     'stock_quantity' => $defaultStock,
                 ], $adminUserId, $request);

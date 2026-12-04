@@ -240,4 +240,82 @@ class ProductPricingAndDeactivationTest extends TestCase
         $this->assertStringNotContainsString($homeProd->name, $metaCsvAfter);
         $this->assertStringNotContainsString($homeProd->name, $googleCsvAfter);
     }
+
+    public function test_admin_edit_product_displays_and_updates_variant_cost_price(): void
+    {
+        $womenCat = Category::firstOrCreate(
+            ['slug' => 'women-suit-set'],
+            ['name' => 'Women Suit Set', 'is_visible' => true, 'position' => 1]
+        );
+
+        $product = Product::create([
+            'name' => 'Edit Cost Test Suit ' . Str::random(6),
+            'slug' => 'edit-cost-test-suit-' . Str::lower(Str::random(6)),
+            'category_id' => $womenCat->id,
+            'status' => ProductStatus::DRAFT,
+            'brand' => 'Dhansree',
+            'version' => 0,
+        ]);
+
+        $variant1 = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => 'COST-V1-' . strtoupper(Str::random(6)),
+            'price_paise' => 188900,
+            'mrp_paise' => 220000,
+            'cost_paise' => 94000,
+            'weight_grams' => 300,
+            'option_signature' => 'S',
+            'position' => 0,
+            'version' => 0,
+        ]);
+
+        $variant2 = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => 'COST-V2-' . strtoupper(Str::random(6)),
+            'price_paise' => 188900,
+            'mrp_paise' => 220000,
+            'cost_paise' => 94000,
+            'weight_grams' => 300,
+            'option_signature' => 'M',
+            'position' => 1,
+            'version' => 0,
+        ]);
+
+        $editResp = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.products.edit', $product));
+
+        $editResp->assertStatus(200);
+        $editResp->assertSee('Cost Price');
+        $editResp->assertSee('₹940');
+        $editResp->assertSee('Set all cost (₹):');
+        $editResp->assertSee('name="cost_rupees"', false);
+        $editResp->assertSee('value="940"', false);
+
+        // Single variant cost update
+        $singleResp = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->put(route('admin.variants.update', $variant1), [
+                'sku' => $variant1->sku,
+                'cost_rupees' => 785,
+                'price_rupees' => 1889,
+                'mrp_rupees' => 2200,
+                'weight_grams' => 300,
+                'stock_quantity' => 5,
+            ]);
+
+        $singleResp->assertRedirect();
+        $variant1->refresh();
+        $this->assertSame(78500, (int) $variant1->cost_paise);
+
+        // Bulk cost update across all live variants
+        $bulkResp = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->post(route('admin.products.variants.bulk-cost', $product), [
+                'bulk_cost_rupees' => 810,
+            ]);
+
+        $bulkResp->assertRedirect();
+        $variant1->refresh();
+        $variant2->refresh();
+        $this->assertSame(81000, (int) $variant1->cost_paise);
+        $this->assertSame(81000, (int) $variant2->cost_paise);
+    }
 }

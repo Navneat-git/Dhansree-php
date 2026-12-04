@@ -23,6 +23,42 @@
         <span class="text-slate-800 font-medium truncate max-w-sm">{{ $product->name }}</span>
     </div>
 
+    @php
+        $liveVariantsForSummary = $product->variants->whereNull('archived_at');
+        $costValuesForSummary = $liveVariantsForSummary->pluck('cost_rupees')->filter(fn($c) => $c !== null);
+        $minCostSummary = $costValuesForSummary->min();
+        $maxCostSummary = $costValuesForSummary->max();
+        $costSummaryLabel = $costValuesForSummary->isEmpty()
+            ? 'Not set'
+            : ($minCostSummary == $maxCostSummary
+                ? '₹' . number_format((float) $minCostSummary, 0)
+                : '₹' . number_format((float) $minCostSummary, 0) . '–₹' . number_format((float) $maxCostSummary, 0));
+
+        $priceValuesForSummary = $liveVariantsForSummary->pluck('price_rupees')->filter(fn($p) => $p !== null);
+        $minPriceSummary = $priceValuesForSummary->min() ?? ($product->min_price_rupees ?? 0);
+        $maxPriceSummary = $priceValuesForSummary->max() ?? $minPriceSummary;
+        $priceSummaryLabel = $minPriceSummary == $maxPriceSummary
+            ? '₹' . number_format((float) $minPriceSummary, 0)
+            : '₹' . number_format((float) $minPriceSummary, 0) . '–₹' . number_format((float) $maxPriceSummary, 0);
+
+        $mrpValuesForSummary = $liveVariantsForSummary->pluck('mrp_rupees')->filter(fn($m) => $m !== null);
+        $minMrpSummary = $mrpValuesForSummary->min();
+        $maxMrpSummary = $mrpValuesForSummary->max();
+        $mrpSummaryLabel = $mrpValuesForSummary->isEmpty()
+            ? '—'
+            : ($minMrpSummary == $maxMrpSummary
+                ? '₹' . number_format((float) $minMrpSummary, 0)
+                : '₹' . number_format((float) $minMrpSummary, 0) . '–₹' . number_format((float) $maxMrpSummary, 0));
+
+        $actualMinCalc = $minPriceSummary > 0 ? $store->calculateDiscountedPrice((float) $minPriceSummary, $minMrpSummary ? (float) $minMrpSummary : null) : null;
+        $actualMaxCalc = $maxPriceSummary > 0 ? $store->calculateDiscountedPrice((float) $maxPriceSummary, $maxMrpSummary ? (float) $maxMrpSummary : null) : null;
+        $actualPriceSummaryLabel = !$actualMinCalc
+            ? '—'
+            : ($actualMinCalc['discounted_price'] == ($actualMaxCalc['discounted_price'] ?? $actualMinCalc['discounted_price'])
+                ? '₹' . number_format((float) $actualMinCalc['discounted_price'], 0)
+                : '₹' . number_format((float) $actualMinCalc['discounted_price'], 0) . '–₹' . number_format((float) $actualMaxCalc['discounted_price'], 0));
+    @endphp
+
     <!-- Header & Action Bar -->
     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-slate-200 pb-5">
         <div class="space-y-1.5 min-w-0">
@@ -52,6 +88,11 @@
                 <span>{{ $product->variants->count() }} Variants</span>
                 <span>&bull;</span>
                 <span>{{ $product->images->count() }} Images</span>
+                <span>&bull;</span>
+                <button type="button" @click="setTab('variants')" class="inline-flex items-center gap-1 hover:text-amber-700 transition-colors" title="View or update cost price per variant">
+                    <span>Cost:</span>
+                    <strong class="{{ $costValuesForSummary->isEmpty() ? 'text-amber-700' : 'text-slate-800' }}">{{ $costSummaryLabel }}</strong>
+                </button>
             </div>
         </div>
 
@@ -238,6 +279,33 @@
                         </select>
                     </div>
 
+                    <div class="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/80 p-4 flex flex-wrap items-center justify-between gap-4">
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1 min-w-[260px]">
+                            <div>
+                                <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Cost Price</p>
+                                <p class="text-sm font-bold {{ $costValuesForSummary->isEmpty() ? 'text-amber-700' : 'text-slate-900' }} mt-0.5">{{ $costSummaryLabel }}</p>
+                            </div>
+                            <div>
+                                <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Catalog Price</p>
+                                <p class="text-sm font-bold text-slate-900 mt-0.5">{{ $priceSummaryLabel }}</p>
+                            </div>
+                            <div>
+                                <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">MRP</p>
+                                <p class="text-sm font-bold text-slate-700 mt-0.5">{{ $mrpSummaryLabel }}</p>
+                            </div>
+                            <div>
+                                <p class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+                                    Actual Price{{ !empty($defaultCouponConfig) ? ' (' . $defaultCouponConfig['code'] . ')' : '' }}
+                                </p>
+                                <p class="text-sm font-extrabold text-emerald-700 mt-0.5">{{ $actualPriceSummaryLabel }}</p>
+                            </div>
+                        </div>
+                        <button type="button" @click="setTab('variants')"
+                                class="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold shadow-2xs transition-colors shrink-0">
+                            Edit Cost &amp; Prices per Variant &rarr;
+                        </button>
+                    </div>
+
                     <div class="sm:col-span-2">
                         <label class="block text-xs font-semibold text-slate-700 mb-1.5">Short Description</label>
                         <input type="text" name="short_description" value="{{ old('short_description', $product->short_description) }}" maxlength="300"
@@ -389,7 +457,11 @@
                         @csrf
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Base SKU Prefix</label>
-                            <input type="text" name="base_sku" value="{{ old('base_sku', $suggestedBaseSku) }}" placeholder="e.g. DSGES-S2-11102602-RED" class="w-52 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono uppercase text-slate-900 shadow-2xs">
+                            <input type="text" name="base_sku" value="{{ old('base_sku', $suggestedBaseSku) }}" placeholder="e.g. DSGES-S2-11102602-RED" class="w-48 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono uppercase text-slate-900 shadow-2xs">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-700 mb-1">Default Cost (₹)</label>
+                            <input type="number" step="0.01" min="0" name="cost_rupees" value="{{ old('cost_rupees', $minCostSummary) }}" placeholder="Optional" class="w-28 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900 shadow-2xs">
                         </div>
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Default Price (₹)</label>
@@ -419,10 +491,20 @@
             <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h3 class="text-sm font-bold text-slate-900">Live Variants ({{ $product->variants->count() }})</h3>
-                    <span class="text-xs text-slate-500">Each variant tracks separate stock on-hand, prices and SKU</span>
+                    <span class="text-xs text-slate-500">Each variant tracks separate stock on-hand, cost price, selling price, MRP and SKU</span>
                 </div>
                 <div class="flex items-center gap-2 flex-wrap">
                     @if($product->variants->isNotEmpty())
+                        <!-- Bulk Cost Tool -->
+                        <form method="POST" action="{{ route('admin.products.variants.bulk-cost', $product) }}" class="inline-flex items-center gap-1.5 bg-white border border-amber-300 px-2.5 py-1 rounded-lg shadow-2xs">
+                            @csrf
+                            <span class="text-[11px] font-semibold text-amber-800">Set all cost (₹):</span>
+                            <input type="number" step="0.01" min="0" name="bulk_cost_rupees" value="{{ $minCostSummary }}" placeholder="e.g. 750" class="w-20 px-1.5 py-0.5 text-xs bg-amber-50/50 border border-amber-200 rounded font-bold text-slate-900 text-center">
+                            <button type="submit" class="px-2.5 py-0.5 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white rounded transition shadow-2xs" onclick="return confirm('Update cost price to ₹' + (this.form.bulk_cost_rupees.value || '0 (clear)') + ' for all {{ $product->variants->count() }} variants?')">
+                                Apply
+                            </button>
+                        </form>
+
                         <!-- Bulk Stock Tool -->
                         <form method="POST" action="{{ route('admin.products.variants.bulk-stock', $product) }}" class="inline-flex items-center gap-1.5 bg-white border border-emerald-300 px-2.5 py-1 rounded-lg shadow-2xs">
                             @csrf
@@ -448,6 +530,12 @@
 
             <div class="divide-y divide-slate-200">
                 @foreach($product->variants as $variant)
+                    @php
+                        $varCalc = $store->calculateDiscountedPrice((float) $variant->price_rupees, $variant->mrp_rupees ? (float) $variant->mrp_rupees : null);
+                        $varActual = (float) ($varCalc['discounted_price'] ?? $variant->price_rupees);
+                        $varCost = $variant->cost_rupees;
+                        $varMargin = ($varCost !== null) ? ($varActual - (float) $varCost) : null;
+                    @endphp
                     <!-- Hidden delete form for HTML5 external button linkage -->
                     <form id="delete-variant-{{ $variant->id }}" method="POST" action="{{ route('admin.variants.destroy', $variant) }}" class="hidden">
                         @csrf
@@ -460,7 +548,7 @@
                             @method('PUT')
 
                             <!-- Variant Option Combo Title & Badges -->
-                            <div class="col-span-2 lg:col-span-3">
+                            <div class="col-span-2 lg:col-span-2">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                     <span class="text-xs font-bold text-slate-900">
                                         @php
@@ -477,7 +565,15 @@
                                         <span class="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded font-semibold">Out of stock (0)</span>
                                     @endif
                                 </div>
-                                <div class="text-[11px] text-slate-500 font-mono mt-0.5">{{ $variant->sku }}</div>
+                                <div class="text-[11px] text-slate-500 font-mono mt-0.5 truncate" title="{{ $variant->sku }}">{{ $variant->sku }}</div>
+                                <div class="text-[10px] mt-0.5 flex flex-wrap items-center gap-1.5">
+                                    <span class="text-emerald-700 font-semibold">Actual: ₹{{ number_format($varActual, 0) }}</span>
+                                    @if($varMargin !== null)
+                                        <span class="{{ $varMargin >= 0 ? 'text-slate-600' : 'text-rose-600 font-semibold' }}">
+                                            ({{ $varMargin >= 0 ? '+' : '-' }}₹{{ number_format(abs($varMargin), 0) }})
+                                        </span>
+                                    @endif
+                                </div>
                             </div>
 
                             <!-- SKU Input -->
@@ -485,6 +581,13 @@
                                 <label class="block text-[10px] font-semibold text-slate-500 uppercase">SKU</label>
                                 <input type="text" name="sku" value="{{ $variant->sku }}" required
                                        class="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-mono uppercase shadow-2xs">
+                            </div>
+
+                            <!-- Cost Input -->
+                            <div class="col-span-1 lg:col-span-1">
+                                <label class="block text-[10px] font-semibold text-amber-700 uppercase">Cost (₹)</label>
+                                <input type="number" step="0.01" min="0" name="cost_rupees" value="{{ $variant->cost_rupees }}" placeholder="—"
+                                       class="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 shadow-2xs focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
                             </div>
 
                             <!-- Price Input -->
@@ -523,7 +626,7 @@
 
                             <!-- Actions -->
                             <div class="col-span-2 sm:col-span-6 lg:col-span-2 flex items-center justify-end gap-1.5 pt-2 lg:pt-0">
-                                <button type="submit" class="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded transition-colors shadow-2xs inline-flex items-center gap-1" title="Save changes (SKU, Price, Stock)">
+                                <button type="submit" class="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded transition-colors shadow-2xs inline-flex items-center gap-1" title="Save changes (SKU, Cost, Price, MRP, Stock)">
                                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                                     <span>Save</span>
                                 </button>
