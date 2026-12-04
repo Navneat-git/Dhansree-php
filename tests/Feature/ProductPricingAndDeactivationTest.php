@@ -318,4 +318,77 @@ class ProductPricingAndDeactivationTest extends TestCase
         $this->assertSame(81000, (int) $variant1->cost_paise);
         $this->assertSame(81000, (int) $variant2->cost_paise);
     }
+
+    public function test_deleting_auto_created_variants_preserves_base_sku_cost_price_mrp_and_stock(): void
+    {
+        $cat = Category::firstOrCreate(
+            ['slug' => 'jaipuri-bedsheets'],
+            ['name' => 'Jaipuri Bedsheets', 'is_visible' => true, 'position' => 1]
+        );
+
+        $sku = 'DSKBH-' . rand(10000000, 99999999);
+
+        $createResp = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->post(route('admin.products.store'), [
+                'name' => 'Handblock Bedsheet Preserved ' . Str::random(5),
+                'category_id' => $cat->id,
+                'sku' => $sku,
+                'cost_rupees' => 950,
+                'price_rupees' => 1794,
+                'mrp_rupees' => 2150,
+                'initial_stock' => 14,
+            ]);
+
+        $createResp->assertRedirect();
+        $product = Product::latest('id')->firstOrFail();
+
+        // Add options (Size & Color)
+        $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->post(route('admin.products.sync-options', $product), [
+                'options' => [
+                    ['name' => 'Size', 'values' => '100x108 Inch'],
+                    ['name' => 'Color', 'values' => 'Green, Blue, Brown'],
+                ],
+            ])
+            ->assertRedirect();
+
+        // Delete auto-created default variant(s)
+        $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->delete(route('admin.products.variants.delete-all', $product))
+            ->assertRedirect();
+
+        $this->assertSame(0, ProductVariant::where('product_id', $product->id)->count());
+
+        // Reload edit page and verify original Base SKU Prefix, Cost, Price, MRP, and Stock are preserved
+        $editResp = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.products.edit', ['product' => $product, 'tab' => 'variants']));
+
+        $editResp->assertStatus(200);
+        $editResp->assertSee('name="base_sku" value="' . $sku . '"', false);
+        $editResp->assertSee('name="cost_rupees" value="950"', false);
+        $editResp->assertSee('name="price_rupees" value="1794"', false);
+        $editResp->assertSee('name="mrp_rupees" value="2150"', false);
+        $editResp->assertSee('name="default_stock" value="14"', false);
+
+        // Generate fresh variant matrix with those preserved values
+        $genResp = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->post(route('admin.products.generate-variants', $product), [
+                'base_sku' => $sku,
+                'cost_rupees' => 950,
+                'price_rupees' => 1794,
+                'mrp_rupees' => 2150,
+                'default_stock' => 14,
+            ]);
+
+        $genResp->assertRedirect();
+        $variants = ProductVariant::where('product_id', $product->id)->get();
+        $this->assertCount(3, $variants);
+        foreach ($variants as $v) {
+            $this->assertStringStartsWith($sku . '-', $v->sku);
+            $this->assertSame(95000, (int) $v->cost_paise);
+            $this->assertSame(179400, (int) $v->price_paise);
+            $this->assertSame(215000, (int) $v->mrp_paise);
+            $this->assertSame(14, (int) $v->stock_on_hand);
+        }
+    }
 }

@@ -173,6 +173,7 @@ class AdminProductWebController extends Controller
             'categoryOptions' => $categoryOptions,
             'store' => $store,
             'defaultCouponConfig' => $this->resolveDefaultCouponConfig($store),
+            'suggestedBaseSku' => $this->variantService->suggestBaseSku($detail),
             'publishIssues' => $detail->publish_issues ?? [],
             'productContent' => $productContent,
             'customFaqs' => $customFaqs,

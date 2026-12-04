@@ -449,6 +449,9 @@ class ProductVariantService
                 throw new InvalidArgumentException("Variant '{$current->sku}' cannot be deleted because it is linked to customer shipments.");
             }
 
+            // Snapshot defaults onto product before deleting so regenerating variants preserves SKU & pricing
+            $this->snapshotProductDefaultsFromVariant($current);
+
             // 1. Delete inventory movements & reservations
             DB::table('inventory_movements')->where('variant_id', $current->id)->delete();
             DB::table('inventory_reservations')->where('variant_id', $current->id)->delete();
@@ -589,6 +592,123 @@ class ProductVariantService
     }
 
     /**
+     * Suggest a clean Base SKU Prefix for variant matrix generation without truncating numeric product codes.
+     */
+    public function suggestBaseSku(Product $product): string
+    {
+        $variants = $product->relationLoaded('variants')
+            ? $product->variants->whereNull('archived_at')
+            : ProductVariant::where('product_id', $product->id)->whereNull('archived_at')->orderBy('position')->get();
+
+        // 1. When all variants were deleted, return saved product default_sku verbatim.
+        if ($variants->isEmpty() && !empty($product->default_sku)) {
+            return strtoupper(trim((string) $product->default_sku));
+        }
+
+        // 2. If there is an unassigned default variant (created at product creation before adding options), keep its exact SKU.
+        $unassigned = $variants->first(fn($v) => empty($v->option_signature) && !empty($v->sku));
+        if ($unassigned) {
+            return strtoupper(trim((string) $unassigned->sku));
+        }
+
+        // 3. Otherwise derive from the first live variant SKU (or saved default_sku), stripping only known option suffixes.
+        $firstVariant = $variants->first(fn($v) => !empty($v->sku));
+        $sourceSku = $firstVariant?->sku ?: ($product->default_sku ?? null);
+
+        if (!empty($sourceSku)) {
+            $cleaned = strtoupper(trim((string) $sourceSku));
+            // Strip standard size or up-to-3-digit numeric garment size (avoid chopping 4+ digit SKU numbers)
+            $withoutSize = preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE|OS|\d{1,3})$/i', '', $cleaned);
+            if (!empty($withoutSize)) {
+                $cleaned = $withoutSize;
+            }
+
+            $options = $product->relationLoaded('options')
+                ? $product->options
+                : ProductOption::where('product_id', $product->id)->with('values')->get();
+
+            $hasColorOption = $options->contains(fn($o) => in_array(strtolower(trim((string) $o->name)), ['color', 'colour', 'shade', 'rang'], true));
+            $sizeOpt = $options->first(fn($o) => in_array(strtolower(trim((string) $o->name)), ['size', 'sizes', 'size (uk)', 'size (us)', 'fit'], true));
+            if ($sizeOpt) {
+                foreach ($sizeOpt->values as $sv) {
+                    $sToken = strtoupper(Str::slug($sv->value, ''));
+                    if ($sToken !== '' && str_ends_with($cleaned, '-' . $sToken)) {
+                        $cand = substr($cleaned, 0, -(strlen($sToken) + 1));
+                        if ($cand !== '') {
+                            $cleaned = $cand;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if ($hasColorOption) {
+                $colorCodesPattern = '(BLK|WHT|RED|BLU|GRN|YLW|PNK|MRN|PPL|PCH|ORG|BEG|OFWHT|GRE|BRW|PRGRN|MGT|[A-Z]{3,4})';
+                $withoutColor = preg_replace('/-' . $colorCodesPattern . '$/i', '', $cleaned);
+                if (!empty($withoutColor)) {
+                    $cleaned = $withoutColor;
+                }
+            }
+
+            return $cleaned;
+        }
+
+        $shortSlug = strtoupper((string) Str::slug(Str::words($product->name, 3, ''), '-'));
+        $shortSlug = rtrim(substr($shortSlug, 0, 18), '-');
+        return 'DS-' . ($shortSlug ?: 'ITEM') . '-P' . $product->id;
+    }
+
+    /**
+     * Snapshot a variant's SKU, pricing, cost, and stock onto its parent product before deletion.
+     */
+    private function snapshotProductDefaultsFromVariant(ProductVariant $variant): void
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasColumn('products', 'default_sku')) {
+            return;
+        }
+
+        $product = Product::find($variant->product_id);
+        if (!$product) {
+            return;
+        }
+
+        $stockOnHand = (int) DB::table('inventory_levels')
+            ->where('variant_id', $variant->id)
+            ->sum('on_hand');
+
+        $liveRemaining = ProductVariant::where('product_id', $product->id)
+            ->whereNull('archived_at')
+            ->where('id', '!=', $variant->id)
+            ->count();
+
+        $isUnassigned = empty($variant->option_signature);
+        $suggestedSku = $isUnassigned
+            ? strtoupper(trim((string) $variant->sku))
+            : $this->suggestBaseSku($product);
+
+        $updates = [];
+        if ($product->default_sku === null || ($liveRemaining === 0 && !empty($suggestedSku))) {
+            $updates['default_sku'] = $suggestedSku ?: $variant->sku;
+        }
+        if ($product->default_price_paise === null || $liveRemaining === 0) {
+            $updates['default_price_paise'] = $variant->price_paise;
+        }
+        if ($product->default_mrp_paise === null || $liveRemaining === 0) {
+            $updates['default_mrp_paise'] = $variant->mrp_paise;
+        }
+        if ($product->default_cost_paise === null || ($liveRemaining === 0 && $variant->cost_paise !== null)) {
+            $updates['default_cost_paise'] = $variant->cost_paise;
+        }
+        if ($product->default_stock === null || ($liveRemaining === 0 && $stockOnHand > 0)) {
+            $updates['default_stock'] = $stockOnHand;
+        }
+
+        if (!empty($updates)) {
+            $product->update($updates);
+        }
+    }
+
+    /**
      * Generate Cartesian matrix of variants from existing product options.
      * Skips combinations that already exist.
      *
@@ -635,37 +755,21 @@ class ProductVariantService
                 $cartesian = $append;
             }
 
-            $hasColorOption = $options->contains(fn($o) => in_array(strtolower(trim($o->name)), ['color', 'colour', 'shade', 'rang'], true));
             $optionMap = $options->keyBy('id');
 
             // Smart Base SKU deduction if not explicitly provided
-            if (empty($baseSku)) {
-                $existingSku = ProductVariant::where('product_id', $product->id)
-                    ->whereNotNull('sku')
-                    ->where('sku', '!=', '')
-                    ->value('sku');
+            $base = empty($baseSku)
+                ? $this->suggestBaseSku($product)
+                : strtoupper(trim($baseSku));
 
-                if ($existingSku) {
-                    // Strip trailing standard size or number slug (e.g. -S, -M, -XL, -XXL, -FREE, etc.)
-                    $cleaned = preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE|OS|\d+)$/i', '', $existingSku);
-
-                    // If product has a Color option, also check if $cleaned ends with a color code/name and strip it from the base
-                    if ($hasColorOption) {
-                        $colorCodesPattern = '(BLK|WHT|RED|BLU|GRN|YLW|PNK|MRN|PPL|PCH|ORG|BEG|OFWHT|GRE|BRW|PRGRN|MGT|[A-Z]{3,4})';
-                        $cleanedWithoutColor = preg_replace('/-' . $colorCodesPattern . '$/i', '', $cleaned);
-                        if ($cleanedWithoutColor !== '' && $cleanedWithoutColor !== $cleaned) {
-                            $cleaned = $cleanedWithoutColor;
-                        }
-                    }
-
-                    $base = strtoupper(trim((string) $cleaned));
-                } else {
-                    $shortSlug = strtoupper((string) Str::slug(Str::words($product->name, 3, ''), '-'));
-                    $shortSlug = rtrim(substr($shortSlug, 0, 18), '-');
-                    $base = 'DS-' . ($shortSlug ?: 'ITEM') . '-P' . $product->id;
-                }
-            } else {
-                $base = strtoupper(trim($baseSku));
+            if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'default_sku')) {
+                $product->update([
+                    'default_sku' => $base,
+                    'default_price_paise' => (int) round($defaultPriceRupees * 100),
+                    'default_mrp_paise' => (int) round($defaultMrpRupees * 100),
+                    'default_cost_paise' => $defaultCostRupees !== null ? (int) round($defaultCostRupees * 100) : $product->default_cost_paise,
+                    'default_stock' => $defaultStock,
+                ]);
             }
 
             // Find any unassigned live variant(s) on the product (empty option_signature or no option values)

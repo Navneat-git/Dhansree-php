@@ -234,6 +234,13 @@ class ProductService
             if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'card_shape')) {
                 $productData['card_shape'] = !empty($data['card_shape']) ? strtoupper(trim($data['card_shape'])) : 'PORTRAIT';
             }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'default_sku')) {
+                $productData['default_sku'] = $sku;
+                $productData['default_price_paise'] = $pricePaise;
+                $productData['default_mrp_paise'] = $mrpPaise;
+                $productData['default_cost_paise'] = $costPaise;
+                $productData['default_stock'] = max(0, (int) ($data['initial_stock'] ?? 0));
+            }
 
             $product = Product::create($productData);
 

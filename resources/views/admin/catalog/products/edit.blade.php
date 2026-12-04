@@ -24,27 +24,32 @@
     </div>
 
     @php
+        $savedDefaultCostRupees = $product->default_cost_paise !== null ? ($product->default_cost_paise / 100) : null;
+        $savedDefaultPriceRupees = $product->default_price_paise !== null ? ($product->default_price_paise / 100) : null;
+        $savedDefaultMrpRupees = $product->default_mrp_paise !== null ? ($product->default_mrp_paise / 100) : null;
+        $savedDefaultStock = $product->default_stock;
+
         $liveVariantsForSummary = $product->variants->whereNull('archived_at');
         $costValuesForSummary = $liveVariantsForSummary->pluck('cost_rupees')->filter(fn($c) => $c !== null);
-        $minCostSummary = $costValuesForSummary->min();
-        $maxCostSummary = $costValuesForSummary->max();
-        $costSummaryLabel = $costValuesForSummary->isEmpty()
+        $minCostSummary = $costValuesForSummary->min() ?? $savedDefaultCostRupees;
+        $maxCostSummary = $costValuesForSummary->max() ?? $savedDefaultCostRupees;
+        $costSummaryLabel = ($minCostSummary === null)
             ? 'Not set'
             : ($minCostSummary == $maxCostSummary
                 ? '₹' . number_format((float) $minCostSummary, 0)
                 : '₹' . number_format((float) $minCostSummary, 0) . '–₹' . number_format((float) $maxCostSummary, 0));
 
         $priceValuesForSummary = $liveVariantsForSummary->pluck('price_rupees')->filter(fn($p) => $p !== null);
-        $minPriceSummary = $priceValuesForSummary->min() ?? ($product->min_price_rupees ?? 0);
-        $maxPriceSummary = $priceValuesForSummary->max() ?? $minPriceSummary;
+        $minPriceSummary = $priceValuesForSummary->min() ?? $product->min_price_rupees ?? $savedDefaultPriceRupees ?? 0;
+        $maxPriceSummary = $priceValuesForSummary->max() ?? $savedDefaultPriceRupees ?? $minPriceSummary;
         $priceSummaryLabel = $minPriceSummary == $maxPriceSummary
             ? '₹' . number_format((float) $minPriceSummary, 0)
             : '₹' . number_format((float) $minPriceSummary, 0) . '–₹' . number_format((float) $maxPriceSummary, 0);
 
         $mrpValuesForSummary = $liveVariantsForSummary->pluck('mrp_rupees')->filter(fn($m) => $m !== null);
-        $minMrpSummary = $mrpValuesForSummary->min();
-        $maxMrpSummary = $mrpValuesForSummary->max();
-        $mrpSummaryLabel = $mrpValuesForSummary->isEmpty()
+        $minMrpSummary = $mrpValuesForSummary->min() ?? $savedDefaultMrpRupees;
+        $maxMrpSummary = $mrpValuesForSummary->max() ?? $savedDefaultMrpRupees;
+        $mrpSummaryLabel = ($minMrpSummary === null)
             ? '—'
             : ($minMrpSummary == $maxMrpSummary
                 ? '₹' . number_format((float) $minMrpSummary, 0)
@@ -57,6 +62,11 @@
             : ($actualMinCalc['discounted_price'] == ($actualMaxCalc['discounted_price'] ?? $actualMinCalc['discounted_price'])
                 ? '₹' . number_format((float) $actualMinCalc['discounted_price'], 0)
                 : '₹' . number_format((float) $actualMinCalc['discounted_price'], 0) . '–₹' . number_format((float) $actualMaxCalc['discounted_price'], 0));
+
+        $defaultMatrixCost = $minCostSummary;
+        $defaultMatrixPrice = $product->min_price_rupees ?? $savedDefaultPriceRupees ?? 699;
+        $defaultMatrixMrp = $product->mrp_rupees ?? $savedDefaultMrpRupees ?? 1299;
+        $defaultMatrixStock = $savedDefaultStock ?? 10;
     @endphp
 
     <!-- Header & Action Bar -->
@@ -442,45 +452,37 @@
 
             @if($product->options->isNotEmpty())
                 @php
-                    $suggestedBaseSku = '';
-                    $firstSku = $product->variants->firstWhere('sku')?->sku;
-                    if ($firstSku) {
-                        $suggestedBaseSku = preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE|OS|\d+)$/i', '', $firstSku);
-                    } else {
-                        $shortSlug = strtoupper((string) \Illuminate\Support\Str::slug(\Illuminate\Support\Str::words($product->name, 3, ''), '-'));
-                        $shortSlug = rtrim(substr($shortSlug, 0, 18), '-');
-                        $suggestedBaseSku = 'DS-' . ($shortSlug ?: 'ITEM') . '-P' . $product->id;
-                    }
+                    $resolvedBaseSku = $suggestedBaseSku ?? ($product->default_sku ?: '');
                 @endphp
                 <div class="border-t border-slate-200/80 pt-4">
                     <form method="POST" action="{{ route('admin.products.generate-variants', $product) }}" class="flex items-end gap-3 flex-wrap">
                         @csrf
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Base SKU Prefix</label>
-                            <input type="text" name="base_sku" value="{{ old('base_sku', $suggestedBaseSku) }}" placeholder="e.g. DSGES-S2-11102602-RED" class="w-48 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono uppercase text-slate-900 shadow-2xs">
+                            <input type="text" name="base_sku" value="{{ old('base_sku', $resolvedBaseSku) }}" placeholder="e.g. DSGES-S2-11102602-RED" class="w-48 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono uppercase text-slate-900 shadow-2xs">
                         </div>
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Default Cost (₹)</label>
-                            <input type="number" step="0.01" min="0" name="cost_rupees" value="{{ old('cost_rupees', $minCostSummary) }}" placeholder="Optional" class="w-28 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900 shadow-2xs">
+                            <input type="number" step="0.01" min="0" name="cost_rupees" value="{{ old('cost_rupees', $defaultMatrixCost) }}" placeholder="Optional" class="w-28 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900 shadow-2xs">
                         </div>
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Default Price (₹)</label>
-                            <input type="number" step="0.01" name="price_rupees" value="{{ $product->min_price_rupees ?? 699 }}" required class="w-28 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900 shadow-2xs">
+                            <input type="number" step="0.01" name="price_rupees" value="{{ old('price_rupees', $defaultMatrixPrice) }}" required class="w-28 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900 shadow-2xs">
                         </div>
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Default MRP (₹)</label>
-                            <input type="number" step="0.01" name="mrp_rupees" value="{{ $product->mrp_rupees ?? 1299 }}" class="w-28 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900 shadow-2xs">
+                            <input type="number" step="0.01" name="mrp_rupees" value="{{ old('mrp_rupees', $defaultMatrixMrp) }}" class="w-28 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900 shadow-2xs">
                         </div>
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Default Stock Qty</label>
-                            <input type="number" min="0" name="default_stock" value="10" class="w-24 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900 shadow-2xs font-bold text-emerald-700">
+                            <input type="number" min="0" name="default_stock" value="{{ old('default_stock', $defaultMatrixStock) }}" class="w-24 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900 shadow-2xs font-bold text-emerald-700">
                         </div>
                         <button type="submit" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition-colors">
                             Generate Missing Variant Matrix
                         </button>
                     </form>
                     <p class="text-[11px] text-slate-500 mt-2">
-                        SKUs will be generated as <span class="font-mono text-slate-700 font-semibold">[Base SKU]-[Size]</span>. Existing variants matching combinations will be linked with their stock preserved.
+                        SKUs will be generated as <span class="font-mono text-slate-700 font-semibold">[Base SKU]-[Color]-[Size]</span>. Existing variants matching combinations will be linked with their stock preserved.
                     </p>
                 </div>
             @endif
