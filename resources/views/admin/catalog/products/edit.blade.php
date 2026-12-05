@@ -652,6 +652,12 @@
         @php
             $colorOptions = $product->options->filter(fn($o) => in_array(strtolower(trim($o->name)), ['color', 'colour', 'design', 'print', 'pattern', 'style'], true));
             $otherOptions = $product->options->reject(fn($o) => in_array(strtolower(trim($o->name)), ['color', 'colour', 'design', 'print', 'pattern', 'style'], true));
+            $optionNameByValueId = [];
+            foreach ($product->options as $optItem) {
+                foreach ($optItem->values as $valItem) {
+                    $optionNameByValueId[$valItem->id] = $optItem->name;
+                }
+            }
         @endphp
 
         <!-- Upload Box -->
@@ -1165,8 +1171,12 @@
                                     <div class="flex items-center gap-1 flex-wrap min-h-6">
                                         @if($pinnedVals->isNotEmpty() || $pinnedVars->isNotEmpty())
                                             @foreach($pinnedVals as $pv)
-                                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-                                                    Color: {{ $pv->value }}
+                                                @php
+                                                    $pvOptName = $optionNameByValueId[$pv->id] ?? 'Option';
+                                                    $isSizeOpt = str_contains(strtolower($pvOptName), 'size');
+                                                @endphp
+                                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border {{ $isSizeOpt ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-purple-50 text-purple-700 border-purple-200' }}">
+                                                    {{ $pvOptName }}: {{ $pv->value }}
                                                 </span>
                                             @endforeach
                                             @foreach($pinnedVars as $pVar)
@@ -1617,8 +1627,12 @@
                                     @endif
                                     @if($pinnedVals->isNotEmpty() || $pinnedVars->isNotEmpty())
                                         @foreach($pinnedVals as $pv)
-                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-                                                Color: {{ $pv->value }}
+                                            @php
+                                                $pvOptName = $optionNameByValueId[$pv->id] ?? 'Option';
+                                                $isSizeOpt = str_contains(strtolower($pvOptName), 'size');
+                                            @endphp
+                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border {{ $isSizeOpt ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-purple-50 text-purple-700 border-purple-200' }}">
+                                                {{ $pvOptName }}: {{ $pv->value }}
                                             </span>
                                         @endforeach
                                         @foreach($pinnedVars as $pVar)

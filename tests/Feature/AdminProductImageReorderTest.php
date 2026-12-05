@@ -329,4 +329,54 @@ class AdminProductImageReorderTest extends TestCase
         $this->assertDatabaseHas('product_images', ['id' => $img0->id]);
         $this->assertDatabaseHas('product_images', ['id' => $img1->id]);
     }
+
+    public function test_pinned_image_badges_show_color_for_color_and_size_for_size(): void
+    {
+        $category = Category::create([
+            'name' => 'Suits ' . uniqid(),
+            'slug' => 'suits-' . uniqid(),
+            'is_visible' => true,
+        ]);
+
+        $product = Product::create([
+            'name' => 'Pinned Badge Product ' . uniqid(),
+            'slug' => 'pinned-badge-' . uniqid(),
+            'category_id' => $category->id,
+            'status' => ProductStatus::DRAFT,
+        ]);
+
+        $colorOpt = \App\Models\ProductOption::create([
+            'product_id' => $product->id,
+            'name' => 'Color',
+            'position' => 0,
+        ]);
+        $blueVal = \App\Models\ProductOptionValue::create([
+            'option_id' => $colorOpt->id,
+            'value' => 'Blue',
+            'position' => 0,
+        ]);
+
+        $sizeOpt = \App\Models\ProductOption::create([
+            'product_id' => $product->id,
+            'name' => 'Size',
+            'position' => 1,
+        ]);
+        $xlVal = \App\Models\ProductOptionValue::create([
+            'option_id' => $sizeOpt->id,
+            'value' => 'XL',
+            'position' => 0,
+        ]);
+
+        $img = $this->createImage($product->id, 'pinned_' . uniqid() . '.webp', 0, 'Pinned');
+        \App\Models\ProductImageOptionValue::create(['image_id' => $img->id, 'option_value_id' => $blueVal->id]);
+        \App\Models\ProductImageOptionValue::create(['image_id' => $img->id, 'option_value_id' => $xlVal->id]);
+
+        $res = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->get("/admin/catalog/products/{$product->id}/edit?tab=media");
+
+        $res->assertOk();
+        $res->assertSee('Color: Blue');
+        $res->assertSee('Size: XL');
+        $res->assertDontSee('Color: XL');
+    }
 }
