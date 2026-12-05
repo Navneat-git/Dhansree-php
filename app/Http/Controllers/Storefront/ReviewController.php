@@ -103,16 +103,59 @@ class ReviewController extends Controller
     }
 
     /**
-     * Public paginated reviews for a product.
+     * Public paginated reviews for a product (HTML page for shoppers, JSON for API/AJAX).
      */
-    public function productReviews(Request $request, string $slug): JsonResponse
+    public function productReviews(Request $request, string $slug): JsonResponse|View
     {
-        $product = Product::where('slug', $slug)->firstOrFail();
+        $product = Product::with(['category.parent', 'primaryImage', 'variants'])
+            ->where('slug', $slug)
+            ->firstOrFail();
+
         $page = max(1, (int) $request->query('page', 1));
+        $perPage = max(1, min(25, (int) $request->query('per_page', ReviewService::REVIEWS_PAGE_SIZE)));
+        $rawRating = $request->query('rating');
+        $ratingFilter = ($rawRating !== null && $rawRating !== '' && is_numeric($rawRating))
+            ? (int) $rawRating
+            : null;
+        if ($ratingFilter !== null && ($ratingFilter < 1 || $ratingFilter > 5)) {
+            $ratingFilter = null;
+        }
 
-        $data = $this->reviewService->publicForProduct($product->id, $page);
+        $data = $this->reviewService->publicForProduct($product->id, $page, $perPage, $ratingFilter);
 
-        return ApiResponse::success($data);
+        if ($request->expectsJson()) {
+            return ApiResponse::success($data);
+        }
+
+        $catalogService = app(\App\Services\Storefront\CatalogBrowsingService::class);
+        $customerReviewState = null;
+        if (auth('customer')->check()) {
+            /** @var Customer $loggedCustomer */
+            $loggedCustomer = auth('customer')->user();
+            $customerReviewState = $this->reviewService->customerProductReviewState($loggedCustomer, $product->id);
+        }
+
+        $store = \App\Models\StoreSettings::current();
+        $totalReviews = $data['summary']['count'] ?? $data['total_items'];
+
+        return view('store.product-reviews', [
+            'product' => $product,
+            'store' => $store,
+            'reviewSummary' => $data['summary'],
+            'reviews' => $data['reviews'],
+            'totalFiltered' => $data['total_items'],
+            'currentPage' => $data['current_page'],
+            'lastPage' => $data['last_page'],
+            'perPage' => $perPage,
+            'ratingFilter' => $ratingFilter,
+            'customerReviewState' => $customerReviewState,
+            'quickLinksData' => $catalogService->resolveQuickLinksForProduct($product) ?? $catalogService->resolveGlobalQuickLinks(),
+            'faqs' => $catalogService->resolveFaqsForProduct($product),
+            'bottomSeoData' => $product->category ? $catalogService->resolveBottomContentForCategory($product->category) : null,
+            'seoImage' => $product->primary_image_url,
+            'seoTitle' => "Customer Reviews & Ratings ({$totalReviews}) — {$product->name} | Dhansree",
+            'seoDescription' => "Read verified customer reviews and ratings for {$product->name} at Dhansree Trends. Real feedback on fabric quality, sizing, fit, and delivery.",
+        ]);
     }
 
     /**

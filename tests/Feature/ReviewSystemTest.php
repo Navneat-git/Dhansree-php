@@ -575,4 +575,97 @@ class ReviewSystemTest extends TestCase
         $afterApprove->assertSee('Awesome handblock print');
         $afterApprove->assertSee('Neha Gupta');
     }
+
+    public function test_product_detail_page_shows_only_five_reviews_and_links_to_reviews_page(): void
+    {
+        for ($i = 1; $i <= 12; $i++) {
+            Review::create([
+                'product_id' => $this->product->id,
+                'customer_id' => null,
+                'reviewer_name' => "Customer {$i}",
+                'reviewer_email' => "customer{$i}@example.com",
+                'rating' => 5,
+                'title' => "Headline Number {$i} Unique",
+                'body' => "Detailed review feedback number {$i} for this ethnic outfit.",
+                'status' => ReviewStatus::APPROVED,
+                'is_verified_purchase' => true,
+                'published_at' => now()->subHours(13 - $i),
+                'moderated_at' => now()->subHours(13 - $i),
+                'moderated_by_admin_user_id' => $this->admin->id,
+            ]);
+        }
+
+        $response = $this->get('/product/' . $this->product->slug);
+        $response->assertStatus(200);
+
+        // Ensure outer wrapper uses max-w-7xl without being overridden by max-w-full
+        $response->assertSee('max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-8 md:py-12 w-full overflow-x-clip', false);
+        $response->assertDontSee('py-8 md:py-12 w-full max-w-full', false);
+
+        // Top 5 newest reviews (#12 down to #8) appear on detail page
+        for ($i = 8; $i <= 12; $i++) {
+            $response->assertSee("Headline Number {$i} Unique");
+        }
+
+        // Older reviews (#1 down to #7) must NOT bloat the detail page
+        for ($i = 1; $i <= 7; $i++) {
+            $response->assertDontSee("Headline Number {$i} Unique");
+        }
+
+        $response->assertSee('View All 12 Reviews');
+        $response->assertSee('/product/' . $this->product->slug . '/reviews');
+    }
+
+    public function test_dedicated_product_reviews_page_paginates_filters_and_preserves_json_api(): void
+    {
+        for ($i = 1; $i <= 12; $i++) {
+            Review::create([
+                'product_id' => $this->product->id,
+                'customer_id' => null,
+                'reviewer_name' => "Reviewer {$i}",
+                'reviewer_email' => "reviewer{$i}@example.com",
+                'rating' => $i <= 2 ? 4 : 5,
+                'title' => "Review Entry {$i} Marker",
+                'body' => "Feedback text for review entry {$i} on dedicated reviews page.",
+                'status' => ReviewStatus::APPROVED,
+                'is_verified_purchase' => true,
+                'published_at' => now()->subHours(13 - $i),
+                'moderated_at' => now()->subHours(13 - $i),
+                'moderated_by_admin_user_id' => $this->admin->id,
+            ]);
+        }
+
+        // Page 1 shows 10 newest reviews (#12 down to #3)
+        $page1 = $this->get('/product/' . $this->product->slug . '/reviews');
+        $page1->assertStatus(200);
+        for ($i = 3; $i <= 12; $i++) {
+            $page1->assertSee("Review Entry {$i} Marker");
+        }
+        $page1->assertDontSee('Review Entry 2 Marker');
+        $page1->assertDontSee('Review Entry 1 Marker');
+
+        // Page 2 shows remaining 2 older reviews (#2 and #1)
+        $page2 = $this->get('/product/' . $this->product->slug . '/reviews?page=2');
+        $page2->assertStatus(200);
+        $page2->assertSee('Review Entry 2 Marker');
+        $page2->assertSee('Review Entry 1 Marker');
+        $page2->assertDontSee('Review Entry 12 Marker');
+
+        // Star rating filter (?rating=4) shows only the 4-star reviews (#1 and #2)
+        $filtered = $this->get('/product/' . $this->product->slug . '/reviews?rating=4');
+        $filtered->assertStatus(200);
+        $filtered->assertSee('Review Entry 2 Marker');
+        $filtered->assertSee('Review Entry 1 Marker');
+        $filtered->assertDontSee('Review Entry 12 Marker');
+
+        // JSON requests preserve API output format
+        $jsonRes = $this->getJson('/product/' . $this->product->slug . '/reviews');
+        $jsonRes->assertStatus(200)
+            ->assertJsonPath('data.total_items', 12)
+            ->assertJsonPath('data.current_page', 1)
+            ->assertJsonPath('data.last_page', 2)
+            ->assertJsonPath('data.per_page', 10)
+            ->assertJsonCount(10, 'data.reviews');
+    }
 }
+

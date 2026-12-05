@@ -79,12 +79,16 @@ class ReviewService
     /**
      * Get paginated approved reviews for storefront product page.
      */
-    public function publicForProduct(int $productId, int $page = 1, int $perPage = self::REVIEWS_PAGE_SIZE): array
+    public function publicForProduct(int $productId, int $page = 1, int $perPage = self::REVIEWS_PAGE_SIZE, ?int $ratingFilter = null): array
     {
         $query = Review::query()
             ->with(['customer:id,name', 'orderItem:id,variant_title'])
             ->where('product_id', $productId)
             ->where('status', ReviewStatus::APPROVED)
+            ->when(
+                $ratingFilter !== null && $ratingFilter >= self::REVIEW_MIN_RATING && $ratingFilter <= self::REVIEW_MAX_RATING,
+                fn($q) => $q->where('rating', $ratingFilter)
+            )
             ->orderByDesc('published_at')
             ->orderByDesc('id');
 
@@ -114,6 +118,7 @@ class ReviewService
             'total_items' => $paginator->total(),
             'current_page' => $paginator->currentPage(),
             'last_page' => $paginator->lastPage(),
+            'per_page' => $perPage,
         ];
     }
 

@@ -332,7 +332,7 @@
 
 @include('store.partials.quick-links')
 
-<div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-8 md:py-12 w-full max-w-full overflow-hidden"
+<div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-8 md:py-12 w-full overflow-x-clip"
      x-data="{
         allImages: @js($preparedImages),
         isBedsheetMode: {{ ($isBedsheet || $isDesignVariant) ? 'true' : 'false' }},
@@ -1454,13 +1454,20 @@
                 reviewTitle: @js((string) old('title', '')),
                 reviewBody: @js((string) old('body', ''))
              }">
-        <div class="space-y-8">
+        <div class="max-w-6xl mx-auto space-y-6">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                     <p class="text-xs uppercase tracking-widest text-gold-600 font-semibold">Verified Feedback</p>
-                    <h2 class="font-serif text-3xl text-maroon-800 font-normal">Customer Reviews</h2>
+                    <h2 class="font-serif text-2xl sm:text-3xl text-maroon-800 font-normal">Customer Reviews &amp; Ratings</h2>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                    @if(!empty($reviewSummary) && ($reviewsTotal ?? 0) > 0)
+                        <a href="{{ route('store.product.reviews', $product->slug) }}"
+                           class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-ivory text-maroon-800 border border-light-gold text-xs font-semibold transition-colors">
+                            <span>All {{ $reviewsTotal }} Reviews</span>
+                            <span aria-hidden="true">&rarr;</span>
+                        </a>
+                    @endif
                     @if(auth('customer')->check())
                         @if($eligibleOrderItem)
                             <button type="button"
@@ -1508,86 +1515,113 @@
             @endif
 
             @if(!empty($reviewSummary))
-                <!-- Rating Breakdown Grid -->
-                <div class="grid grid-cols-1 md:grid-cols-12 gap-6 p-6 sm:p-8 rounded-3xl bg-white border border-light-gold shadow-xs items-center">
-                    <div class="md:col-span-4 text-center md:border-r md:border-light-gold/80 md:pr-6 space-y-2">
-                        <div class="font-serif text-5xl font-bold text-maroon-800">
-                            {{ number_format($reviewSummary['average'], 1) }}
-                        </div>
-                        <div class="flex items-center justify-center text-amber-400 text-lg">
-                            @for($i = 1; $i <= 5; $i++)
-                                <span>{{ $i <= round($reviewSummary['average']) ? '★' : '☆' }}</span>
-                            @endfor
-                        </div>
-                        <div class="text-xs text-rich-black/60 font-medium">
-                            Based on {{ $reviewSummary['count'] }} {{ Str::plural('rating', $reviewSummary['count']) }}
-                        </div>
-                    </div>
-
-                    <!-- Breakdown Bars -->
-                    <div class="md:col-span-8 space-y-2">
-                        @foreach([5, 4, 3, 2, 1] as $star)
-                            @php
-                                $starCount = $reviewSummary['breakdown'][$star] ?? 0;
-                                $percentage = $reviewSummary['count'] > 0 ? round(($starCount / $reviewSummary['count']) * 100) : 0;
-                            @endphp
-                            <div class="flex items-center gap-3 text-xs">
-                                <span class="w-12 text-rich-black/70 shrink-0 font-medium">{{ $star }} Stars</span>
-                                <div class="flex-1 h-2.5 rounded-full bg-slate-100 overflow-hidden">
-                                    <div class="h-full bg-amber-400 rounded-full transition-all duration-500" style="width: {{ $percentage }}%"></div>
-                                </div>
-                                <span class="w-10 text-right text-rich-black/50 tabular-nums shrink-0">{{ $starCount }}</span>
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+                    <!-- Left Sticky Rating Summary Scorecard -->
+                    <aside class="lg:col-span-4 lg:sticky lg:top-28 bg-white rounded-2xl border border-light-gold p-6 shadow-xs space-y-5">
+                        <div class="text-center pb-4 border-b border-light-gold/60 space-y-1.5">
+                            <div class="font-serif text-5xl font-bold text-maroon-800">
+                                {{ number_format($reviewSummary['average'], 1) }}
                             </div>
-                        @endforeach
-                    </div>
-                </div>
-
-                <!-- Reviews List -->
-                <div class="space-y-4">
-                    @foreach($initialReviews as $rev)
-                        <div class="p-6 rounded-2xl bg-white border border-light-gold/60 space-y-3">
-                            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                                <div class="flex items-center gap-3">
-                                    <div class="w-8 h-8 rounded-full bg-maroon-50 border border-maroon-200 text-maroon-800 font-bold text-xs flex items-center justify-center">
-                                        {{ mb_substr($rev['author_name'], 0, 1) }}
-                                    </div>
-                                    <div>
-                                        <div class="font-semibold text-xs text-rich-black">
-                                            {{ $rev['author_name'] }}
-                                        </div>
-                                        @if(!empty($rev['verified_purchase']))
-                                            <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                                                <svg class="w-3 h-3 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                                                Verified Purchase
-                                            </span>
-                                        @else
-                                            <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-rich-black/60 bg-cream px-2 py-0.5 rounded-full border border-light-gold">
-                                                Customer Feedback
-                                            </span>
-                                        @endif
-                                    </div>
-                                </div>
-                                <div class="text-[11px] text-rich-black/40">
-                                    {{ \Carbon\Carbon::parse($rev['published_at'])->format('d M Y') }}
-                                </div>
-                            </div>
-
-                            <div class="flex items-center gap-1 text-amber-400 text-sm">
+                            <div class="flex items-center justify-center text-amber-400 text-lg tracking-wide">
                                 @for($i = 1; $i <= 5; $i++)
-                                    <span>{{ $i <= $rev['rating'] ? '★' : '☆' }}</span>
+                                    <span>{{ $i <= round($reviewSummary['average']) ? '★' : '☆' }}</span>
                                 @endfor
-                                @if(!empty($rev['variant_title']))
-                                    <span class="text-xs text-rich-black/40 ml-2">Variant: {{ $rev['variant_title'] }}</span>
-                                @endif
                             </div>
-
-                            @if(!empty($rev['title']))
-                                <h3 class="font-bold text-rich-black text-sm">{{ $rev['title'] }}</h3>
-                            @endif
-
-                            <p class="text-xs text-rich-black/75 leading-relaxed whitespace-pre-line">{{ $rev['body'] }}</p>
+                            <div class="text-xs text-rich-black/60 font-medium">
+                                Based on {{ $reviewSummary['count'] }} {{ Str::plural('rating', $reviewSummary['count']) }}
+                            </div>
                         </div>
-                    @endforeach
+
+                        <!-- Clickable Star Breakdown Bars -->
+                        <div class="space-y-1.5">
+                            <p class="text-[11px] font-bold uppercase tracking-wider text-rich-black/55 mb-2">Rating Breakdown</p>
+                            @foreach([5, 4, 3, 2, 1] as $star)
+                                @php
+                                    $starCount = $reviewSummary['breakdown'][$star] ?? 0;
+                                    $percentage = $reviewSummary['count'] > 0 ? round(($starCount / $reviewSummary['count']) * 100) : 0;
+                                @endphp
+                                <a href="{{ route('store.product.reviews', ['slug' => $product->slug, 'rating' => $star]) }}"
+                                   class="flex items-center gap-2.5 text-xs px-2 py-1 rounded-lg hover:bg-ivory transition-colors group">
+                                    <span class="w-11 text-rich-black/75 group-hover:text-maroon-800 shrink-0 font-medium">{{ $star }} ★</span>
+                                    <div class="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                                        <div class="h-full bg-amber-400 rounded-full transition-all duration-500" style="width: {{ $percentage }}%"></div>
+                                    </div>
+                                    <span class="w-8 text-right text-rich-black/55 tabular-nums shrink-0">{{ $starCount }}</span>
+                                </a>
+                            @endforeach
+                        </div>
+
+                        @if(($reviewsTotal ?? 0) > count($initialReviews))
+                            <div class="pt-3 border-t border-light-gold/60">
+                                <a href="{{ route('store.product.reviews', $product->slug) }}"
+                                   class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-maroon-800 hover:bg-maroon-900 text-white text-xs font-semibold shadow-xs transition-colors">
+                                    <span>View All {{ $reviewsTotal }} Reviews</span>
+                                    <span aria-hidden="true">&rarr;</span>
+                                </a>
+                            </div>
+                        @endif
+                    </aside>
+
+                    <!-- Right Column: Up to 5 Recent Reviews + Pagination / Dedicated Reviews Link -->
+                    <div class="lg:col-span-8 space-y-4">
+                        <div class="flex items-center justify-between text-xs text-rich-black/60 px-1">
+                            <span>
+                                Showing <strong>1&ndash;{{ count($initialReviews) }}</strong> of <strong>{{ $reviewsTotal }}</strong> verified {{ Str::plural('review', $reviewsTotal) }}
+                            </span>
+                            @if(($reviewsTotal ?? 0) > count($initialReviews))
+                                <a href="{{ route('store.product.reviews', $product->slug) }}" class="text-maroon-800 font-semibold hover:underline">
+                                    See all &rarr;
+                                </a>
+                            @endif
+                        </div>
+
+                        <div class="space-y-3.5">
+                            @foreach($initialReviews as $rev)
+                                @include('store.partials.review-card', ['rev' => $rev])
+                            @endforeach
+                        </div>
+
+                        @if(($reviewsTotal ?? 0) > count($initialReviews))
+                            @php
+                                $dedicatedTotalPages = max(1, (int) ceil(($reviewsTotal ?? 0) / 10));
+                            @endphp
+                            <div class="border-light-gold/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white rounded-2xl border p-4 sm:p-5 shadow-2xs">
+                                @if($dedicatedTotalPages > 1)
+                                    <div class="flex items-center flex-wrap gap-1.5">
+                                        <span class="text-[11px] font-semibold text-rich-black/55 mr-1">Pages:</span>
+                                        <span class="px-3 py-1.5 rounded-lg bg-maroon-800 text-white text-xs font-bold">1</span>
+                                        @for($p = 2; $p <= min($dedicatedTotalPages, 4); $p++)
+                                            <a href="{{ route('store.product.reviews', ['slug' => $product->slug, 'page' => $p]) }}"
+                                               class="px-3 py-1.5 rounded-lg border border-light-gold bg-white hover:bg-ivory text-rich-black text-xs font-semibold transition-colors">
+                                                {{ $p }}
+                                            </a>
+                                        @endfor
+                                        @if($dedicatedTotalPages > 4)
+                                            <span class="px-1.5 text-xs text-rich-black/40">&hellip;</span>
+                                            <a href="{{ route('store.product.reviews', ['slug' => $product->slug, 'page' => $dedicatedTotalPages]) }}"
+                                               class="px-3 py-1.5 rounded-lg border border-light-gold bg-white hover:bg-ivory text-rich-black text-xs font-semibold transition-colors">
+                                                {{ $dedicatedTotalPages }}
+                                            </a>
+                                        @endif
+                                        <a href="{{ route('store.product.reviews', ['slug' => $product->slug, 'page' => 2]) }}"
+                                           class="px-3 py-1.5 rounded-lg border border-light-gold bg-white hover:bg-ivory text-maroon-800 text-xs font-semibold transition-colors ml-1">
+                                            Next &rarr;
+                                        </a>
+                                    </div>
+                                @else
+                                    <p class="text-xs text-rich-black/65">
+                                        Showing top <strong>{{ count($initialReviews) }}</strong> of <strong>{{ $reviewsTotal }}</strong> verified customer reviews.
+                                    </p>
+                                @endif
+
+                                <a href="{{ route('store.product.reviews', $product->slug) }}"
+                                   class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-maroon-800 hover:bg-maroon-900 text-white text-xs font-semibold shadow-xs transition-colors shrink-0">
+                                    <span>View All {{ $reviewsTotal }} Reviews &amp; Ratings</span>
+                                    <span aria-hidden="true">&rarr;</span>
+                                </a>
+                            </div>
+                        @endif
+                    </div>
                 </div>
             @else
                 <div class="p-8 text-center rounded-2xl bg-white border border-light-gold/60 space-y-3">
