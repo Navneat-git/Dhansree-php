@@ -637,6 +637,9 @@
   .left-6 {
     left: calc(var(--spacing) * 6);
   }
+  .left-10 {
+    left: calc(var(--spacing) * 10);
+  }
   .left-12 {
     left: calc(var(--spacing) * 12);
   }
@@ -3508,6 +3511,12 @@
   .bg-rose-50 {
     background-color: var(--color-rose-50);
   }
+  .bg-rose-50\/20 {
+    background-color: color-mix(in srgb, oklch(96.9% 0.015 12.422) 20%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-rose-50) 20%, transparent);
+    }
+  }
   .bg-rose-50\/40 {
     background-color: color-mix(in srgb, oklch(96.9% 0.015 12.422) 40%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
@@ -5044,6 +5053,9 @@
   .text-blue-950 {
     color: var(--color-blue-950);
   }
+  .text-current {
+    color: currentcolor;
+  }
   .text-cyan-800 {
     color: var(--color-cyan-800);
   }
@@ -5753,6 +5765,18 @@
   .ring-rose-400 {
     --tw-ring-color: var(--color-rose-400);
   }
+  .ring-rose-500\/25 {
+    --tw-ring-color: color-mix(in srgb, oklch(64.5% 0.246 16.439) 25%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --tw-ring-color: color-mix(in oklab, var(--color-rose-500) 25%, transparent);
+    }
+  }
+  .ring-rose-500\/30 {
+    --tw-ring-color: color-mix(in srgb, oklch(64.5% 0.246 16.439) 30%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --tw-ring-color: color-mix(in oklab, var(--color-rose-500) 30%, transparent);
+    }
+  }
   .ring-rose-600\/20 {
     --tw-ring-color: color-mix(in srgb, oklch(58.6% 0.253 17.585) 20%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
@@ -5975,6 +5999,9 @@
     }
     .group-hover\:border-maroon-800:is(:where(.group):hover *) {
       border-color: var(--color-maroon-800);
+    }
+    .group-hover\:border-slate-400:is(:where(.group):hover *) {
+      border-color: var(--color-slate-400);
     }
     .group-hover\:bg-black\/40:is(:where(.group):hover *) {
       background-color: color-mix(in srgb, #000 40%, transparent);
@@ -7290,6 +7317,9 @@
   }
   .disabled\:opacity-40:disabled {
     opacity: 40%;
+  }
+  .disabled\:opacity-45:disabled {
+    opacity: 45%;
   }
   .disabled\:opacity-50:disabled {
     opacity: 50%;

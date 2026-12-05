@@ -272,6 +272,7 @@ Route::prefix('admin')->group(function () {
 
             // Images
             Route::post('/{product}/images', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'uploadImage'])->name('upload-image');
+            Route::delete('/{product}/images/bulk', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'bulkDeleteImages'])->name('bulk-delete-images');
 
             // Attributes
             Route::post('/{product}/attributes', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'updateAttributes'])->name('update-attributes');

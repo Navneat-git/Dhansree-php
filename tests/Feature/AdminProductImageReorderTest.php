@@ -27,6 +27,7 @@ class AdminProductImageReorderTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withCredentials();
 
         $role = AdminRole::firstOrCreate(
             ['code' => 'SUPER_ADMIN'],
@@ -233,5 +234,99 @@ class AdminProductImageReorderTest extends TestCase
         $this->assertNotFalse($posB, "Key B {$keyB} should be in HTML");
         // photo_beta should appear BEFORE photo_alpha in the storefront HTML
         $this->assertLessThan($posA, $posB, 'Reordered image (Beta) must appear before Alpha on storefront');
+    }
+
+    public function test_admin_can_bulk_delete_selected_images_and_single_delete_via_json_without_reload(): void
+    {
+        $category = Category::create([
+            'name' => 'Ethnic ' . uniqid(),
+            'slug' => 'ethnic-' . uniqid(),
+            'is_visible' => true,
+        ]);
+
+        $product = Product::create([
+            'name' => 'Bulk Media Product ' . uniqid(),
+            'slug' => 'bulk-media-' . uniqid(),
+            'category_id' => $category->id,
+            'status' => ProductStatus::DRAFT,
+        ]);
+
+        $img0 = $this->createImage($product->id, 'bulk_0_' . uniqid() . '.webp', 0, 'Img 0');
+        $img1 = $this->createImage($product->id, 'bulk_1_' . uniqid() . '.webp', 1, 'Img 1');
+        $img2 = $this->createImage($product->id, 'bulk_2_' . uniqid() . '.webp', 2, 'Img 2');
+        $img3 = $this->createImage($product->id, 'bulk_3_' . uniqid() . '.webp', 3, 'Img 3');
+
+        // Edit page renders multi-select gallery controls
+        $editPage = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->get("/admin/catalog/products/{$product->id}/edit?tab=media");
+        $editPage->assertOk();
+        $editPage->assertSee('productGalleryManager', false);
+        $editPage->assertSee('Delete Selected');
+        $editPage->assertSee('Select All');
+
+        // 1. Bulk delete img0 and img2 via JSON
+        $bulkRes = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->deleteJson("/admin/catalog/products/{$product->id}/images/bulk", [
+                'image_ids' => [$img0->id, $img2->id],
+            ]);
+
+        $bulkRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('remaining_count', 2)
+            ->assertJsonCount(2, 'deleted_ids');
+
+        $this->assertDatabaseMissing('product_images', ['id' => $img0->id]);
+        $this->assertDatabaseMissing('product_images', ['id' => $img2->id]);
+
+        // Remaining images must be re-sequenced to 0 and 1
+        $img1->refresh();
+        $img3->refresh();
+        $this->assertEquals(0, $img1->position);
+        $this->assertEquals(1, $img3->position);
+
+        // 2. Single delete via JSON (prevents page reload / scroll reset in browser)
+        $singleRes = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->deleteJson("/admin/catalog/images/{$img1->id}");
+
+        $singleRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('remaining_count', 1)
+            ->assertJsonPath('deleted_ids.0', $img1->id);
+
+        $this->assertDatabaseMissing('product_images', ['id' => $img1->id]);
+        $img3->refresh();
+        $this->assertEquals(0, $img3->position);
+    }
+
+    public function test_active_product_prevents_bulk_deleting_all_images(): void
+    {
+        $category = Category::create([
+            'name' => 'Active Media Cat ' . uniqid(),
+            'slug' => 'active-media-' . uniqid(),
+            'is_visible' => true,
+        ]);
+
+        $product = Product::create([
+            'name' => 'Active Media Product ' . uniqid(),
+            'slug' => 'active-media-' . uniqid(),
+            'category_id' => $category->id,
+            'status' => ProductStatus::ACTIVE,
+            'published_at' => now(),
+        ]);
+
+        $img0 = $this->createImage($product->id, 'act_0_' . uniqid() . '.webp', 0, 'Active 0');
+        $img1 = $this->createImage($product->id, 'act_1_' . uniqid() . '.webp', 1, 'Active 1');
+
+        // Selecting ALL images of an ACTIVE product should return 422 and keep both images intact
+        $res = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->deleteJson("/admin/catalog/products/{$product->id}/images/bulk", [
+                'image_ids' => [$img0->id, $img1->id],
+            ]);
+
+        $res->assertStatus(422)
+            ->assertJsonPath('success', false);
+
+        $this->assertDatabaseHas('product_images', ['id' => $img0->id]);
+        $this->assertDatabaseHas('product_images', ['id' => $img1->id]);
     }
 }

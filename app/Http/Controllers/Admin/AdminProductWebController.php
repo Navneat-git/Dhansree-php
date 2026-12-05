@@ -686,20 +686,86 @@ class AdminProductWebController extends Controller
     }
 
     /**
-     * Delete product image.
+     * Delete product image (supports AJAX JSON to avoid page reload / scroll reset, or redirect fallback).
      */
-    public function deleteImage(Request $request, ProductImage $image): RedirectResponse
+    public function deleteImage(Request $request, ProductImage $image): RedirectResponse|JsonResponse
     {
         $adminUser = $request->attributes->get('admin_user');
         $productId = $image->product_id;
+        $deletedId = $image->id;
 
         try {
             $this->imageService->deleteImage($image, $adminUser?->id, $request);
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Product image deleted.',
+                    'deleted_ids' => [$deletedId],
+                    'remaining_count' => ProductImage::where('product_id', $productId)->count(),
+                ]);
+            }
+
             return redirect()->route('admin.products.edit', ['product' => $productId, 'tab' => 'media'])
                 ->with('active_tab', 'media')
                 ->with('success', 'Product image deleted.');
         } catch (Throwable $e) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
+
             return redirect()->route('admin.products.edit', ['product' => $productId, 'tab' => 'media'])
+                ->with('active_tab', 'media')
+                ->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * Bulk delete multiple product images at once without losing scroll position.
+     */
+    public function bulkDeleteImages(Request $request, Product $product): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'image_ids' => ['required', 'array', 'min:1'],
+            'image_ids.*' => ['integer', 'min:1'],
+        ]);
+
+        $adminUser = $request->attributes->get('admin_user');
+
+        try {
+            $deletedIds = $this->imageService->bulkDeleteImages(
+                $product,
+                $validated['image_ids'],
+                $adminUser?->id,
+                $request
+            );
+            $count = count($deletedIds);
+            $msg = $count . ' product ' . \Illuminate\Support\Str::plural('image', $count) . ' deleted.';
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => $msg,
+                    'deleted_ids' => $deletedIds,
+                    'remaining_count' => ProductImage::where('product_id', $product->id)->count(),
+                ]);
+            }
+
+            return redirect()->route('admin.products.edit', ['product' => $product->id, 'tab' => 'media'])
+                ->with('active_tab', 'media')
+                ->with('success', $msg);
+        } catch (Throwable $e) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
+
+            return redirect()->route('admin.products.edit', ['product' => $product->id, 'tab' => 'media'])
                 ->with('active_tab', 'media')
                 ->with('error', $e->getMessage());
         }

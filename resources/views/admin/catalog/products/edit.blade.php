@@ -1471,12 +1471,54 @@
         </div>
 
         <!-- Images Grid -->
-        <div class="rounded-xl border border-slate-200/80 bg-white shadow-xs p-6 space-y-4">
-            <div class="border-b border-slate-200/80 pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div id="product-gallery"
+             class="rounded-xl border border-slate-200/80 bg-white shadow-xs p-6 space-y-4"
+             x-data="productGalleryManager({
+                 initialIds: @js($product->images->pluck('id')->values()->all()),
+                 bulkDeleteUrl: @js(route('admin.products.bulk-delete-images', $product)),
+                 csrfToken: @js(csrf_token())
+             })">
+            <div class="border-b border-slate-200/80 pb-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div>
-                    <h2 class="text-base font-bold text-slate-900">Product Gallery ({{ $product->images->count() }})</h2>
-                    <p class="text-xs text-slate-500">Position #0 is the primary storefront photo &bull; Use ▲/▼ arrows to reorder photos on the storefront &bull; Click "Pin to Color / Edit Alt" to choose color assignment.</p>
+                    <h2 class="text-base font-bold text-slate-900">
+                        Product Gallery (<span x-text="remainingCount">{{ $product->images->count() }}</span>)
+                    </h2>
+                    <p class="text-xs text-slate-500">
+                        Position #0 is the primary storefront photo &bull; Click photos or checkboxes to multi-select &amp; bulk delete without losing your scroll position.
+                    </p>
                 </div>
+
+                <div class="flex flex-wrap items-center gap-2 shrink-0" x-show="remainingCount > 0">
+                    <button type="button"
+                            @click="toggleSelectAll()"
+                            class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer">
+                        <span x-text="allSelected ? 'Clear Selection' : 'Select All (' + remainingCount + ')'">Select All</span>
+                    </button>
+
+                    <span x-show="selectedIds.length > 0"
+                          x-cloak
+                          class="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold tabular-nums"
+                          x-text="selectedIds.length + ' selected'"></span>
+
+                    <button type="button"
+                            @click="deleteSelected()"
+                            :disabled="selectedIds.length === 0 || isDeleting"
+                            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                        </svg>
+                        <span x-text="isDeleting ? 'Deleting...' : ('Delete Selected' + (selectedIds.length > 0 ? ' (' + selectedIds.length + ')' : ''))">Delete Selected</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Inline Status Alert (No Page Reload Required) -->
+            <div x-show="statusMessage"
+                 x-cloak
+                 class="p-3 rounded-lg border text-xs font-medium flex items-center justify-between gap-2"
+                 :class="statusType === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'">
+                <span x-text="statusMessage"></span>
+                <button type="button" @click="statusMessage = ''" class="text-current opacity-60 hover:opacity-100 text-sm leading-none">&times;</button>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -1487,16 +1529,33 @@
                         $pinnedVars = $product->variants->whereIn('id', $pinnedVariantIds);
                         $pinnedVals = $product->options->flatMap->values->whereIn('id', $pinnedOptionValueIds);
                     @endphp
-                    <div class="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5 relative flex flex-col justify-between shadow-2xs hover:shadow-xs transition-shadow"
+                    <div data-gallery-card="{{ $img->id }}"
+                         x-show="!isDeleted({{ $img->id }})"
+                         class="rounded-xl border p-3 space-y-2.5 relative flex flex-col justify-between shadow-2xs hover:shadow-xs transition-all"
+                         :class="isSelected({{ $img->id }}) ? 'border-rose-500 ring-2 ring-rose-500/25 bg-rose-50/20' : 'border-slate-200 bg-white'"
                          x-data="{ editModal: false }">
                         <div class="space-y-2">
-                            <div class="aspect-square rounded-lg overflow-hidden bg-slate-100 relative border border-slate-200">
+                            <div @click="toggleSelect({{ $img->id }})"
+                                 class="aspect-square rounded-lg overflow-hidden bg-slate-100 relative border border-slate-200 cursor-pointer group">
                                 <img src="{{ $img->url }}" alt="{{ $img->alt_text }}" class="w-full h-full object-contain">
-                                @if($img->is_primary)
-                                    <span class="absolute top-2 left-2 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500 text-slate-950 shadow-xs">
-                                        PRIMARY
-                                    </span>
-                                @endif
+
+                                <!-- Multi-select Checkbox -->
+                                <label @click.stop
+                                       class="absolute top-2 left-2 z-20 inline-flex items-center justify-center p-1 rounded-md bg-white/95 backdrop-blur-xs border shadow-xs cursor-pointer transition-colors"
+                                       :class="isSelected({{ $img->id }}) ? 'border-rose-500 ring-2 ring-rose-500/30' : 'border-slate-300 group-hover:border-slate-400'"
+                                       title="Select image for bulk delete">
+                                    <input type="checkbox"
+                                           value="{{ $img->id }}"
+                                           :checked="isSelected({{ $img->id }})"
+                                           @change="toggleSelect({{ $img->id }})"
+                                           class="size-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer">
+                                </label>
+
+                                <span data-primary-badge
+                                      class="absolute top-2 left-10 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500 text-slate-950 shadow-xs {{ $img->is_primary ? '' : 'hidden' }}">
+                                    PRIMARY
+                                </span>
+
                                 @if($img->is_actual_product_image)
                                     <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded text-[9px] font-bold shadow-xs border flex items-center gap-1"
                                           style="background-color: #FBFAF8; color: #580000; border-color: #B08858;">
@@ -1508,9 +1567,9 @@
                                 @endif
 
                                 <!-- Quick Reorder Pill on Thumbnail -->
-                                <div class="absolute bottom-2 left-2 flex items-center bg-black/75 backdrop-blur-xs rounded-md shadow-xs overflow-hidden border border-white/20 text-white z-10">
+                                <div @click.stop class="absolute bottom-2 left-2 flex items-center bg-black/75 backdrop-blur-xs rounded-md shadow-xs overflow-hidden border border-white/20 text-white z-10">
                                     @if(!$loop->first)
-                                        <form method="POST" action="{{ route('admin.images.move', ['image' => $img, 'direction' => 'up']) }}" class="inline">
+                                        <form method="POST" action="{{ route('admin.images.move', ['image' => $img, 'direction' => 'up']) }}" class="inline" @submit="saveScrollPosition()">
                                             @csrf
                                             <button type="submit" title="Move Up / Earlier (▲)" class="px-2 py-1 hover:bg-white/30 text-white transition-colors flex items-center justify-center font-bold text-xs leading-none cursor-pointer">
                                                 ▲
@@ -1523,7 +1582,7 @@
                                     @endif
                                     <div class="w-px h-3.5 bg-white/20"></div>
                                     @if(!$loop->last)
-                                        <form method="POST" action="{{ route('admin.images.move', ['image' => $img, 'direction' => 'down']) }}" class="inline">
+                                        <form method="POST" action="{{ route('admin.images.move', ['image' => $img, 'direction' => 'down']) }}" class="inline" @submit="saveScrollPosition()">
                                             @csrf
                                             <button type="submit" title="Move Down / Later (▼)" class="px-2 py-1 hover:bg-white/30 text-white transition-colors flex items-center justify-center font-bold text-xs leading-none cursor-pointer">
                                                 ▼
@@ -1536,7 +1595,7 @@
                                     @endif
                                 </div>
 
-                                <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded text-[9px] font-mono bg-black/60 text-white">
+                                <span data-pos-badge class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded text-[9px] font-mono bg-black/60 text-white">
                                     #{{ $img->position }}
                                 </span>
                             </div>
@@ -1589,7 +1648,7 @@
                                     <!-- Sequence Up/Down Arrows -->
                                     <div class="inline-flex items-center rounded border border-slate-200 bg-slate-50 overflow-hidden shadow-2xs">
                                         @if(!$loop->first)
-                                            <form method="POST" action="{{ route('admin.images.move', ['image' => $img, 'direction' => 'up']) }}" class="inline">
+                                            <form method="POST" action="{{ route('admin.images.move', ['image' => $img, 'direction' => 'up']) }}" class="inline" @submit="saveScrollPosition()">
                                                 @csrf
                                                 <button type="submit" title="Move Image Up (#{{ $img->position }} &rarr; #{{ $img->position - 1 }})" class="px-1.5 py-0.5 text-slate-700 hover:bg-slate-200 hover:text-slate-900 transition-colors font-bold text-xs leading-none cursor-pointer">
                                                     ▲
@@ -1602,7 +1661,7 @@
                                         @endif
                                         <div class="w-px h-3 bg-slate-200"></div>
                                         @if(!$loop->last)
-                                            <form method="POST" action="{{ route('admin.images.move', ['image' => $img, 'direction' => 'down']) }}" class="inline">
+                                            <form method="POST" action="{{ route('admin.images.move', ['image' => $img, 'direction' => 'down']) }}" class="inline" @submit="saveScrollPosition()">
                                                 @csrf
                                                 <button type="submit" title="Move Image Down (#{{ $img->position }} &rarr; #{{ $img->position + 1 }})" class="px-1.5 py-0.5 text-slate-700 hover:bg-slate-200 hover:text-slate-900 transition-colors font-bold text-xs leading-none cursor-pointer">
                                                     ▼
@@ -1616,7 +1675,7 @@
                                     </div>
 
                                     @if(!$img->is_primary)
-                                        <form method="POST" action="{{ route('admin.images.set-primary', $img) }}">
+                                        <form method="POST" action="{{ route('admin.images.set-primary', $img) }}" @submit="saveScrollPosition()">
                                             @csrf
                                             <button type="submit" class="font-semibold text-amber-700 hover:underline">
                                                 Make Primary
@@ -1627,10 +1686,14 @@
                                     @endif
                                 </div>
 
-                                <form method="POST" action="{{ route('admin.images.delete', $img) }}" onsubmit="return confirm('Delete this image?');">
+                                <form method="POST"
+                                      action="{{ route('admin.images.delete', $img) }}"
+                                      @submit.prevent="deleteSingle({{ $img->id }}, '{{ route('admin.images.delete', $img) }}')">
                                     @csrf
                                     @method('DELETE')
-                                    <button type="submit" class="font-semibold text-rose-600 hover:underline">
+                                    <button type="submit"
+                                            :disabled="isDeleting"
+                                            class="font-semibold text-rose-600 hover:underline disabled:opacity-45 cursor-pointer">
                                         Delete
                                     </button>
                                 </form>
@@ -1651,7 +1714,7 @@
                                     <button type="button" @click="editModal = false" class="text-slate-400 hover:text-slate-600 text-lg leading-none">&times;</button>
                                 </div>
 
-                                <form method="POST" action="{{ route('admin.images.update', $img) }}" class="space-y-4">
+                                <form method="POST" action="{{ route('admin.images.update', $img) }}" class="space-y-4" @submit="saveScrollPosition()">
                                     @csrf
                                     @method('PUT')
                                     <input type="hidden" name="tab" value="media">
@@ -1766,6 +1829,12 @@
                         No images uploaded yet. Products require at least 1 image to be published.
                     </div>
                 @endforelse
+
+                @if($product->images->isNotEmpty())
+                    <div x-show="remainingCount === 0" x-cloak class="col-span-full py-12 text-center text-slate-400">
+                        No images uploaded yet. Products require at least 1 image to be published.
+                    </div>
+                @endif
             </div>
         </div>
     </div>
@@ -2203,6 +2272,162 @@ function copyProductLink(url, btn) {
         }
         document.body.removeChild(textarea);
     }
+}
+
+function productGalleryManager(config) {
+    return {
+        allIds: (config.initialIds || []).map(Number),
+        selectedIds: [],
+        deletedIds: [],
+        remainingCount: (config.initialIds || []).length,
+        isDeleting: false,
+        statusMessage: '',
+        statusType: 'success',
+        bulkDeleteUrl: config.bulkDeleteUrl,
+        csrfToken: config.csrfToken,
+
+        init() {
+            const savedScroll = sessionStorage.getItem('dhansree_gallery_scroll');
+            if (savedScroll !== null) {
+                sessionStorage.removeItem('dhansree_gallery_scroll');
+                const y = parseInt(savedScroll, 10);
+                if (!Number.isNaN(y) && y > 0) {
+                    requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'instant' }));
+                }
+            }
+        },
+
+        saveScrollPosition() {
+            sessionStorage.setItem('dhansree_gallery_scroll', String(window.scrollY || window.pageYOffset || 0));
+        },
+
+        get activeIds() {
+            return this.allIds.filter(id => !this.deletedIds.includes(id));
+        },
+
+        get allSelected() {
+            const active = this.activeIds;
+            return active.length > 0 && active.every(id => this.selectedIds.includes(id));
+        },
+
+        isDeleted(id) {
+            return this.deletedIds.includes(Number(id));
+        },
+
+        isSelected(id) {
+            id = Number(id);
+            return !this.isDeleted(id) && this.selectedIds.includes(id);
+        },
+
+        toggleSelect(id) {
+            id = Number(id);
+            if (this.isDeleted(id)) return;
+            if (this.selectedIds.includes(id)) {
+                this.selectedIds = this.selectedIds.filter(item => item !== id);
+            } else {
+                this.selectedIds = [...this.selectedIds, id];
+            }
+        },
+
+        toggleSelectAll() {
+            if (this.allSelected) {
+                this.selectedIds = [];
+            } else {
+                this.selectedIds = [...this.activeIds];
+            }
+        },
+
+        recomputeBadges() {
+            this.$nextTick(() => {
+                const cards = this.$el.querySelectorAll('[data-gallery-card]');
+                let pos = 0;
+                cards.forEach((card) => {
+                    const cardId = Number(card.getAttribute('data-gallery-card'));
+                    if (this.deletedIds.includes(cardId)) return;
+
+                    const posBadge = card.querySelector('[data-pos-badge]');
+                    if (posBadge) posBadge.textContent = '#' + pos;
+
+                    const primaryBadge = card.querySelector('[data-primary-badge]');
+                    if (primaryBadge) {
+                        primaryBadge.classList.toggle('hidden', pos !== 0);
+                    }
+                    pos++;
+                });
+            });
+        },
+
+        applyDeletion(removedIds, message, serverRemainingCount) {
+            const removedSet = new Set((removedIds || []).map(Number));
+            this.deletedIds = [...new Set([...this.deletedIds, ...removedSet])];
+            this.selectedIds = this.selectedIds.filter(id => !removedSet.has(id));
+            this.remainingCount = (typeof serverRemainingCount === 'number')
+                ? serverRemainingCount
+                : this.activeIds.length;
+            this.statusType = 'success';
+            this.statusMessage = message || 'Deleted successfully.';
+            this.recomputeBadges();
+        },
+
+        async deleteSingle(id, url) {
+            if (this.isDeleting) return;
+            if (!confirm('Delete this image?')) return;
+
+            this.isDeleting = true;
+            this.statusMessage = '';
+            try {
+                const res = await fetch(url, {
+                    method: 'DELETE',
+                    headers: {
+                        'X-CSRF-TOKEN': this.csrfToken,
+                        'Accept': 'application/json',
+                    },
+                });
+                const payload = await res.json().catch(() => ({}));
+                if (!res.ok || payload.success === false) {
+                    throw new Error(payload.message || 'Failed to delete image.');
+                }
+                this.applyDeletion(payload.deleted_ids || [id], payload.message, payload.remaining_count);
+            } catch (err) {
+                this.statusType = 'error';
+                this.statusMessage = err.message || 'Failed to delete image.';
+            } finally {
+                this.isDeleting = false;
+            }
+        },
+
+        async deleteSelected() {
+            if (this.isDeleting || this.selectedIds.length === 0) return;
+            const count = this.selectedIds.length;
+            if (!confirm('Delete ' + count + ' selected image' + (count === 1 ? '' : 's') + '? This cannot be undone.')) {
+                return;
+            }
+
+            this.isDeleting = true;
+            this.statusMessage = '';
+            try {
+                const res = await fetch(this.bulkDeleteUrl, {
+                    method: 'DELETE',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': this.csrfToken,
+                        'Accept': 'application/json',
+                    },
+                    body: JSON.stringify({ image_ids: this.selectedIds }),
+                });
+                const payload = await res.json().catch(() => ({}));
+                if (!res.ok || payload.success === false) {
+                    throw new Error(payload.message || 'Failed to delete selected images.');
+                }
+                this.applyDeletion(payload.deleted_ids || this.selectedIds, payload.message, payload.remaining_count);
+            } catch (err) {
+                this.statusType = 'error';
+                this.statusMessage = err.message || 'Failed to delete selected images.';
+            } finally {
+                this.isDeleting = false;
+            }
+        },
+    };
 }
 </script>
 @endsection

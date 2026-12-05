@@ -140,34 +140,16 @@ class ProductImageService
 
             $storageKey = $image->storage_key;
             $productId = $image->product_id;
-            $deletedPos = $image->position;
+            $imageId = $image->id;
 
             // Delete links
-            ProductImageVariant::where('image_id', $image->id)->delete();
-            ProductImageOptionValue::where('image_id', $image->id)->delete();
+            ProductImageVariant::where('image_id', $imageId)->delete();
+            ProductImageOptionValue::where('image_id', $imageId)->delete();
 
             $image->delete();
 
-            // Re-sequence remaining images
-            $remaining = ProductImage::where('product_id', $productId)
-                ->orderBy('position')
-                ->get();
-            foreach ($remaining as $idx => $remImg) {
-                if ($remImg->position !== $idx) {
-                    $remImg->update(['position' => $idx]);
-                }
-            }
-
-            // Delete physical file
-            Storage::disk('public')->delete('media/' . $storageKey);
-
-            $extraDir = config('store.media_local_directory');
-            if ($extraDir) {
-                $targetFile = rtrim($extraDir, '/') . '/' . ltrim($storageKey, '/');
-                if (file_exists($targetFile)) {
-                    @unlink($targetFile);
-                }
-            }
+            $this->resequenceImages($productId);
+            $this->deletePhysicalImageFile($storageKey);
 
             if ($adminUserId) {
                 AuditLogger::log(
@@ -175,12 +157,111 @@ class ProductImageService
                     AuditActorType::ADMIN,
                     actorAdminUserId: $adminUserId,
                     entityType: 'product_image',
-                    entityId: $image->id,
+                    entityId: $imageId,
                     metadata: ['product_id' => $productId],
                     request: $request
                 );
             }
         });
+    }
+
+    /**
+     * Bulk delete multiple images of a product inside a single transaction.
+     *
+     * @param array<int|string> $imageIds
+     * @return int[] Deleted image IDs
+     */
+    public function bulkDeleteImages(Product $product, array $imageIds, ?int $adminUserId = null, ?Request $request = null): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $imageIds),
+            fn(int $id) => $id > 0
+        )));
+
+        if (empty($ids)) {
+            throw new InvalidArgumentException('Please select at least one image to delete.');
+        }
+
+        return DB::transaction(function () use ($product, $ids, $adminUserId, $request) {
+            $images = ProductImage::where('product_id', $product->id)
+                ->whereIn('id', $ids)
+                ->get();
+
+            if ($images->isEmpty()) {
+                throw new InvalidArgumentException('No matching images found for this product.');
+            }
+
+            $targetIds = $images->pluck('id')->all();
+            $totalCount = ProductImage::where('product_id', $product->id)->count();
+            $remainingCount = $totalCount - count($targetIds);
+
+            if ($product->status === ProductStatus::ACTIVE && $remainingCount < 1) {
+                throw new InvalidArgumentException('Cannot delete all images of an active product. Leave at least 1 image or unpublish the product first.');
+            }
+
+            $storageKeys = $images->pluck('storage_key')->filter()->all();
+
+            ProductImageVariant::whereIn('image_id', $targetIds)->delete();
+            ProductImageOptionValue::whereIn('image_id', $targetIds)->delete();
+            ProductImage::whereIn('id', $targetIds)->delete();
+
+            $this->resequenceImages($product->id);
+
+            foreach ($storageKeys as $storageKey) {
+                $this->deletePhysicalImageFile($storageKey);
+            }
+
+            if ($adminUserId) {
+                AuditLogger::log(
+                    'catalog.image.bulk_deleted',
+                    AuditActorType::ADMIN,
+                    actorAdminUserId: $adminUserId,
+                    entityType: 'product',
+                    entityId: $product->id,
+                    metadata: ['deleted_image_ids' => $targetIds, 'count' => count($targetIds)],
+                    request: $request
+                );
+            }
+
+            return $targetIds;
+        });
+    }
+
+    /**
+     * Re-sequence positions (0, 1, 2, ...) for remaining images of a product.
+     */
+    private function resequenceImages(int $productId): void
+    {
+        $remaining = ProductImage::where('product_id', $productId)
+            ->orderBy('position')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($remaining as $idx => $remImg) {
+            if ($remImg->position !== $idx) {
+                $remImg->update(['position' => $idx]);
+            }
+        }
+    }
+
+    /**
+     * Remove physical image file from public disk and optional local media mirror.
+     */
+    private function deletePhysicalImageFile(?string $storageKey): void
+    {
+        if (!$storageKey) {
+            return;
+        }
+
+        Storage::disk('public')->delete('media/' . $storageKey);
+
+        $extraDir = config('store.media_local_directory');
+        if ($extraDir) {
+            $targetFile = rtrim($extraDir, '/') . '/' . ltrim($storageKey, '/');
+            if (file_exists($targetFile)) {
+                @unlink($targetFile);
+            }
+        }
     }
 
     /**
