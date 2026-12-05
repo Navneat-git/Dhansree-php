@@ -249,5 +249,6 @@
         </div>
     @endif
 
+    @include('store.partials.explore-other-categories')
 </div>
 @endsection

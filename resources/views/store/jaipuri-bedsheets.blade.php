@@ -1,6 +1,9 @@
 @extends('layouts.store')
 
 @section('has_page_quick_links', '1')
+@section('has_custom_faq_schema', '1')
+@section('skip_bottom_faq', '1')
+@section('skip_bottom_narrative', '1')
 
 @section('title', $seoTitle ?? 'Authentic Jaipuri Pure Cotton Bedsheets | Dhansree Trends')
 @section('meta_description', $seoDescription ?? 'Shop 100% pure cotton handcrafted Jaipuri bedsheets online. Discover traditional Sanganeri & Bagru handblock prints, 210 TC softness, super jumbo, king & queen sizes with matching pillow covers. Free shipping & COD.')
@@ -871,6 +874,8 @@
             </div>
         </div>
     </section>
+
+    @include('store.partials.explore-other-categories')
 
 </div>
 @endsection

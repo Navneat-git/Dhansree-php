@@ -1,6 +1,7 @@
 @extends('layouts.store')
 
 @section('has_page_quick_links', '1')
+@section('skip_bottom_narrative', '1')
 
 @push('head')
 @php
@@ -1236,11 +1237,6 @@
         </div>
     </div>
 </section>
-
-@if(!$quickLinksRendered)
-    @include('store.partials.quick-links')
-    @php $quickLinksRendered = true; @endphp
-@endif
 
 <!-- Brand Craftsmanship / Heritage Narrative -->
 <section class="py-12 md:py-16 bg-warm-beige/40 border-t border-light-gold/60">

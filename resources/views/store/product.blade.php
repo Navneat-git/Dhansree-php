@@ -1,6 +1,8 @@
 @extends('layouts.store')
 
 @section('has_page_quick_links', '1')
+@section('has_custom_faq_schema', '1')
+@section('skip_bottom_faq', '1')
 @section('custom_og_image', '1')
 @section('og_type', 'product')
 

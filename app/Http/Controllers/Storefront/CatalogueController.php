@@ -354,7 +354,16 @@ class CatalogueController extends Controller
         $shareCatalogueWaUrl = "https://wa.me/?text=" . rawurlencode($shareCatalogueMsg);
 
         $firstProductImage = $catalogueItems->first()['primary_image_url'] ?? null;
-        $quickLinksData = app(\App\Services\Storefront\CatalogBrowsingService::class)->resolveGlobalQuickLinks();
+        $browsingService = app(\App\Services\Storefront\CatalogBrowsingService::class);
+        $quickLinksData = $browsingService->resolveGlobalQuickLinks();
+        $explore = $browsingService->resolveExploreOtherCategories();
+
+        $bottomSeoData = [
+            'eyebrow' => 'Online Ethnic Wear Lookbook',
+            'heading' => "Dhansree Digital Fashion Catalogue — Shop with Instant Prices & COD",
+            'body' => "Browse our complete digital lookbook featuring pure cotton Anarkali kurta sets, festive 3-piece suit sets, daily kurta sets, and breezy two-piece co-ords crafted in Jaipur. Compare sizes (M to 3XL), view all color shades, check serviceability for your pin code, and order seamlessly online or on WhatsApp with Cash on Delivery.",
+            'highlights' => ['Prices & Stock Updated Live', 'Sizes M to 3XL', 'Free Delivery Above ₹999', 'COD Across India'],
+        ];
 
         return view('store.catalogue', [
             'store' => $store,
@@ -366,6 +375,9 @@ class CatalogueController extends Controller
             'shareCatalogueWaUrl' => $shareCatalogueMsg,
             'shareCatalogueUrl' => $shareCatalogueWaUrl,
             'quickLinksData' => $quickLinksData,
+            'bottomSeoData' => $bottomSeoData,
+            'faqs' => $browsingService->resolveStoreFaqs(8),
+            'exploreCategories' => $explore['categories'],
             'seoImage' => $firstProductImage,
             'seoTitle' => "Women's Ethnic Fashion Catalogue with Price & Delivery | Dhansree Trends",
             'seoDescription' => "Browse Dhansree's exclusive women's ethnic fashion catalogue. Handcrafted Jaipur Anarkali sets, kurta pant sets, and festive suits with prices, sizes M to 3XL, Free Delivery & Cash on Delivery (COD) all over India.",

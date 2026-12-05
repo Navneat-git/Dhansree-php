@@ -195,6 +195,25 @@
         };
     </script>
 
+    @php
+        $layoutBrowsingService = app(\App\Services\Storefront\CatalogBrowsingService::class);
+        $isCheckoutOrAuthLayout = request()->is('checkout*', 'account/login*', 'account/register*', 'account/auth*');
+        $layoutFaqs = isset($faqs) ? collect($faqs) : (!$isCheckoutOrAuthLayout ? $layoutBrowsingService->resolveStoreFaqs(8) : collect());
+        $layoutQuickLinks = isset($quickLinksData) ? $quickLinksData : (!$isCheckoutOrAuthLayout ? $layoutBrowsingService->resolveGlobalQuickLinks() : null);
+        $layoutBottomSeo = $bottomSeoData ?? null;
+    @endphp
+
+    @if(!$isCheckoutOrAuthLayout && !\Illuminate\Support\Facades\View::hasSection('has_custom_faq_schema') && $layoutFaqs->isNotEmpty())
+        @php
+            $autoLayoutFaqSchema = \App\Support\Seo\SchemaBuilder::faqPage($layoutFaqs);
+        @endphp
+        @if($autoLayoutFaqSchema)
+            <script type="application/ld+json">
+            {!! json_encode($autoLayoutFaqSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}
+            </script>
+        @endif
+    @endif
+
     @stack('head')
 </head>
 <body class="min-h-full flex flex-col font-sans antialiased text-rich-black bg-ivory selection:bg-gold-500 selection:text-white overflow-x-hidden w-full max-w-full"
@@ -953,13 +972,17 @@
 
     <!-- Main Content Slot -->
     <main class="flex-1 w-full max-w-full overflow-x-hidden">
-        @if(!\Illuminate\Support\Facades\View::hasSection('has_page_quick_links') && !request()->is('/', 'checkout*', 'account/login*', 'account/register*', 'account/auth*'))
-            @php
-                $autoQuickLinksData = $quickLinksData ?? app(\App\Services\Storefront\CatalogBrowsingService::class)->resolveGlobalQuickLinks();
-            @endphp
-            @include('store.partials.quick-links', ['quickLinksData' => $autoQuickLinksData])
+        @if(!\Illuminate\Support\Facades\View::hasSection('has_page_quick_links') && !$isCheckoutOrAuthLayout)
+            @include('store.partials.quick-links', ['quickLinksData' => $layoutQuickLinks])
         @endif
         @yield('content')
+        @if(!$isCheckoutOrAuthLayout && !\Illuminate\Support\Facades\View::hasSection('hide_bottom_seo_band'))
+            @include('store.partials.seo-bottom-band', [
+                'bottomSeoData' => $layoutBottomSeo,
+                'bottomFaqsData' => $layoutFaqs,
+                'quickLinksData' => $layoutQuickLinks,
+            ])
+        @endif
     </main>
 
     <!-- Luxury Store Footer -->

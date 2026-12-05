@@ -173,6 +173,8 @@ class StorefrontController extends Controller
             ?: $products->first()?->primary_image_url
             ?: asset('images/bedsheets/royal_jaipuri_hero.jpg');
 
+        $bedsheetExplore = $this->catalogService->resolveExploreOtherCategories($bedsheetCat);
+
         return view('store.jaipuri-bedsheets', [
             'category' => $bedsheetCat,
             'rootCategory' => $rootCategory,
@@ -184,6 +186,9 @@ class StorefrontController extends Controller
             'bedsheetSizes' => $bedsheetSizes,
             'quickLinksData' => $this->catalogService->resolveQuickLinksForCategory($bedsheetCat)
                 ?? $this->catalogService->resolveGlobalQuickLinks(),
+            'exploreCategories' => $bedsheetExplore['categories'],
+            'exploreProductCards' => $bedsheetExplore['productCards'],
+            'bottomSeoData' => $bedsheetCat ? $this->catalogService->resolveBottomContentForCategory($bedsheetCat) : null,
             'seoImage' => $bedsheetOgImage,
             'seoTitle' => $targetCategory?->seo_title ?: 'Authentic Jaipuri Pure Cotton Bedsheets | Dhansree Trends',
             'seoDescription' => $targetCategory?->seo_description ?: 'Shop 100% pure cotton handcrafted Jaipuri bedsheets online. Discover traditional Sanganeri & Bagru handblock prints, 210 TC softness, king & queen sizes with matching pillow covers. Free shipping & COD.',
@@ -229,6 +234,10 @@ class StorefrontController extends Controller
 
         $data = $this->catalogService->getCategoryPageData($slug, $request->all());
         $category = $data['category'];
+        $qlMode = strtoupper((string) ($data['categoryContent']?->quick_links_mode ?? 'INHERIT'));
+        $catQuickLinks = in_array($qlMode, ['HIDE', 'NONE'], true)
+            ? null
+            : ($data['quickLinksData'] ?? $this->catalogService->resolveGlobalQuickLinks());
 
         $catOgImage = collect($data['productCards'] ?? [])->first()?->primaryImageUrl
             ?: collect($data['products']?->items() ?? [])->first()?->primary_image_url
@@ -236,13 +245,18 @@ class StorefrontController extends Controller
 
         return view('store.category', [
             'category' => $category,
+            'categoryContent' => $data['categoryContent'] ?? null,
             'products' => $data['products'],
             'productCards' => $data['productCards'] ?? null,
             'isSmartLivingHub' => $data['isSmartLiving'],
             'filters' => $data['filters'],
             'availableOptions' => $data['availableOptions'] ?? [],
             'selectedOptions' => $data['selectedOptions'] ?? [],
-            'quickLinksData' => $data['quickLinksData'] ?? $this->catalogService->resolveGlobalQuickLinks(),
+            'quickLinksData' => $catQuickLinks,
+            'bottomSeoData' => $data['bottomSeoData'] ?? null,
+            'faqs' => $data['faqs'] ?? collect(),
+            'exploreCategories' => $data['exploreCategories'] ?? collect(),
+            'exploreProductCards' => $data['exploreProductCards'] ?? collect(),
             'store' => StoreSettings::current(),
             'seoImage' => $catOgImage,
             'seoTitle' => $category->seo_title ?: "{$category->name} | Dhansree",
@@ -276,6 +290,10 @@ class StorefrontController extends Controller
             'availableOptions' => $data['availableOptions'] ?? [],
             'selectedOptions' => $data['selectedOptions'] ?? [],
             'quickLinksData' => $data['quickLinksData'] ?? $this->catalogService->resolveGlobalQuickLinks(),
+            'bottomSeoData' => $data['bottomSeoData'] ?? null,
+            'faqs' => $data['faqs'] ?? collect(),
+            'exploreCategories' => $data['exploreCategories'] ?? collect(),
+            'exploreProductCards' => $data['exploreProductCards'] ?? collect(),
             'store' => StoreSettings::current(),
             'seoImage' => $colOgImage,
             'seoTitle' => $collection->seo_title ?: "{$collection->name} | Dhansree",
@@ -321,6 +339,7 @@ class StorefrontController extends Controller
             'isSmartLivingHub' => $data['isSmartLiving'],
             'store' => $data['store'],
             'quickLinksData' => $data['quickLinksData'] ?? $this->catalogService->resolveGlobalQuickLinks(),
+            'bottomSeoData' => $product->category ? $this->catalogService->resolveBottomContentForCategory($product->category) : null,
             'faqs' => $data['faqs'] ?? collect(),
             'reviewSummary' => $reviewsData['summary'],
             'initialReviews' => $reviewsData['reviews'],
@@ -346,6 +365,7 @@ class StorefrontController extends Controller
         $searchOgImg = collect($productCards)->first()?->primaryImageUrl
             ?: collect($products->items())->first()?->primary_image_url
             ?: \App\Support\Seo\SchemaBuilder::defaultOgImage();
+        $explore = $this->catalogService->resolveExploreOtherCategories();
 
         return view('store.search', [
             'query' => $query,
@@ -354,6 +374,15 @@ class StorefrontController extends Controller
             'isSmartLivingHub' => false,
             'store' => StoreSettings::current(),
             'quickLinksData' => $this->catalogService->resolveGlobalQuickLinks(),
+            'exploreCategories' => $explore['categories'],
+            'exploreProductCards' => $explore['productCards'],
+            'bottomSeoData' => [
+                'eyebrow' => 'Dhansree Collection Explorer',
+                'heading' => "Shop Pure Cotton Women's Ethnic Wear & Heritage Bedsheets",
+                'body' => "Explore handcrafted Jaipur kurta sets, flattering 3-piece suit sets with dupatta, breezy pure cotton co-ord sets, festive Anarkalis, and 100% pure cotton Jaipuri bedsheets — delivered with Cash on Delivery across India.",
+                'highlights' => ['100% Pure Cotton Fabrics', 'COD Available Across India', 'Free Shipping Above ₹999', '7-Day Easy Exchanges'],
+            ],
+            'faqs' => $this->catalogService->resolveStoreFaqs(8),
             'seoImage' => $searchOgImg,
             'seoTitle' => $query !== '' ? "Search results for '{$query}' | Dhansree" : 'Search Products | Dhansree',
             'seoDescription' => $query !== '' ? "Explore matching women's ethnic wear and Jaipuri bedsheets for '{$query}' at Dhansree Trends." : 'Search handcrafted ethnic kurtas, suit sets, co-ords, and Jaipuri cotton bedsheets at Dhansree Trends.',
@@ -377,6 +406,13 @@ class StorefrontController extends Controller
             'store' => $store,
             'isSmartLivingHub' => false,
             'quickLinksData' => $this->catalogService->resolveGlobalQuickLinks(),
+            'faqs' => $this->catalogService->resolveStoreFaqs(6),
+            'bottomSeoData' => [
+                'eyebrow' => 'The Dhansree Promise',
+                'heading' => 'Authentic Jaipur Craftsmanship, Direct-to-You Value',
+                'body' => "Every Dhansree garment and home textile is carefully inspected before dispatch from our Jaipur studio. Enjoy secure prepaid and Cash on Delivery checkout, fast 3–5 day metro delivery, and responsive WhatsApp & email support.",
+                'highlights' => ['Direct from Jaipur', 'Verified Fabrics', 'Free Express Shipping > ₹999', 'Responsive Support'],
+            ],
             'seoImage' => \App\Support\Seo\SchemaBuilder::defaultOgImage($store),
             'seoTitle' => $page->seo_title ?: "{$page->title} | Dhansree",
             'seoDescription' => $page->seo_description ?: \Illuminate\Support\Str::limit(strip_tags((string) ($page->intro ?? '')), 160),

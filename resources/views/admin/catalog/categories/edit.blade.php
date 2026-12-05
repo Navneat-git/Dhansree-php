@@ -166,7 +166,7 @@
                     <select name="quick_links_mode" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 shadow-2xs">
                         <option value="INHERIT" {{ (old('quick_links_mode', $categoryContent?->quick_links_mode) === 'INHERIT' || !$categoryContent) ? 'selected' : '' }}>Inherit Global Listing Links</option>
                         <option value="CUSTOM" {{ old('quick_links_mode', $categoryContent?->quick_links_mode) === 'CUSTOM' ? 'selected' : '' }}>Assign Specific Quick Link Group</option>
-                        <option value="NONE" {{ old('quick_links_mode', $categoryContent?->quick_links_mode) === 'NONE' ? 'selected' : '' }}>Disable Quick Links (Hide)</option>
+                        <option value="NONE" {{ in_array(old('quick_links_mode', $categoryContent?->quick_links_mode), ['NONE', 'HIDE'], true) ? 'selected' : '' }}>Disable Quick Links (Hide)</option>
                     </select>
                 </div>
 
@@ -181,6 +181,45 @@
                         @endforeach
                     </select>
                 </div>
+            </div>
+        </div>
+
+        <!-- Bottom SEO Content & FAQs Settings -->
+        <div class="rounded-xl border border-slate-200/80 bg-white shadow-xs p-6 space-y-4">
+            <h2 class="text-base font-bold text-slate-900 border-b border-slate-200/80 pb-3">Bottom SEO Page Content &amp; FAQs</h2>
+            <p class="text-xs text-slate-500">Shown below the product listing to strengthen SEO, explain fabric/sizing quality, and answer buyer questions.</p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Bottom Content Mode</label>
+                    <select name="bottom_mode" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 shadow-2xs">
+                        <option value="INHERIT" {{ (old('bottom_mode', $categoryContent?->bottom_mode ?? 'INHERIT') === 'INHERIT') ? 'selected' : '' }}>Use Custom Content or Category Description</option>
+                        <option value="CUSTOM" {{ old('bottom_mode', $categoryContent?->bottom_mode) === 'CUSTOM' ? 'selected' : '' }}>Custom SEO Heading &amp; Copy</option>
+                        <option value="HIDE" {{ in_array(old('bottom_mode', $categoryContent?->bottom_mode), ['HIDE', 'NONE'], true) ? 'selected' : '' }}>Hide Bottom Content</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Category FAQs Display</label>
+                    <select name="faq_mode" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 shadow-2xs">
+                        <option value="INHERIT" {{ (old('faq_mode', $categoryContent?->faq_mode ?? 'INHERIT') === 'INHERIT') ? 'selected' : '' }}>Show Category / Store FAQs (Recommended)</option>
+                        <option value="HIDE" {{ in_array(old('faq_mode', $categoryContent?->faq_mode), ['HIDE', 'NONE'], true) ? 'selected' : '' }}>Hide FAQs</option>
+                    </select>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Bottom SEO Section Heading</label>
+                <input type="text" name="bottom_heading" value="{{ old('bottom_heading', $categoryContent?->bottom_heading) }}" maxlength="160"
+                       placeholder="e.g. Shop Pure Cotton {{ $category->name }} Online at Dhansree Trends"
+                       class="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Bottom SEO Copy (Optional — falls back to Category Description if left blank)</label>
+                <textarea name="bottom_body" rows="4"
+                          placeholder="Add styling notes, fabric details, washing care, and shipping/COD assurances for SEO..."
+                          class="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">{{ old('bottom_body', $categoryContent?->bottom_body) }}</textarea>
             </div>
         </div>
 

@@ -528,16 +528,19 @@ class CatalogBrowsingService
      */
     public function getCategoryPageData(string $slug, array $filters = []): array
     {
-        $category = Category::with('parent')
+        $category = Category::with(['parent', 'categoryContent'])
             ->where('slug', $slug)
             ->whereNull('archived_at')
             ->firstOrFail();
 
         $categoryIds = $this->getAllCategoryIds($category);
         $listing = $this->executeListingQuery($categoryIds, $filters);
+        $categoryContent = $category->categoryContent;
+        $explore = $this->resolveExploreOtherCategories($category);
 
         return [
             'category' => $category,
+            'categoryContent' => $categoryContent,
             'products' => $listing['products'],
             'productCards' => $listing['productCards'],
             'isSmartLiving' => $this->isSmartLivingCategory($category),
@@ -545,6 +548,10 @@ class CatalogBrowsingService
             'availableOptions' => $listing['availableOptions'],
             'selectedOptions' => $listing['selectedOptions'],
             'quickLinksData' => $this->resolveQuickLinksForCategory($category),
+            'bottomSeoData' => $this->resolveBottomContentForCategory($category, $categoryContent),
+            'faqs' => $this->resolveFaqsForCategory($category, $categoryContent),
+            'exploreCategories' => $explore['categories'],
+            'exploreProductCards' => $explore['productCards'],
         ];
     }
 
@@ -617,6 +624,19 @@ class CatalogBrowsingService
             $this->isSmartLivingCategory($collection->categories->first())
         );
 
+        $explore = $this->resolveExploreOtherCategories(
+            $collection->relationLoaded('categories') && $collection->categories->count() === 1
+                ? $collection->categories->first()
+                : null
+        );
+
+        $bottomSeoData = [
+            'eyebrow' => 'Curated Ethnic Collection',
+            'heading' => ($collection->heading ?: $collection->name) . ' — Crafted by Dhansree Trends',
+            'body' => $collection->intro ?: "Explore our thoughtfully curated {$collection->name} edit crafted in breathable pure cotton and timeless Indian prints, with Cash on Delivery and express dispatch across India.",
+            'highlights' => ['100% Breathable Pure Cotton', 'Artisan Handcrafted Prints', 'Free Shipping Above ₹999', '7-Day Easy Exchanges'],
+        ];
+
         return [
             'collection' => $collection,
             'products' => $listing['products'],
@@ -626,6 +646,10 @@ class CatalogBrowsingService
             'availableOptions' => $listing['availableOptions'],
             'selectedOptions' => $listing['selectedOptions'],
             'quickLinksData' => $this->resolveQuickLinksForCollection($collection),
+            'bottomSeoData' => $bottomSeoData,
+            'faqs' => $this->resolveStoreFaqs(),
+            'exploreCategories' => $explore['categories'],
+            'exploreProductCards' => $explore['productCards'],
         ];
     }
 
@@ -1235,6 +1259,214 @@ class CatalogBrowsingService
     }
 
     /**
+     * Fetch default storewide visible FAQ entries (cached per request).
+     */
+    public function resolveStoreFaqs(int $limit = 10): \Illuminate\Support\Collection
+    {
+        return \App\Models\FaqEntry::whereNull('product_id')
+            ->whereNull('category_id')
+            ->where('is_visible', true)
+            ->orderBy('position')
+            ->orderBy('id')
+            ->take($limit)
+            ->get();
+    }
+
+    /**
+     * Resolve Bottom SEO content block for a category page.
+     *
+     * @return array{eyebrow: string, heading: string, body: string, is_html?: bool, highlights?: array<int, string>}|null
+     */
+    public function resolveBottomContentForCategory(Category $category, ?\App\Models\CategoryContent $categoryContent = null): ?array
+    {
+        $categoryContent ??= \App\Models\CategoryContent::where('category_id', $category->id)->first();
+        $mode = strtoupper((string) ($categoryContent?->bottom_mode ?? 'INHERIT'));
+
+        if (in_array($mode, ['HIDE', 'NONE'], true)) {
+            return null;
+        }
+
+        $highlights = [
+            '100% Breathable Pure Cotton',
+            'Artisan Handcrafted Prints',
+            'Free Delivery Above ₹999',
+            'Cash on Delivery Available',
+        ];
+
+        if (!empty($categoryContent?->bottom_body)) {
+            $heading = trim((string) ($categoryContent->bottom_heading ?? ''));
+            return [
+                'eyebrow' => 'Collection Guide & Craftsmanship',
+                'heading' => $heading !== '' ? $heading : "{$category->name} — Fabric, Fit & Styling Guide",
+                'body' => (string) $categoryContent->bottom_body,
+                'is_html' => true,
+                'highlights' => $highlights,
+            ];
+        }
+
+        $desc = trim((string) ($category->description ?? ''));
+        $fallbackBody = $desc !== ''
+            ? $desc
+            : "Discover handcrafted {$category->name} curated by Dhansree Trends in Jaipur. Each silhouette is tailored from breathable natural fabrics with intricate prints, flattering fits, and effortless all-day comfort for workdays, casual outings, and festive celebrations.";
+
+        return [
+            'eyebrow' => 'Collection Guide & Craftsmanship',
+            'heading' => "Shop {$category->name} Online at Dhansree Trends",
+            'body' => $fallbackBody,
+            'is_html' => false,
+            'highlights' => $highlights,
+        ];
+    }
+
+    /**
+     * Resolve FAQs for Category listing page (category-specific FAQs falling back to store FAQs).
+     */
+    public function resolveFaqsForCategory(Category $category, ?\App\Models\CategoryContent $categoryContent = null): \Illuminate\Support\Collection
+    {
+        $categoryContent ??= \App\Models\CategoryContent::where('category_id', $category->id)->first();
+        $mode = strtoupper((string) ($categoryContent?->faq_mode ?? 'INHERIT'));
+
+        if (in_array($mode, ['HIDE', 'NONE'], true)) {
+            return collect();
+        }
+
+        $catFaqs = \App\Models\FaqEntry::where('category_id', $category->id)
+            ->where('is_visible', true)
+            ->orderBy('position')
+            ->orderBy('id')
+            ->get();
+
+        if ($catFaqs->isNotEmpty()) {
+            return $catFaqs->concat($this->resolveStoreFaqs(4))
+                ->unique('question')
+                ->values();
+        }
+
+        return $this->resolveStoreFaqs(8);
+    }
+
+    /**
+     * Resolve sibling categories and trending products from other categories for bottom cross-merchandising.
+     *
+     * @return array{categories: \Illuminate\Support\Collection, productCards: \Illuminate\Support\Collection}
+     */
+    public function resolveExploreOtherCategories(?Category $excludeCategory = null, int $productLimit = 4): array
+    {
+        $store = StoreSettings::current();
+        $excludeIds = $excludeCategory
+            ? ($excludeCategory->slug === 'women-fashion' ? [$excludeCategory->id] : $this->getAllCategoryIds($excludeCategory))
+            : [];
+
+        // Prioritize women's fashion leaf categories first, then parent women-fashion or jaipuri-bedsheets
+        $candidateSlugs = array_values(array_unique(array_merge(
+            array_values(array_diff(self::WOMEN_FASHION_SLUGS, ['women-fashion'])),
+            ['women-fashion', 'jaipuri-bedsheets']
+        )));
+
+        $categories = Category::whereNull('archived_at')
+            ->where('is_visible', true)
+            ->whereIn('slug', $candidateSlugs)
+            ->when(!empty($excludeIds), fn(Builder $q) => $q->whereNotIn('id', $excludeIds))
+            ->get()
+            ->sortBy(function (Category $c) use ($candidateSlugs) {
+                $idx = array_search($c->slug, $candidateSlugs, true);
+                return $idx === false ? 999 : $idx;
+            })
+            ->values();
+
+        $cardsData = collect();
+        $womenCatIdsForProducts = [];
+
+        foreach ($categories as $cat) {
+            $catIds = $this->getAllCategoryIds($cat);
+            $activeProductsQuery = Product::where('status', ProductStatus::ACTIVE)
+                ->whereIn('category_id', $catIds);
+
+            $productCount = (clone $activeProductsQuery)->count();
+            if ($productCount === 0) {
+                continue;
+            }
+
+            if (in_array($cat->slug, self::WOMEN_FASHION_SLUGS, true) && $cat->slug !== 'women-fashion') {
+                $womenCatIdsForProducts[] = $cat->id;
+            }
+
+            $coverImage = $cat->image_url;
+            if (empty($coverImage)) {
+                $sampleProd = (clone $activeProductsQuery)->with('primaryImage')->first();
+                $coverImage = $sampleProd?->primary_image_url;
+            }
+
+            $minPaise = ProductVariant::whereNull('archived_at')
+                ->where('price_paise', '>', 0)
+                ->whereHas('product', fn(Builder $pq) => $pq->where('status', ProductStatus::ACTIVE)->whereIn('category_id', $catIds))
+                ->min('price_paise');
+
+            $startingPriceFormatted = null;
+            if ($minPaise) {
+                $calc = $store->calculateDiscountedPrice($minPaise / 100);
+                $startingPriceFormatted = $calc['formatted_price'] ?? null;
+            }
+
+            $cardsData->push([
+                'category' => $cat,
+                'name' => $cat->name,
+                'url' => url('/' . $cat->slug),
+                'image_url' => $coverImage,
+                'product_count' => $productCount,
+                'starting_price' => $startingPriceFormatted,
+            ]);
+        }
+
+        // Keep top 4 sibling categories cleanly
+        $categoryCards = $cardsData->take(4)->values();
+
+        // Pick top-ranked active products from sibling Women's Fashion categories (round-robin across categories)
+        $exploreProductCards = collect();
+        if (!empty($womenCatIdsForProducts)) {
+            $perCatLists = [];
+            foreach ($womenCatIdsForProducts as $siblingCatId) {
+                $catTop = $this->applyRankingOrder(
+                    Product::with([
+                        'category',
+                        'primaryImage',
+                        'images.productImageOptionValues',
+                        'images.productImageVariants',
+                        'options.values',
+                        'variants.optionValues',
+                        'variants.inventoryLevels',
+                        'videos',
+                    ])
+                    ->where('status', ProductStatus::ACTIVE)
+                    ->where('category_id', $siblingCatId),
+                    true
+                )->take(2)->get()->values();
+
+                if ($catTop->isNotEmpty()) {
+                    $perCatLists[] = $catTop;
+                }
+            }
+
+            $interleaved = collect();
+            for ($round = 0; $round < 2; $round++) {
+                foreach ($perCatLists as $list) {
+                    if ($list->has($round)) {
+                        $interleaved->push($list->get($round));
+                    }
+                }
+            }
+
+            $expanded = $this->expandProductsForListing($interleaved->unique('id'));
+            $exploreProductCards = $expanded->unique('id')->take($productLimit)->values();
+        }
+
+        return [
+            'categories' => $categoryCards,
+            'productCards' => $exploreProductCards,
+        ];
+    }
+
+    /**
      * Resolve FAQs for Product Detail page.
      */
     public function resolveFaqsForProduct(Product $product): \Illuminate\Support\Collection
@@ -1261,12 +1493,7 @@ class CatalogBrowsingService
             // Fallback to default FAQs if custom was chosen but none added yet
         }
 
-        // Default Store FAQs
-        return \App\Models\FaqEntry::whereNull('product_id')
-            ->whereNull('category_id')
-            ->where('is_visible', true)
-            ->orderBy('position')
-            ->get();
+        return $this->resolveStoreFaqs(15);
     }
 
     /**

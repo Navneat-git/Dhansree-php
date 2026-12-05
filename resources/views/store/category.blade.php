@@ -718,5 +718,7 @@
 
         </main>
     </div>
+
+    @include('store.partials.explore-other-categories')
 </div>
 @endsection

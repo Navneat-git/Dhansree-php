@@ -264,4 +264,67 @@ class SeoSchemaQuickLinksTest extends TestCase
 
         $res->assertSee('Shop by category');
     }
+
+    public function test_mega_menu_category_pages_render_explore_other_categories_bottom_seo_faqs_and_quick_links(): void
+    {
+        $womenRoot = Category::firstOrCreate(
+            ['slug' => 'women-fashion'],
+            ['name' => 'Women Fashion', 'position' => 0, 'is_visible' => true]
+        );
+        $kurtaCat = Category::firstOrCreate(
+            ['slug' => 'kurta-set'],
+            ['name' => 'Women Kurta Set', 'parent_id' => $womenRoot->id, 'position' => 1, 'is_visible' => true]
+        );
+        $suitCat = Category::firstOrCreate(
+            ['slug' => 'women-suit-set'],
+            ['name' => 'Women Suit Set', 'parent_id' => $womenRoot->id, 'position' => 2, 'is_visible' => true]
+        );
+        $anarkaliCat = Category::firstOrCreate(
+            ['slug' => 'anarkali-kurta-sets'],
+            ['name' => 'Anarkali Kurta Sets', 'parent_id' => $womenRoot->id, 'position' => 3, 'is_visible' => true]
+        );
+
+        $kurtaProd = $this->createActiveProductWithVariant($kurtaCat, 'KURTA1');
+        $suitProd = $this->createActiveProductWithVariant($suitCat, 'SUIT1');
+        $anarkaliProd = $this->createActiveProductWithVariant($anarkaliCat, 'ANARKALI1');
+
+        // Run bottom SEO & FAQ migration
+        $migration = require database_path('migrations/2026_12_05_180000_populate_category_bottom_seo_and_quick_links.php');
+        $migration->up();
+
+        // Check Kurta Set page (mega-menu item)
+        $kurtaRes = $this->get('/kurta-set');
+        $kurtaRes->assertStatus(200);
+        $kurtaHtml = $kurtaRes->getContent();
+        $this->assertH1FirstInBody($kurtaHtml);
+
+        // Explore Other Categories + Sibling Trending Products shown after grid
+        $kurtaRes->assertSee('Explore Other Ethnic Collections');
+        $kurtaRes->assertSee('Trending Across Similar Categories');
+        $kurtaRes->assertSee($suitCat->name);
+        $kurtaRes->assertSee($anarkaliCat->name);
+        $kurtaRes->assertSee($suitProd->name);
+        $kurtaRes->assertSee($anarkaliProd->name);
+
+        // Bottom SEO Content + Category FAQs + Quick Links + FAQPage schema
+        $kurtaRes->assertSee('Handcrafted Pure Cotton Kurta Sets for Daily Elegance');
+        $kurtaRes->assertSee('Frequently Asked Questions');
+        $kurtaRes->assertSee('What fabric are Dhansree Kurta Sets made from?');
+        $kurtaRes->assertSee('Shop by category');
+
+        $schemas = $this->extractJsonLdBlocks($kurtaHtml);
+        $types = array_column($schemas, '@type');
+        $this->assertContains('FAQPage', $types);
+        $this->assertContains('CollectionPage', $types);
+        $this->assertContains('BreadcrumbList', $types);
+
+        // Check All Ethnic Wear (/women-fashion) also gets sub-category explore, bottom SEO, FAQs, and quick links
+        $rootRes = $this->get('/women-fashion');
+        $rootRes->assertStatus(200);
+        $this->assertH1FirstInBody($rootRes->getContent());
+        $rootRes->assertSee('Explore Other Ethnic Collections');
+        $rootRes->assertSee("Shop Pure Cotton Women's Ethnic Wear Online — Dhansree Trends");
+        $rootRes->assertSee('Frequently Asked Questions');
+        $rootRes->assertSee('Shop by category');
+    }
 }

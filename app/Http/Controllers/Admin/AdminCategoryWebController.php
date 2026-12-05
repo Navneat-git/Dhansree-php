@@ -128,6 +128,10 @@ class AdminCategoryWebController extends Controller
             'seo_description' => 'nullable|string|max:320',
             'quick_links_mode' => 'nullable|string|in:INHERIT,CUSTOM,CUSTOM_PLUS_GLOBAL,HIDE,NONE',
             'quick_link_group_id' => 'nullable|integer|exists:quick_link_groups,id',
+            'bottom_mode' => 'nullable|string|in:INHERIT,CUSTOM,HIDE,NONE',
+            'bottom_heading' => 'nullable|string|max:160',
+            'bottom_body' => 'nullable|string',
+            'faq_mode' => 'nullable|string|in:INHERIT,CUSTOM,HIDE,NONE',
             'shipping_fee_rupees' => 'nullable|numeric|min:0',
             'version' => 'nullable|integer',
         ]);
@@ -149,14 +153,26 @@ class AdminCategoryWebController extends Controller
                 $request
             );
 
-            if ($request->has('quick_links_mode')) {
-                $rawMode = $validated['quick_links_mode'] ?? 'INHERIT';
+            if ($request->hasAny(['quick_links_mode', 'bottom_mode', 'bottom_heading', 'bottom_body', 'faq_mode'])) {
+                $existingContent = \App\Models\CategoryContent::where('category_id', $category->id)->first();
+                $rawMode = $validated['quick_links_mode'] ?? ($existingContent?->quick_links_mode ?? 'INHERIT');
                 $qlMode = $rawMode === 'NONE' ? 'HIDE' : $rawMode;
+
+                $rawBottomMode = $validated['bottom_mode'] ?? ($existingContent?->bottom_mode ?? 'INHERIT');
+                $bottomMode = $rawBottomMode === 'NONE' ? 'HIDE' : $rawBottomMode;
+
+                $rawFaqMode = $validated['faq_mode'] ?? ($existingContent?->faq_mode ?? 'INHERIT');
+                $faqMode = $rawFaqMode === 'NONE' ? 'HIDE' : $rawFaqMode;
+
                 \App\Models\CategoryContent::updateOrCreate(
                     ['category_id' => $category->id],
                     [
                         'quick_links_mode' => $qlMode,
-                        'quick_link_group_id' => $qlMode === 'CUSTOM' ? ($validated['quick_link_group_id'] ?? null) : null,
+                        'quick_link_group_id' => $qlMode === 'CUSTOM' ? ($validated['quick_link_group_id'] ?? $existingContent?->quick_link_group_id) : null,
+                        'bottom_mode' => $bottomMode,
+                        'bottom_heading' => array_key_exists('bottom_heading', $validated) ? $validated['bottom_heading'] : $existingContent?->bottom_heading,
+                        'bottom_body' => array_key_exists('bottom_body', $validated) ? $validated['bottom_body'] : $existingContent?->bottom_body,
+                        'faq_mode' => $faqMode,
                     ]
                 );
             }
