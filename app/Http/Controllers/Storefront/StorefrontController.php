@@ -173,7 +173,7 @@ class StorefrontController extends Controller
             ?: $products->first()?->primary_image_url
             ?: asset('images/bedsheets/royal_jaipuri_hero.jpg');
 
-        $bedsheetExplore = $this->catalogService->resolveExploreOtherCategories($bedsheetCat);
+        $bedsheetExplore = $this->catalogService->resolveExploreBedsheetCategories($bedsheetCat);
 
         return view('store.jaipuri-bedsheets', [
             'category' => $bedsheetCat,
@@ -188,6 +188,7 @@ class StorefrontController extends Controller
                 ?? $this->catalogService->resolveGlobalQuickLinks(),
             'exploreCategories' => $bedsheetExplore['categories'],
             'exploreProductCards' => $bedsheetExplore['productCards'],
+            'exploreMeta' => $bedsheetExplore['meta'] ?? null,
             'bottomSeoData' => $bedsheetCat ? $this->catalogService->resolveBottomContentForCategory($bedsheetCat) : null,
             'seoImage' => $bedsheetOgImage,
             'seoTitle' => $targetCategory?->seo_title ?: 'Authentic Jaipuri Pure Cotton Bedsheets | Dhansree Trends',

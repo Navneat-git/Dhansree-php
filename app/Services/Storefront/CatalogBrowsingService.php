@@ -76,6 +76,25 @@ class CatalogBrowsingService
     }
 
     /**
+     * Determines whether a given category belongs to Jaipuri Bedsheets (root or subcategory).
+     */
+    public function isBedsheetCategory(?Category $category): bool
+    {
+        $current = $category;
+        while ($current) {
+            $slug = strtolower((string) $current->slug);
+            if (in_array($slug, self::BEDSHEET_SLUGS, true) || str_contains($slug, 'bedsheet')) {
+                return true;
+            }
+            $current = $current->parent_id
+                ? ($current->relationLoaded('parent') ? $current->parent : Category::find($current->parent_id))
+                : null;
+        }
+
+        return false;
+    }
+
+    /**
      * Expands products into color-specific listing cards.
      * If a product has multiple colors, each color is yielded as a separate listing card.
      * If a product has no color options (e.g. single color, or smart-living), yields a standard listing card.
@@ -552,6 +571,7 @@ class CatalogBrowsingService
             'faqs' => $this->resolveFaqsForCategory($category, $categoryContent),
             'exploreCategories' => $explore['categories'],
             'exploreProductCards' => $explore['productCards'],
+            'exploreMeta' => $explore['meta'] ?? null,
         ];
     }
 
@@ -1348,10 +1368,14 @@ class CatalogBrowsingService
     /**
      * Resolve sibling categories and trending products from other categories for bottom cross-merchandising.
      *
-     * @return array{categories: \Illuminate\Support\Collection, productCards: \Illuminate\Support\Collection}
+     * @return array{categories: \Illuminate\Support\Collection, productCards: \Illuminate\Support\Collection, meta?: ?array}
      */
     public function resolveExploreOtherCategories(?Category $excludeCategory = null, int $productLimit = 4): array
     {
+        if ($this->isBedsheetCategory($excludeCategory)) {
+            return $this->resolveExploreBedsheetCategories($excludeCategory, $productLimit);
+        }
+
         $store = StoreSettings::current();
         $excludeIds = $excludeCategory
             ? ($excludeCategory->slug === 'women-fashion' ? [$excludeCategory->id] : $this->getAllCategoryIds($excludeCategory))
@@ -1463,7 +1487,204 @@ class CatalogBrowsingService
         return [
             'categories' => $categoryCards,
             'productCards' => $exploreProductCards,
+            'meta' => null,
         ];
+    }
+
+    /**
+     * Resolve bedsheet-only sibling collections and popular bedsheet products for bottom cross-merchandising
+     * on Jaipuri Bedsheets and bedsheet subcategory pages (never shows women's ethnic wear).
+     *
+     * @return array{categories: \Illuminate\Support\Collection, productCards: \Illuminate\Support\Collection, meta: array<string, mixed>}
+     */
+    public function resolveExploreBedsheetCategories(?Category $currentCategory = null, int $productLimit = 4): array
+    {
+        $store = StoreSettings::current();
+        $rootCategory = Category::whereNull('archived_at')
+            ->whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])
+            ->orderByRaw("CASE WHEN slug = 'jaipuri-bedsheets' THEN 0 ELSE 1 END")
+            ->first();
+
+        $allBedsheetCatIds = Category::whereNull('archived_at')
+            ->where(function (Builder $q) use ($rootCategory) {
+                $q->whereIn('slug', self::BEDSHEET_SLUGS)
+                  ->orWhere('slug', 'like', '%bedsheet%');
+                if ($rootCategory) {
+                    $q->orWhere('parent_id', $rootCategory->id);
+                }
+            })
+            ->pluck('id')
+            ->all();
+
+        $allBedsheetProducts = $this->applyRankingOrder(
+            Product::with([
+                'category',
+                'primaryImage',
+                'images.productImageOptionValues',
+                'images.productImageVariants',
+                'options.values',
+                'variants.optionValues',
+                'variants.inventoryLevels',
+                'videos',
+            ])
+            ->where('status', ProductStatus::ACTIVE)
+            ->where(function (Builder $q) use ($allBedsheetCatIds) {
+                if (!empty($allBedsheetCatIds)) {
+                    $q->whereIn('category_id', $allBedsheetCatIds);
+                }
+                $q->orWhere('slug', 'like', '%bedsheet%');
+            })
+            ->whereDoesntHave('category', function (Builder $q) {
+                $q->whereIn('slug', array_merge(self::SMART_LIVING_SLUGS, self::WOMEN_FASHION_SLUGS))
+                  ->where('slug', 'not like', '%bedsheet%');
+            }),
+            true
+        )->get()->values();
+
+        $isSubcat = $currentCategory !== null
+            && $rootCategory !== null
+            && $currentCategory->id !== $rootCategory->id
+            && !in_array($currentCategory->slug, ['jaipuri-bedsheets', 'bedsheets', 'jaipuri-cotton-bedsheets'], true);
+
+        $candidateCategories = Category::whereNull('archived_at')
+            ->where('is_visible', true)
+            ->where(function (Builder $q) use ($rootCategory) {
+                if ($rootCategory) {
+                    $q->where('parent_id', $rootCategory->id);
+                }
+                $q->orWhereIn('slug', array_values(array_diff(self::BEDSHEET_SLUGS, ['home-textiles'])))
+                  ->orWhere('slug', 'like', '%bedsheet%');
+            })
+            ->when($currentCategory, fn(Builder $q) => $q->where('id', '!=', $currentCategory->id))
+            ->when(!$isSubcat && $rootCategory, fn(Builder $q) => $q->where('id', '!=', $rootCategory->id))
+            ->orderBy('position')
+            ->orderBy('id')
+            ->get();
+
+        // Compute direct + keyword matches for each bedsheet collection card
+        $cardsData = collect();
+        $usedImages = [];
+        $globalMinPaise = $allBedsheetProducts
+            ->flatMap(fn(Product $p) => $p->variants->whereNull('archived_at')->where('price_paise', '>', 0))
+            ->min('price_paise');
+
+        foreach ($candidateCategories as $cat) {
+            $isRootCat = $rootCategory && $cat->id === $rootCategory->id;
+            $catIds = $this->getAllCategoryIds($cat);
+            $keywords = $this->resolveBedsheetSubcategoryKeywords($cat);
+
+            $matchedProducts = $isRootCat
+                ? $allBedsheetProducts
+                : $allBedsheetProducts->filter(function (Product $p) use ($catIds, $keywords) {
+                    if (in_array((int) $p->category_id, $catIds, true)) {
+                        return true;
+                    }
+                    $haystack = strtolower($p->name . ' ' . $p->slug . ' ' . ($p->short_description ?? ''));
+                    foreach ($keywords as $kw) {
+                        if ($kw !== '' && str_contains($haystack, $kw)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                })->values();
+
+            $coverImage = $cat->image_url;
+            if (empty($coverImage)) {
+                $candidateProd = $matchedProducts->first(fn(Product $p) => $p->primary_image_url && !in_array($p->primary_image_url, $usedImages, true))
+                    ?? $matchedProducts->first(fn(Product $p) => (bool) $p->primary_image_url)
+                    ?? $allBedsheetProducts->first(fn(Product $p) => $p->primary_image_url && !in_array($p->primary_image_url, $usedImages, true))
+                    ?? $allBedsheetProducts->first();
+                $coverImage = $candidateProd?->primary_image_url ?: asset('media/bedsheets/banner.webp');
+            }
+            if ($coverImage) {
+                $usedImages[] = $coverImage;
+            }
+
+            $minPaise = $matchedProducts
+                ->flatMap(fn(Product $p) => $p->variants->whereNull('archived_at')->where('price_paise', '>', 0))
+                ->min('price_paise') ?: $globalMinPaise;
+
+            $startingPriceFormatted = null;
+            if ($minPaise) {
+                $calc = $store->calculateDiscountedPrice($minPaise / 100);
+                $startingPriceFormatted = $calc['formatted_price'] ?? null;
+            }
+
+            $cardsData->push([
+                'category' => $cat,
+                'name' => $cat->name,
+                'url' => url('/' . $cat->slug),
+                'image_url' => $coverImage,
+                'product_count' => $matchedProducts->count(),
+                'starting_price' => $startingPriceFormatted,
+                '_is_root' => $isRootCat,
+            ]);
+        }
+
+        // Prefer bedsheet collections that have matching products first (with root last on subcats if child collections match)
+        $categoryCards = $cardsData
+            ->sortBy(function (array $card, int $idx) {
+                $hasProductsPenalty = ($card['product_count'] > 0) ? 0 : 1000;
+                $rootPenalty = !empty($card['_is_root']) ? 50 : 0;
+                return $hasProductsPenalty + $rootPenalty + $idx;
+            })
+            ->take(4)
+            ->map(function (array $card) {
+                unset($card['_is_root']);
+                return $card;
+            })
+            ->values();
+
+        // Pick distinct bedsheet products (when viewing a subcategory, prioritize other bedsheet styles first)
+        $productsForCards = $allBedsheetProducts;
+        if ($isSubcat && $currentCategory) {
+            $curIds = $this->getAllCategoryIds($currentCategory);
+            $otherBedsheets = $allBedsheetProducts->reject(fn(Product $p) => in_array((int) $p->category_id, $curIds, true));
+            $sameBedsheets = $allBedsheetProducts->filter(fn(Product $p) => in_array((int) $p->category_id, $curIds, true));
+            $productsForCards = $otherBedsheets->concat($sameBedsheets)->values();
+        }
+
+        $expanded = $this->expandProductsForListing($productsForCards->take(12));
+        $exploreProductCards = $expanded->unique('id')->take($productLimit)->values();
+
+        return [
+            'categories' => $categoryCards,
+            'productCards' => $exploreProductCards,
+            'meta' => [
+                'is_bedsheet' => true,
+                'eyebrow' => 'Keep Exploring Bedsheets',
+                'heading' => $isSubcat ? 'Explore Other Bedsheet Collections' : 'Shop Jaipuri Bedsheets by Style & Size',
+                'subtitle' => 'Discover 100% pure combed cotton double bedsheets crafted in Sanganeri, Bagru, Phoolkali, King & Super Jumbo sizes.',
+                'cta_label' => 'View All Bedsheets',
+                'cta_url' => url('/jaipuri-bedsheets'),
+                'products_eyebrow' => 'More Bedsheet Designs',
+                'products_heading' => 'Popular Jaipuri Cotton Bedsheets',
+            ],
+        ];
+    }
+
+    /**
+     * Keywords matching live bedsheet product names/slugs for subcategory cross-navigation.
+     *
+     * @return string[]
+     */
+    private function resolveBedsheetSubcategoryKeywords(Category $category): array
+    {
+        $slug = strtolower((string) $category->slug);
+        $aliasMap = [
+            'king-size-bedsheets' => ['king', '100x108', '100×108'],
+            'super-jumbo-bedsheets' => ['jumbo', '120x120', '120×120'],
+            'phoolkali-bedsheets' => ['phoolkali', 'phookali'],
+            'sanganeri-bedsheets' => ['sanganeri'],
+            'bagru-bedsheets' => ['bagru'],
+            'mughal-bedsheets' => ['mughal'],
+        ];
+        if (isset($aliasMap[$slug])) {
+            return $aliasMap[$slug];
+        }
+
+        $trimmed = str_replace(['-bedsheets', 'bedsheets', '-bedsheet', 'bedsheet'], '', $slug);
+        return array_values(array_filter(explode('-', $trimmed), fn(string $w) => strlen($w) > 3));
     }
 
     /**

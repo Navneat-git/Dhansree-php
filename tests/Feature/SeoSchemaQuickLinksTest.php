@@ -327,4 +327,73 @@ class SeoSchemaQuickLinksTest extends TestCase
         $rootRes->assertSee('Frequently Asked Questions');
         $rootRes->assertSee('Shop by category');
     }
+
+    public function test_bedsheet_category_bottom_explore_section_shows_bedsheet_collections_and_products_not_women_suits(): void
+    {
+        $womenRoot = Category::firstOrCreate(
+            ['slug' => 'women-fashion'],
+            ['name' => 'Women Fashion', 'position' => 0, 'is_visible' => true]
+        );
+        $suitCat = Category::firstOrCreate(
+            ['slug' => 'women-suit-set'],
+            ['name' => 'Women Suit Set', 'parent_id' => $womenRoot->id, 'position' => 2, 'is_visible' => true]
+        );
+        $suitProd = $this->createActiveProductWithVariant($suitCat, 'WSS99');
+        $suitProd->update(['name' => 'Maroon Chanderi Suit Set UniqueMarker']);
+
+        $bedRoot = Category::firstOrCreate(
+            ['slug' => 'jaipuri-bedsheets'],
+            ['name' => 'Jaipuri Bedsheets', 'position' => 4, 'is_visible' => true]
+        );
+        $kingCat = Category::firstOrCreate(
+            ['slug' => 'king-size-bedsheets'],
+            ['name' => 'King Size (100x108) Bedsheets', 'parent_id' => $bedRoot->id, 'position' => 1, 'is_visible' => true]
+        );
+        $jumboCat = Category::firstOrCreate(
+            ['slug' => 'super-jumbo-bedsheets'],
+            ['name' => 'Super Jumbo (120x120) Bedsheets', 'parent_id' => $bedRoot->id, 'position' => 2, 'is_visible' => true]
+        );
+
+        $jumboProd = $this->createActiveProductWithVariant($bedRoot, 'JUMBO1');
+        $jumboProd->update([
+            'name' => 'Royal Super Jumbo 120x120 Pure Cotton Bedsheet',
+            'slug' => 'royal-super-jumbo-120x120-pure-cotton-bedsheet',
+        ]);
+        $kingProd = $this->createActiveProductWithVariant($kingCat, 'KING1');
+        $kingProd->update([
+            'name' => 'Gulmohar King Size 100x108 Cotton Bedsheet',
+            'slug' => 'gulmohar-king-size-100x108-cotton-bedsheet',
+        ]);
+
+        // 1. Main /jaipuri-bedsheets page bottom explore section
+        $bedRes = $this->get('/jaipuri-bedsheets');
+        $bedRes->assertStatus(200);
+        $bedRes->assertSee('Shop Jaipuri Bedsheets by Style & Size');
+        $bedRes->assertSee('Popular Jaipuri Cotton Bedsheets');
+        $bedRes->assertSee('View All Bedsheets');
+        $bedRes->assertDontSee('Explore Other Ethnic Collections');
+        $bedRes->assertDontSee('Trending Across Similar Categories');
+        $bedRes->assertDontSee('Maroon Chanderi Suit Set UniqueMarker');
+
+        $html = $bedRes->getContent();
+        $explorePos = strpos($html, 'id="explore-other-categories-heading"');
+        $this->assertNotFalse($explorePos, 'Bottom explore section should render on /jaipuri-bedsheets');
+        $exploreSection = substr($html, $explorePos);
+
+        $this->assertStringContainsString($kingCat->name, $exploreSection);
+        $this->assertStringContainsString($jumboCat->name, $exploreSection);
+        $this->assertStringContainsString($jumboProd->name, $exploreSection);
+        $this->assertStringContainsString($kingProd->name, $exploreSection);
+        $this->assertStringNotContainsString($suitCat->name, $exploreSection);
+        $this->assertStringNotContainsString('Maroon Chanderi Suit Set UniqueMarker', $exploreSection);
+        $this->assertStringNotContainsString('View All Ethnic Wear', $exploreSection);
+
+        // 2. Bedsheet subcategory page (/king-size-bedsheets) bottom explore section
+        $subRes = $this->get('/king-size-bedsheets');
+        $subRes->assertStatus(200);
+        $subRes->assertSee('Explore Other Bedsheet Collections');
+        $subRes->assertSee('Popular Jaipuri Cotton Bedsheets');
+        $subRes->assertDontSee('Explore Other Ethnic Collections');
+        $subRes->assertDontSee('Maroon Chanderi Suit Set UniqueMarker');
+    }
 }

@@ -1,6 +1,15 @@
 @php
     $exploreCats = collect($exploreCategories ?? []);
     $exploreCards = collect($exploreProductCards ?? []);
+    $meta = is_array($exploreMeta ?? null) ? $exploreMeta : [];
+    $isBedsheetExplore = !empty($meta['is_bedsheet']);
+    $exploreEyebrow = $meta['eyebrow'] ?? 'Keep Exploring';
+    $exploreHeading = $meta['heading'] ?? 'Explore Other Ethnic Collections';
+    $exploreSubtitle = $meta['subtitle'] ?? "Switch effortlessly to our other handcrafted women's styles and heritage weaves.";
+    $exploreCtaLabel = $meta['cta_label'] ?? 'View All Ethnic Wear';
+    $exploreCtaUrl = $meta['cta_url'] ?? url('/women-fashion');
+    $exploreProductsEyebrow = $meta['products_eyebrow'] ?? 'More Styles You May Love';
+    $exploreProductsHeading = $meta['products_heading'] ?? 'Trending Across Similar Categories';
 @endphp
 
 @if($exploreCats->isNotEmpty() || $exploreCards->isNotEmpty())
@@ -11,17 +20,17 @@
             <div class="space-y-6">
                 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                     <div>
-                        <p class="text-[11px] uppercase tracking-[0.2em] text-gold-600 font-bold">Keep Exploring</p>
+                        <p class="text-[11px] uppercase tracking-[0.2em] text-gold-600 font-bold">{{ $exploreEyebrow }}</p>
                         <h2 id="explore-other-categories-heading" class="font-serif text-2xl sm:text-3xl text-maroon-800 mt-1">
-                            Explore Other Ethnic Collections
+                            {{ $exploreHeading }}
                         </h2>
                         <p class="text-xs sm:text-sm text-rich-black/65 mt-1">
-                            Switch effortlessly to our other handcrafted women's styles and heritage weaves.
+                            {{ $exploreSubtitle }}
                         </p>
                     </div>
-                    <a href="{{ url('/women-fashion') }}"
+                    <a href="{{ $exploreCtaUrl }}"
                        class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-maroon-800 hover:text-gold-600 transition-colors shrink-0">
-                        <span>View All Ethnic Wear</span>
+                        <span>{{ $exploreCtaLabel }}</span>
                         <span>&rarr;</span>
                     </a>
                 </div>
@@ -35,7 +44,7 @@
                                     <img src="{{ $ec['image_url'] }}"
                                          alt="{{ $ec['name'] }}"
                                          loading="lazy"
-                                         class="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500">
+                                         class="w-full h-full object-cover {{ $isBedsheetExplore ? 'object-center' : 'object-top' }} group-hover:scale-105 transition-transform duration-500">
                                 @else
                                     <div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-warm-beige to-ivory text-maroon-800 font-serif text-lg">
                                         {{ $ec['name'] }}
@@ -53,7 +62,11 @@
                                         {{ $ec['name'] }}
                                     </h3>
                                     <p class="text-[11px] text-rich-black/55 mt-0.5">
-                                        {{ $ec['product_count'] }} {{ Str::plural('Design', $ec['product_count']) }}
+                                        @if(($ec['product_count'] ?? 0) > 0)
+                                            {{ $ec['product_count'] }} {{ Str::plural('Design', $ec['product_count']) }}
+                                        @else
+                                            Pure Cotton Collection
+                                        @endif
                                     </p>
                                 </div>
                                 <span class="size-7 rounded-full bg-warm-beige/70 group-hover:bg-maroon-800 text-maroon-800 group-hover:text-white flex items-center justify-center text-xs font-bold transition-colors shrink-0">
@@ -70,9 +83,9 @@
             <div class="space-y-6">
                 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
                     <div>
-                        <p class="text-[11px] uppercase tracking-[0.2em] text-gold-600 font-bold">More Styles You May Love</p>
+                        <p class="text-[11px] uppercase tracking-[0.2em] text-gold-600 font-bold">{{ $exploreProductsEyebrow }}</p>
                         <h2 class="font-serif text-2xl sm:text-3xl text-rich-black mt-1">
-                            Trending Across Similar Categories
+                            {{ $exploreProductsHeading }}
                         </h2>
                     </div>
                 </div>
