@@ -117,13 +117,65 @@ class AdminProductWebController extends Controller
     }
 
     /**
+     * AJAX live duplicate check for Product URL slug.
+     */
+    public function checkSlug(Request $request): JsonResponse
+    {
+        $rawSlug = trim((string) $request->query('slug', ''));
+        $name = trim((string) $request->query('name', ''));
+        $sku = trim((string) $request->query('sku', ''));
+        $ignoreId = $request->query('ignore_id') ? (int) $request->query('ignore_id') : null;
+
+        if ($rawSlug === '' && $name === '') {
+            return response()->json([
+                'slug' => '',
+                'available' => true,
+                'message' => '',
+            ]);
+        }
+
+        $normalized = $rawSlug !== ''
+            ? \App\Services\Catalog\SlugService::slugify($rawSlug)
+            : \App\Services\Catalog\SlugService::slugWithSku($name, $sku);
+
+        $conflict = Product::where('slug', $normalized)
+            ->when($ignoreId, fn($q) => $q->where('id', '!=', $ignoreId))
+            ->first(['id', 'name', 'slug']);
+
+        return response()->json([
+            'slug' => $normalized,
+            'available' => $conflict === null,
+            'url' => '/product/' . $normalized,
+            'conflict_product_name' => $conflict?->name,
+            'message' => $conflict
+                ? "Duplicate URL! /product/{$normalized} is already used by \"{$conflict->name}\". Please change the SKU or URL slug."
+                : "Unique URL available: /product/{$normalized}",
+        ]);
+    }
+
+    /**
      * Fast product store.
      */
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'name' => 'required|string|max:150',
-            'slug' => 'nullable|string|max:100',
+            'slug' => [
+                'nullable',
+                'string',
+                'max:100',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    $trimmed = trim((string) $value);
+                    if ($trimmed === '') {
+                        return;
+                    }
+                    $normalized = \App\Services\Catalog\SlugService::slugify($trimmed);
+                    $existing = Product::where('slug', $normalized)->first(['id', 'name']);
+                    if ($existing) {
+                        $fail("The product URL '/product/{$normalized}' is already used by \"{$existing->name}\". Please choose a unique URL or SKU.");
+                    }
+                },
+            ],
             'category_id' => 'required|integer|exists:categories,id',
             'card_shape' => 'nullable|string|in:PORTRAIT,SQUARE,portrait,square',
             'sku' => 'nullable|string|max:64',
@@ -188,7 +240,24 @@ class AdminProductWebController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:150',
-            'slug' => 'nullable|string|max:100',
+            'slug' => [
+                'nullable',
+                'string',
+                'max:100',
+                function (string $attribute, mixed $value, \Closure $fail) use ($product) {
+                    $trimmed = trim((string) $value);
+                    if ($trimmed === '') {
+                        return;
+                    }
+                    $normalized = \App\Services\Catalog\SlugService::slugify($trimmed);
+                    $existing = Product::where('slug', $normalized)
+                        ->where('id', '!=', $product->id)
+                        ->first(['id', 'name']);
+                    if ($existing) {
+                        $fail("The product URL '/product/{$normalized}' is already used by \"{$existing->name}\". Please choose a unique URL.");
+                    }
+                },
+            ],
             'category_id' => 'nullable|integer|exists:categories,id',
             'card_shape' => 'nullable|string|in:PORTRAIT,SQUARE,portrait,square',
             'brand' => 'nullable|string|max:80',

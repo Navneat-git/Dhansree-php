@@ -5765,6 +5765,9 @@
   .ring-rose-400 {
     --tw-ring-color: var(--color-rose-400);
   }
+  .ring-rose-500 {
+    --tw-ring-color: var(--color-rose-500);
+  }
   .ring-rose-500\/25 {
     --tw-ring-color: color-mix(in srgb, oklch(64.5% 0.246 16.439) 25%, transparent);
     @supports (color: color-mix(in lab, red, red)) {

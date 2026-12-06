@@ -34,6 +34,28 @@
                     @error('name')<p class="text-xs text-rose-600 mt-1">{{ $message }}</p>@enderror
                 </div>
 
+                <div class="sm:col-span-2">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <label for="product-slug" class="block text-xs font-semibold text-slate-700">
+                            Product URL Slug <span class="text-slate-400 font-normal">(Auto-includes SKU for unique product URL)</span>
+                        </label>
+                        <button type="button" id="slug-reset-auto-btn"
+                                class="hidden text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer">
+                            Reset to Title + SKU
+                        </button>
+                    </div>
+                    <div id="product-slug-wrapper" class="flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden focus-within:border-amber-500 focus-within:ring-1 focus-within:ring-amber-500 shadow-2xs transition-colors">
+                        <span class="px-3 text-xs text-slate-500 font-mono select-none bg-slate-50 border-r border-slate-200 py-2.5 shrink-0">/product/</span>
+                        <input type="text" name="slug" id="product-slug" value="{{ old('slug') }}" maxlength="100"
+                               placeholder="Auto-generated with Title + SKU (e.g. women-kurti-dswks-101)"
+                               class="w-full py-2.5 px-3 bg-transparent text-sm text-slate-900 font-mono placeholder-slate-400 focus:outline-none">
+                    </div>
+                    @error('slug')<p class="text-xs text-rose-600 mt-1 font-medium">{{ $message }}</p>@enderror
+                    <p id="slug-availability-status" class="text-[11px] text-slate-500 mt-1">
+                        Leave blank or enter SKU below &mdash; SKU is appended automatically so products with the same name never share a duplicate URL.
+                    </p>
+                </div>
+
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 mb-1.5">Category <span class="text-rose-500">*</span></label>
                     <select name="category_id" required class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
@@ -413,6 +435,162 @@ document.addEventListener('DOMContentLoaded', function () {
 
     updatePreview();
     toggleResetButton();
+
+    // --- Product URL Slug Auto-Sync (Title + SKU) & Live Duplicate Check ---
+    const nameInput = document.getElementById('product-name');
+    const skuInput = document.getElementById('product-sku');
+    const slugInput = document.getElementById('product-slug');
+    const slugWrapper = document.getElementById('product-slug-wrapper');
+    const slugStatusEl = document.getElementById('slug-availability-status');
+    const slugResetBtn = document.getElementById('slug-reset-auto-btn');
+    const createForm = slugInput ? slugInput.closest('form') : null;
+    const checkSlugEndpoint = @json(route('admin.products.check-slug'));
+
+    if (nameInput && skuInput && slugInput) {
+        let slugManuallyEdited = slugInput.value.trim() !== '';
+        let slugHasDuplicate = false;
+        let slugTimer = null;
+
+        function jsSlugify(text) {
+            return String(text || '')
+                .replace(/&/g, ' and ')
+                .replace(/['’]/g, '')
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '');
+        }
+
+        function buildSlugWithSku(name, sku) {
+            const nameSlug = jsSlugify(name).slice(0, 100).replace(/-+$/, '') || '';
+            const skuSlug = jsSlugify(sku).slice(0, 88).replace(/-+$/, '') || '';
+            if (!nameSlug) return skuSlug;
+            if (!skuSlug) return nameSlug;
+            if (nameSlug === skuSlug || nameSlug.endsWith('-' + skuSlug)) {
+                return nameSlug.slice(0, 100).replace(/-+$/, '');
+            }
+            const maxNameLen = Math.max(8, 100 - skuSlug.length - 1);
+            const trimmedName = nameSlug.slice(0, maxNameLen).replace(/-+$/, '');
+            return (trimmedName ? trimmedName + '-' : '') + skuSlug;
+        }
+
+        function renderSlugStatus(available, message, isNeutral = false) {
+            slugHasDuplicate = !isNeutral && !available;
+            if (slugWrapper) {
+                slugWrapper.classList.remove('border-slate-300', 'border-emerald-400', 'border-rose-500', 'ring-1', 'ring-rose-500');
+                if (isNeutral) {
+                    slugWrapper.classList.add('border-slate-300');
+                } else if (available) {
+                    slugWrapper.classList.add('border-emerald-400');
+                } else {
+                    slugWrapper.classList.add('border-rose-500', 'ring-1', 'ring-rose-500');
+                }
+            }
+            if (slugStatusEl) {
+                slugStatusEl.textContent = message;
+                slugStatusEl.className = 'text-[11px] mt-1 font-medium ' + (
+                    isNeutral ? 'text-slate-500' : (available ? 'text-emerald-700' : 'text-rose-600')
+                );
+            }
+        }
+
+        async function verifySlugAvailability() {
+            const explicitSlug = slugInput.value.trim();
+            const titleVal = nameInput.value.trim();
+            const skuVal = skuInput.value.trim();
+
+            if (!explicitSlug && !titleVal) {
+                renderSlugStatus(true, 'Leave blank or enter SKU below — SKU is appended automatically so products with the same name never share a duplicate URL.', true);
+                return;
+            }
+
+            const params = new URLSearchParams();
+            if (explicitSlug) {
+                params.set('slug', explicitSlug);
+            } else {
+                params.set('name', titleVal);
+                params.set('sku', skuVal);
+            }
+
+            try {
+                const res = await fetch(checkSlugEndpoint + '?' + params.toString(), {
+                    headers: { 'Accept': 'application/json' },
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (!data.slug) return;
+                if (!explicitSlug && !skuVal) {
+                    renderSlugStatus(true, 'Preview (SKU will append automatically): /product/' + data.slug + '-<sku>', true);
+                    return;
+                }
+                renderSlugStatus(Boolean(data.available), (data.available ? '✓ ' : '✕ ') + (data.message || ''));
+            } catch (e) {
+                // Non-blocking fallback: server validates on submit
+            }
+        }
+
+        function scheduleSlugCheck() {
+            clearTimeout(slugTimer);
+            slugTimer = setTimeout(verifySlugAvailability, 280);
+        }
+
+        function syncAutoSlug() {
+            if (slugResetBtn) {
+                slugResetBtn.classList.toggle('hidden', !slugManuallyEdited);
+            }
+            if (slugManuallyEdited) {
+                scheduleSlugCheck();
+                return;
+            }
+
+            const titleVal = nameInput.value.trim();
+            const skuVal = skuInput.value.trim();
+
+            if (titleVal && skuVal) {
+                slugInput.value = buildSlugWithSku(titleVal, skuVal);
+            } else {
+                // Keep empty when SKU is blank so server generates SKU first and embeds it in the final slug
+                slugInput.value = '';
+                const previewName = jsSlugify(titleVal);
+                slugInput.placeholder = previewName
+                    ? `Auto: ${previewName}-<sku>`
+                    : 'Auto-generated with Title + SKU (e.g. women-kurti-dswks-101)';
+            }
+
+            scheduleSlugCheck();
+        }
+
+        nameInput.addEventListener('input', syncAutoSlug);
+        skuInput.addEventListener('input', syncAutoSlug);
+        slugInput.addEventListener('input', function () {
+            slugManuallyEdited = slugInput.value.trim() !== '';
+            if (slugResetBtn) {
+                slugResetBtn.classList.toggle('hidden', !slugManuallyEdited);
+            }
+            scheduleSlugCheck();
+        });
+        slugInput.addEventListener('blur', verifySlugAvailability);
+
+        if (slugResetBtn) {
+            slugResetBtn.addEventListener('click', function () {
+                slugManuallyEdited = false;
+                syncAutoSlug();
+            });
+        }
+
+        if (createForm) {
+            createForm.addEventListener('submit', function (e) {
+                if (slugHasDuplicate) {
+                    e.preventDefault();
+                    slugInput.focus();
+                    slugInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            });
+        }
+
+        if (slugInput.value.trim() !== '' || nameInput.value.trim() !== '') {
+            verifySlugAvailability();
+        }
+    }
 });
 </script>
 @endsection

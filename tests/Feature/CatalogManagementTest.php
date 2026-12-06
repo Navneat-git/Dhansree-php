@@ -326,4 +326,110 @@ class CatalogManagementTest extends TestCase
         $response = $this->get('/admin/catalog/categories');
         $response->assertRedirect('/admin/login');
     }
+
+    public function test_product_creation_includes_sku_in_url_and_prevents_duplicate_urls(): void
+    {
+        $this->withCredentials();
+        $productService = app(ProductService::class);
+        $category = Category::whereNull('archived_at')->first();
+
+        $uid = strtolower(substr(uniqid(), -6));
+        $sharedTitle = 'Ajrakh Handblock Pure Cotton Kurta Set';
+        $sku1 = 'DSK-' . strtoupper($uid) . '-A';
+        $sku2 = 'DSK-' . strtoupper($uid) . '-B';
+
+        // 1. First product created via HTTP store (blank slug -> auto-includes SKU in URL)
+        $res1 = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->post(route('admin.products.store'), [
+                'name' => $sharedTitle,
+                'category_id' => $category->id,
+                'sku' => $sku1,
+                'price_rupees' => 1299,
+                'mrp_rupees' => 2199,
+            ]);
+
+        $res1->assertRedirect();
+        $product1 = Product::whereHas('variants', fn($q) => $q->where('sku', $sku1))->firstOrFail();
+        $this->assertSame('ajrakh-handblock-pure-cotton-kurta-set-' . strtolower($sku1), $product1->slug);
+
+        // 2. Second product with EXACT same title and different SKU gets distinct URL containing its SKU
+        $res2 = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->post(route('admin.products.store'), [
+                'name' => $sharedTitle,
+                'category_id' => $category->id,
+                'sku' => $sku2,
+                'price_rupees' => 1399,
+                'mrp_rupees' => 2299,
+            ]);
+
+        $res2->assertRedirect();
+        $product2 = Product::whereHas('variants', fn($q) => $q->where('sku', $sku2))->firstOrFail();
+        $this->assertSame('ajrakh-handblock-pure-cotton-kurta-set-' . strtolower($sku2), $product2->slug);
+        $this->assertNotSame($product1->slug, $product2->slug);
+
+        // 3. Long name (within 150-char DB column limit) preserves SKU intact within 100-char slug
+        $sku3 = 'DS-LONG-' . strtoupper($uid);
+        $longTitle = 'Handcrafted Rajasthani Cotton Ethnic Suit Set With Organza Dupatta And Embroidered Neckline Festive Wear Edition';
+        $longProd = $productService->create([
+            'name' => $longTitle,
+            'category_id' => $category->id,
+            'sku' => $sku3,
+            'price_rupees' => 1499,
+        ], $this->admin->id);
+        $this->assertLessThanOrEqual(100, mb_strlen($longProd->slug));
+        $this->assertStringEndsWith('-' . strtolower($sku3), $longProd->slug);
+
+        // 4. Attempting to add another product with duplicate URL slug fails Laravel form validation cleanly
+        $dupFormRes = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->post(route('admin.products.store'), [
+                'name' => 'Another Product',
+                'slug' => strtoupper($product1->slug), // case/format variation still resolves to duplicate
+                'category_id' => $category->id,
+                'sku' => 'UNIQUE-' . strtoupper($uid),
+                'price_rupees' => 999,
+            ]);
+        $dupFormRes->assertSessionHasErrors('slug');
+
+        // 5. Live check-slug endpoint reports duplicate vs available accurately (and ignores self on edit)
+        $checkTaken = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->getJson(route('admin.products.check-slug', ['slug' => $product1->slug]));
+        $checkTaken->assertOk()
+            ->assertJsonPath('available', false)
+            ->assertJsonPath('conflict_product_name', $sharedTitle);
+
+        $checkSelf = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->getJson(route('admin.products.check-slug', ['slug' => $product1->slug, 'ignore_id' => $product1->id]));
+        $checkSelf->assertOk()
+            ->assertJsonPath('available', true);
+
+        $checkFresh = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->getJson(route('admin.products.check-slug', ['name' => $sharedTitle, 'sku' => 'DSK-FRESH-' . $uid]));
+        $checkFresh->assertOk()
+            ->assertJsonPath('available', true)
+            ->assertJsonPath('slug', 'ajrakh-handblock-pure-cotton-kurta-set-dsk-fresh-' . $uid);
+
+        // 6. ProductService::create() throws InvalidArgumentException if called directly with duplicate slug
+        try {
+            $productService->create([
+                'name' => 'Service Duplicate Test',
+                'slug' => $product1->slug,
+                'category_id' => $category->id,
+                'sku' => 'SVC-' . strtoupper($uid),
+                'price_rupees' => 899,
+            ], $this->admin->id);
+            $this->fail('Expected InvalidArgumentException for duplicate product slug');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString($product1->slug, $e->getMessage());
+        }
+
+        // Cleanup
+        foreach ([$product1, $product2, $longProd] as $p) {
+            foreach ($p->variants as $v) {
+                $v->inventoryLevels()->delete();
+                $v->inventoryItem()->delete();
+                $v->delete();
+            }
+            $p->delete();
+        }
+    }
 }

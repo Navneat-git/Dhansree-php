@@ -285,13 +285,11 @@ class SocialProductService
             $categoryName = $overrides['category_name'] ?? $socialProduct->category_name;
             $category = Category::where('name', $categoryName)->first();
 
-            $slugBase = Str::slug($socialProduct->name);
-            $slug = $slugBase;
-            $counter = 1;
-            while (Product::where('slug', $slug)->exists()) {
-                $slug = $slugBase . '-' . $counter;
-                $counter++;
-            }
+            $slug = \App\Services\Catalog\SlugService::generateUniqueWithSku(
+                $socialProduct->name,
+                $socialProduct->product_code,
+                fn(string $s) => Product::where('slug', $s)->exists()
+            );
 
             $brand = $socialProduct->supplier ? $socialProduct->supplier->name : 'Dhansree';
 

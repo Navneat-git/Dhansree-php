@@ -122,4 +122,44 @@ class SlugService
             }
         }
     }
+
+    /**
+     * Build a product URL slug embedding the SKU so identically named products produce unique URLs
+     * without truncating the SKU off the end.
+     */
+    public static function slugWithSku(string $name, ?string $sku = null, int $maxLength = self::SLUG_MAX_LENGTH): string
+    {
+        $skuSlug = trim((string) Str::slug((string) $sku, '-'));
+        if ($skuSlug === '') {
+            return self::slugify($name, $maxLength);
+        }
+
+        $skuSlug = rtrim(mb_substr($skuSlug, 0, max(1, $maxLength - 12)), '-');
+        $nameSlug = self::slugify($name, $maxLength);
+
+        if ($nameSlug === $skuSlug || str_ends_with($nameSlug, '-' . $skuSlug)) {
+            return $nameSlug;
+        }
+
+        $maxNameLen = max(8, $maxLength - mb_strlen($skuSlug) - 1);
+        $trimmedName = rtrim(mb_substr($nameSlug, 0, $maxNameLen), '-');
+
+        return ($trimmedName !== '' ? $trimmedName . '-' : '') . $skuSlug;
+    }
+
+    /**
+     * Generate a unique product slug including SKU using a check closure.
+     *
+     * @param callable(string): bool $isTaken
+     */
+    public static function generateUniqueWithSku(
+        string $name,
+        ?string $sku,
+        callable $isTaken,
+        int $maxLength = self::SLUG_MAX_LENGTH
+    ): string {
+        $base = self::slugWithSku($name, $sku, $maxLength);
+
+        return self::generateUnique($base, $isTaken, [], $maxLength);
+    }
 }

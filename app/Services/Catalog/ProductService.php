@@ -188,18 +188,27 @@ class ProductService
         return DB::transaction(function () use ($data, $adminUserId, $request) {
             $name = trim($data['name']);
 
-            // Auto slug
-            $slug = !empty($data['slug'])
-                ? SlugService::slugify($data['slug'])
-                : SlugService::generateUnique($name, fn(string $s) => Product::where('slug', $s)->exists());
-
-            // SKU check
+            // Resolve SKU first so the product URL includes SKU to avoid duplicate-name collisions
             $sku = strtoupper(trim($data['sku'] ?? ''));
             if (empty($sku)) {
                 $sku = strtoupper(Str::slug($name, '')) . '-' . strtoupper(Str::random(4));
             }
             if (ProductVariant::where('sku', $sku)->exists()) {
                 throw new InvalidArgumentException("SKU '{$sku}' is already taken by another product or variant.");
+            }
+
+            // Explicit slug must be unique; auto slug embeds SKU cleanly
+            if (!empty($data['slug'])) {
+                $slug = SlugService::slugify($data['slug']);
+                if (Product::where('slug', $slug)->exists()) {
+                    throw new InvalidArgumentException("The product URL '/product/{$slug}' is already taken by another product. Please enter a unique URL slug.");
+                }
+            } else {
+                $slug = SlugService::generateUniqueWithSku(
+                    $name,
+                    $sku,
+                    fn(string $s) => Product::where('slug', $s)->exists()
+                );
             }
 
             $pricePaise = (int) round(($data['price_rupees'] ?? 0) * 100);

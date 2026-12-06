@@ -229,11 +229,16 @@
 
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1.5">URL Slug (301 redirect created on change)</label>
-                        <div class="flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden focus-within:border-amber-500 focus-within:ring-1 focus-within:ring-amber-500 shadow-2xs">
+                        <div id="edit-slug-wrapper" class="flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden focus-within:border-amber-500 focus-within:ring-1 focus-within:ring-amber-500 shadow-2xs transition-colors">
                             <span class="px-3 text-xs text-slate-400 font-mono select-none bg-slate-50 border-r border-slate-200 py-2.5">/product/</span>
-                            <input type="text" name="slug" value="{{ old('slug', $product->slug) }}" maxlength="100"
+                            <input type="text" name="slug" id="edit-product-slug" value="{{ old('slug', $product->slug) }}" maxlength="100"
+                                   data-check-url="{{ route('admin.products.check-slug') }}"
+                                   data-ignore-id="{{ $product->id }}"
+                                   data-original-slug="{{ $product->slug }}"
                                    class="w-full py-2.5 px-3 bg-transparent text-sm text-slate-900 font-mono focus:outline-none">
                         </div>
+                        @error('slug')<p class="text-xs text-rose-600 mt-1 font-medium">{{ $message }}</p>@enderror
+                        <p id="edit-slug-availability-status" class="text-[11px] text-slate-500 mt-1"></p>
                     </div>
 
                     <div>
@@ -2443,5 +2448,48 @@ function productGalleryManager(config) {
         },
     };
 }
+
+document.addEventListener('DOMContentLoaded', function () {
+    const editSlugInput = document.getElementById('edit-product-slug');
+    const editSlugWrapper = document.getElementById('edit-slug-wrapper');
+    const editSlugStatus = document.getElementById('edit-slug-availability-status');
+    if (!editSlugInput || !editSlugStatus) return;
+
+    const checkUrl = editSlugInput.getAttribute('data-check-url');
+    const ignoreId = editSlugInput.getAttribute('data-ignore-id');
+    const originalSlug = editSlugInput.getAttribute('data-original-slug');
+    let timer = null;
+
+    async function checkEditSlug() {
+        const val = editSlugInput.value.trim();
+        if (!val || val === originalSlug) {
+            editSlugStatus.textContent = '';
+            editSlugWrapper?.classList.remove('border-emerald-400', 'border-rose-500', 'ring-1', 'ring-rose-500');
+            return;
+        }
+        try {
+            const params = new URLSearchParams({ slug: val, ignore_id: ignoreId || '' });
+            const res = await fetch(checkUrl + '?' + params.toString(), { headers: { 'Accept': 'application/json' } });
+            if (!res.ok) return;
+            const data = await res.json();
+            editSlugWrapper?.classList.remove('border-slate-300', 'border-emerald-400', 'border-rose-500', 'ring-1', 'ring-rose-500');
+            if (data.available) {
+                editSlugWrapper?.classList.add('border-emerald-400');
+                editSlugStatus.className = 'text-[11px] mt-1 font-medium text-emerald-700';
+                editSlugStatus.textContent = '✓ ' + (data.message || 'Available');
+            } else {
+                editSlugWrapper?.classList.add('border-rose-500', 'ring-1', 'ring-rose-500');
+                editSlugStatus.className = 'text-[11px] mt-1 font-medium text-rose-600';
+                editSlugStatus.textContent = '✕ ' + (data.message || 'Duplicate URL');
+            }
+        } catch (e) {}
+    }
+
+    editSlugInput.addEventListener('input', function () {
+        clearTimeout(timer);
+        timer = setTimeout(checkEditSlug, 280);
+    });
+    editSlugInput.addEventListener('blur', checkEditSlug);
+});
 </script>
 @endsection
