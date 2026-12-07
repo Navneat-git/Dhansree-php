@@ -313,7 +313,7 @@ class StorefrontController extends Controller
     /**
      * Product detail page
      */
-    public function product(string $slug): View|RedirectResponse
+    public function product(Request $request, string $slug): \Illuminate\Http\Response|RedirectResponse
     {
         // 1. Check for SEO 301 redirects
         $redirect = $this->seoRedirectService->findRedirect('/product/' . $slug);
@@ -324,6 +324,10 @@ class StorefrontController extends Controller
         $data = $this->catalogService->getProductDetailPageData($slug);
         $product = $data['product'];
 
+        $googleDiscountService = app(\App\Services\Marketing\GoogleAutomatedDiscountService::class);
+        $capturedGoogleDiscount = $googleDiscountService->captureFromRequest($request, $product, $data['store']);
+        $googleVariantDiscounts = $googleDiscountService->getActiveDiscountsForProduct($product);
+
         $reviewsData = $this->reviewService->publicForProduct($product->id, 1, 5);
 
         $customerReviewState = null;
@@ -333,12 +337,14 @@ class StorefrontController extends Controller
             $customerReviewState = $this->reviewService->customerProductReviewState($loggedCustomer, $product->id);
         }
 
-        return view('store.product', [
+        $response = response()->view('store.product', [
             'product' => $product,
             'relatedProducts' => $data['relatedProducts'],
             'sizeChart' => $data['sizeChart'] ?? null,
             'isSmartLivingHub' => $data['isSmartLiving'],
             'store' => $data['store'],
+            'googleVariantDiscounts' => $googleVariantDiscounts,
+            'capturedGoogleDiscount' => $capturedGoogleDiscount,
             'quickLinksData' => $data['quickLinksData'] ?? $this->catalogService->resolveGlobalQuickLinks(),
             'bottomSeoData' => $product->category ? $this->catalogService->resolveBottomContentForCategory($product->category) : null,
             'faqs' => $data['faqs'] ?? collect(),
@@ -351,6 +357,12 @@ class StorefrontController extends Controller
             'seoTitle' => $product->seo_title ?: "{$product->name} | Dhansree",
             'seoDescription' => $product->seo_description ?: $product->short_description ?: $product->description,
         ]);
+
+        if ($request->has('pv2') || !empty($googleVariantDiscounts)) {
+            $response->header('Cache-Control', 'private, no-store, max-age=0');
+        }
+
+        return $response;
     }
 
     /**

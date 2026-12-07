@@ -66,10 +66,12 @@ class CartService
 
         $items = [];
         $subtotalPaise = 0;
+        $couponEligibleSubtotalPaise = 0;
         $totalQuantity = 0;
 
         $store = StoreSettings::current();
         $defaultCoupon = $store->getDefaultCoupon();
+        $googleDiscountService = app(\App\Services\Marketing\GoogleAutomatedDiscountService::class);
 
         foreach ($rawCart as $variantId => $cartRow) {
             $variant = $variants->get($variantId);
@@ -86,15 +88,33 @@ class CartService
                 $qty = $availableStock;
             }
 
-            $pricePaise = (int) $variant->price_paise;
-            $priceRupees = $pricePaise / 100;
+            $regularPricePaise = (int) $variant->price_paise;
+            $regularPriceRupees = $regularPricePaise / 100;
             $mrpPaise = (int) $variant->mrp_paise;
             $mrpRupees = $mrpPaise > 0 ? ($mrpPaise / 100) : null;
 
-            // Calculate discounted price using store coupon rules (same as product listing & PDP)
-            $calc = $store->calculateDiscountedPrice($priceRupees, $mrpRupees);
-            $discountedPriceRupees = (float) $calc['discounted_price'];
-            $discountedPricePaise = (int) round($discountedPriceRupees * 100);
+            $googleOverride = $googleDiscountService->getActiveDiscountForVariant((int) $variant->id, true);
+            $hasGoogleAutoDiscount = $googleOverride !== null
+                && ((int) ($googleOverride['discounted_price_paise'] ?? 0) > 0)
+                && ((int) $googleOverride['discounted_price_paise'] < $regularPricePaise);
+
+            if ($hasGoogleAutoDiscount) {
+                $pricePaise = (int) $googleOverride['discounted_price_paise'];
+                $priceRupees = $pricePaise / 100;
+                $discountedPriceRupees = $priceRupees;
+                $discountedPricePaise = $pricePaise;
+                $compareRef = ($mrpRupees && $mrpRupees > $regularPriceRupees) ? $mrpRupees : $regularPriceRupees;
+                $discountPct = $compareRef > $priceRupees ? (int) round((($compareRef - $priceRupees) / $compareRef) * 100) : 0;
+            } else {
+                $pricePaise = $regularPricePaise;
+                $priceRupees = $regularPriceRupees;
+                // Calculate discounted price using store coupon rules (same as product listing & PDP)
+                $calc = $store->calculateDiscountedPrice($priceRupees, $mrpRupees);
+                $discountedPriceRupees = (float) $calc['discounted_price'];
+                $discountedPricePaise = (int) round($discountedPriceRupees * 100);
+                $discountPct = $calc['discount_percentage'];
+                $couponEligibleSubtotalPaise += ($pricePaise * $qty);
+            }
 
             $lineTotalPaise = $pricePaise * $qty;
             $lineTotalRupees = $lineTotalPaise / 100;
@@ -102,10 +122,10 @@ class CartService
             $lineDiscountedTotalPaise = $discountedPricePaise * $qty;
             $lineDiscountedTotalRupees = $lineDiscountedTotalPaise / 100;
 
-            $lineMrpTotalPaise = $mrpPaise > 0 ? ($mrpPaise * $qty) : $lineTotalPaise;
+            $lineMrpTotalPaise = $mrpPaise > 0 ? ($mrpPaise * $qty) : ($regularPricePaise * $qty);
             $lineMrpTotalRupees = $lineMrpTotalPaise / 100;
 
-            $hasDiscount = ($discountedPriceRupees < $priceRupees) || ($mrpPaise > $pricePaise);
+            $hasDiscount = ($discountedPriceRupees < $regularPriceRupees) || ($mrpPaise > $pricePaise);
 
             $subtotalPaise += $lineTotalPaise;
             $totalQuantity += $qty;
@@ -134,6 +154,9 @@ class CartService
                 'image_url' => $image,
                 'price_paise' => $pricePaise,
                 'price_rupees' => $priceRupees,
+                'regular_price_paise' => $regularPricePaise,
+                'regular_price_rupees' => $regularPriceRupees,
+                'has_google_auto_discount' => $hasGoogleAutoDiscount,
                 'mrp_paise' => $mrpPaise,
                 'mrp_rupees' => $mrpRupees,
                 'discounted_price_paise' => $discountedPricePaise,
@@ -145,7 +168,7 @@ class CartService
                 'line_discounted_total_rupees' => $lineDiscountedTotalRupees,
                 'line_mrp_total_paise' => $lineMrpTotalPaise,
                 'line_mrp_total_rupees' => $lineMrpTotalRupees,
-                'discount_percentage' => $calc['discount_percentage'],
+                'discount_percentage' => $discountPct,
                 'has_discount' => $hasDiscount,
                 'stock_on_hand' => $availableStock,
             ];
@@ -153,16 +176,16 @@ class CartService
 
         Session::put(self::SESSION_KEY, $rawCart);
 
-        // Auto-applied default coupon calculation for cart
+        // Auto-applied default coupon calculation ONLY on items without Google Automated Discount (never double-stack)
         $discountPaise = 0;
-        if ($defaultCoupon && $subtotalPaise > 0) {
+        if ($defaultCoupon && $couponEligibleSubtotalPaise > 0) {
             if ($defaultCoupon->type === \App\Enums\CouponType::PERCENTAGE) {
-                $discountPaise = (int) round(($subtotalPaise * (int) $defaultCoupon->value) / 10000);
+                $discountPaise = (int) round(($couponEligibleSubtotalPaise * (int) $defaultCoupon->value) / 10000);
                 if ($defaultCoupon->max_discount_paise !== null && $discountPaise > $defaultCoupon->max_discount_paise) {
                     $discountPaise = $defaultCoupon->max_discount_paise;
                 }
             } elseif ($defaultCoupon->type === \App\Enums\CouponType::FIXED_AMOUNT) {
-                $discountPaise = min((int) $defaultCoupon->value, $subtotalPaise);
+                $discountPaise = min((int) $defaultCoupon->value, $couponEligibleSubtotalPaise);
             }
         }
         $effectiveSubtotalPaise = max(0, $subtotalPaise - $discountPaise);

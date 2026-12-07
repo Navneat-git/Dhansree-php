@@ -242,6 +242,34 @@ class AdminSettingsWebController extends Controller
                     }
                 }
 
+                if (Schema::hasColumn('store_settings', 'google_automated_discounts_enabled')) {
+                    $settings->google_automated_discounts_enabled = $request->boolean('google_automated_discounts_enabled');
+                }
+                if ($request->has('google_merchant_id') && Schema::hasColumn('store_settings', 'google_merchant_id')) {
+                    $mId = preg_replace('/[^0-9]/', '', (string) $request->input('google_merchant_id'));
+                    $settings->google_merchant_id = $mId !== '' ? $mId : null;
+                }
+                if ($request->has('google_automated_discounts_public_key') && Schema::hasColumn('store_settings', 'google_automated_discounts_public_key')) {
+                    $pk = trim((string) $request->input('google_automated_discounts_public_key'));
+                    $settings->google_automated_discounts_public_key = $pk !== '' ? $pk : null;
+                }
+                if ($request->has('google_min_shipping_addon_rupees') && Schema::hasColumn('store_settings', 'google_min_shipping_addon_paise')) {
+                    $shipAddon = max(0, (float) $request->input('google_min_shipping_addon_rupees', 80));
+                    $settings->google_min_shipping_addon_paise = (int) round($shipAddon * 100);
+                }
+                if ($request->has('google_min_margin_multiplier') && Schema::hasColumn('store_settings', 'google_min_margin_multiplier')) {
+                    $mult = max(1.0, min(5.0, (float) $request->input('google_min_margin_multiplier', 1.3)));
+                    $settings->google_min_margin_multiplier = round($mult, 2);
+                }
+                if ($request->has('google_min_profit_rupees') && Schema::hasColumn('store_settings', 'google_min_profit_paise')) {
+                    $profit = max(0, (float) $request->input('google_min_profit_rupees', 200));
+                    $settings->google_min_profit_paise = (int) round($profit * 100);
+                }
+                if ($request->has('google_max_extra_discount_pct') && Schema::hasColumn('store_settings', 'google_max_extra_discount_pct')) {
+                    $capRaw = trim((string) $request->input('google_max_extra_discount_pct', ''));
+                    $settings->google_max_extra_discount_pct = $capRaw !== '' ? max(5.0, min(95.0, round((float) $capRaw, 2))) : null;
+                }
+
                 $this->saveSocialOAuthSettings($request);
             }
 
@@ -347,6 +375,13 @@ class AdminSettingsWebController extends Controller
                 'announcement_bar_enabled' => fn(Blueprint $t) => $t->boolean('announcement_bar_enabled')->default(true),
                 'announcement_bar_messages' => fn(Blueprint $t) => $t->text('announcement_bar_messages')->nullable(),
                 'bedsheet_sizes' => fn(Blueprint $t) => $t->text('bedsheet_sizes')->nullable(),
+                'google_automated_discounts_enabled' => fn(Blueprint $t) => $t->boolean('google_automated_discounts_enabled')->default(true),
+                'google_merchant_id' => fn(Blueprint $t) => $t->string('google_merchant_id', 32)->nullable(),
+                'google_automated_discounts_public_key' => fn(Blueprint $t) => $t->text('google_automated_discounts_public_key')->nullable(),
+                'google_min_shipping_addon_paise' => fn(Blueprint $t) => $t->integer('google_min_shipping_addon_paise')->default(8000),
+                'google_min_margin_multiplier' => fn(Blueprint $t) => $t->decimal('google_min_margin_multiplier', 5, 2)->default(1.30),
+                'google_min_profit_paise' => fn(Blueprint $t) => $t->integer('google_min_profit_paise')->default(20000),
+                'google_max_extra_discount_pct' => fn(Blueprint $t) => $t->decimal('google_max_extra_discount_pct', 5, 2)->nullable(),
             ];
 
             $missing = [];

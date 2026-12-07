@@ -161,6 +161,7 @@
                 const gtagPayload = Object.assign({}, payload);
                 if (payload.contents && !payload.items) {
                     gtagPayload.items = payload.contents.map(c => ({
+                        id: c.id,
                         item_id: c.id,
                         item_name: payload.content_name || c.name || c.id,
                         price: c.item_price,

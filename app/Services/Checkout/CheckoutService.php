@@ -92,7 +92,9 @@ class CheckoutService
 
         $items = [];
         $subtotalPaise = 0;
+        $couponEligibleSubtotalPaise = 0;
         $itemCount = 0;
+        $googleDiscountService = app(\App\Services\Marketing\GoogleAutomatedDiscountService::class);
 
         foreach ($cartLines as $line) {
             $variantId = (int) $line['variant_id'];
@@ -108,9 +110,20 @@ class CheckoutService
                 throw new InvalidArgumentException("Insufficient stock for '{$variant->product->name}'. Only {$availableStock} left.");
             }
 
-            $pricePaise = (int) $variant->price_paise;
+            $regularPricePaise = (int) $variant->price_paise;
+            $googleOverride = $googleDiscountService->getActiveDiscountForVariant($variantId, true);
+            $hasGoogleAutoDiscount = $googleOverride !== null
+                && ((int) ($googleOverride['discounted_price_paise'] ?? 0) > 0)
+                && ((int) $googleOverride['discounted_price_paise'] < $regularPricePaise);
+
+            $pricePaise = $hasGoogleAutoDiscount
+                ? (int) $googleOverride['discounted_price_paise']
+                : $regularPricePaise;
             $lineSubtotal = $pricePaise * $qty;
             $subtotalPaise += $lineSubtotal;
+            if (!$hasGoogleAutoDiscount) {
+                $couponEligibleSubtotalPaise += $lineSubtotal;
+            }
             $itemCount += $qty;
 
             $isBedsheet = $variant->product->isBedsheet();
@@ -124,30 +137,31 @@ class CheckoutService
                 'image_url' => $variant->product->primary_image_url ?? $variant->product->images->first()?->url,
                 'unit_price_paise' => $pricePaise,
                 'line_subtotal_paise' => $lineSubtotal,
+                'eligible_for_coupon' => !$hasGoogleAutoDiscount,
                 'gst_rate_bps' => (int) ($variant->product->gst_rate_bps ?? 500),
                 'is_bedsheet' => $isBedsheet,
                 'shipping_fee_paise' => $itemShippingFee,
             ];
         }
 
-        // Coupon resolution: auto-apply default coupon if no code explicitly specified
+        // Coupon resolution: auto-apply default coupon ONLY if non-Google-discounted items exist (prevent double discounting)
         $coupon = null;
         $discountPaise = 0;
         $isAutoCoupon = false;
 
         if ($couponCode === null) {
             $defaultCoupon = $store->getDefaultCoupon();
-            if ($defaultCoupon) {
+            if ($defaultCoupon && $couponEligibleSubtotalPaise > 0) {
                 $couponCode = $defaultCoupon->code;
                 $isAutoCoupon = true;
             }
         }
 
-        if (!empty($couponCode)) {
+        if (!empty($couponCode) && $couponEligibleSubtotalPaise > 0) {
             try {
                 $couponResult = $this->couponService->validateAndCalculate(
                     $couponCode,
-                    $subtotalPaise,
+                    $couponEligibleSubtotalPaise,
                     $customer?->id,
                     $customer?->email
                 );
@@ -203,8 +217,10 @@ class CheckoutService
 
         $processedItems = [];
         foreach ($items as $entry) {
-            // Allocate discount proportionally across lines
-            $lineShare = $subtotalPaise > 0 ? ($entry['line_subtotal_paise'] / $subtotalPaise) : 0;
+            // Allocate coupon discount ONLY across lines eligible for coupon (never double-discount Google offer lines)
+            $lineShare = (!empty($entry['eligible_for_coupon']) && $couponEligibleSubtotalPaise > 0)
+                ? ($entry['line_subtotal_paise'] / $couponEligibleSubtotalPaise)
+                : 0;
             $lineDiscount = (int) round($discountPaise * $lineShare);
             $lineDiscountedAmount = max(0, $entry['line_subtotal_paise'] - $lineDiscount);
 

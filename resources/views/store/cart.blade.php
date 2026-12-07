@@ -102,7 +102,11 @@
                                     </p>
                                     <div class="flex items-baseline gap-2 pt-0.5 flex-wrap">
                                         <span class="text-xs text-rich-black/60 font-medium">Unit:</span>
-                                        @if(($item['discounted_price_rupees'] ?? $item['price_rupees']) < $item['price_rupees'])
+                                        @if(!empty($item['has_google_auto_discount']))
+                                            <span class="font-bold text-maroon-800 text-xs sm:text-sm">₹{{ number_format($item['price_rupees'], 0) }}</span>
+                                            <del class="text-[11px] text-rich-black/40 line-through">₹{{ number_format($item['regular_price_rupees'], 0) }}</del>
+                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">Google Offer</span>
+                                        @elseif(($item['discounted_price_rupees'] ?? $item['price_rupees']) < $item['price_rupees'])
                                             <span class="font-bold text-maroon-800 text-xs sm:text-sm">₹{{ number_format($item['discounted_price_rupees'], 0) }}</span>
                                             <del class="text-[11px] text-rich-black/40 line-through">₹{{ number_format($item['price_rupees'], 0) }}</del>
                                             @if(!empty($item['mrp_rupees']) && $item['mrp_rupees'] > $item['price_rupees'])
@@ -143,7 +147,22 @@
                                 <!-- Line total -->
                                 <div class="text-right shrink-0 min-w-[80px]">
                                     <div class="flex flex-col items-end">
-                                        @if(($item['line_discounted_total_rupees'] ?? $item['line_total_rupees']) < $item['line_total_rupees'])
+                                        @if(!empty($item['has_google_auto_discount']))
+                                            @php $regularLineTotal = ($item['regular_price_rupees'] ?? $item['price_rupees']) * $item['quantity']; @endphp
+                                            <span class="text-base sm:text-lg font-bold text-maroon-800">
+                                                ₹{{ number_format($item['line_total_rupees'], 0) }}
+                                            </span>
+                                            @if($regularLineTotal > $item['line_total_rupees'])
+                                                <del class="text-xs sm:text-sm text-rich-black/40 line-through">
+                                                    ₹{{ number_format($regularLineTotal, 0) }}
+                                                </del>
+                                            @endif
+                                            @if(!empty($item['discount_percentage']))
+                                                <span class="text-[10px] sm:text-[11px] font-bold text-emerald-700">
+                                                    {{ $item['discount_percentage'] }}% OFF
+                                                </span>
+                                            @endif
+                                        @elseif(($item['line_discounted_total_rupees'] ?? $item['line_total_rupees']) < $item['line_total_rupees'])
                                             <span class="text-base sm:text-lg font-bold text-maroon-800">
                                                 ₹{{ number_format($item['line_discounted_total_rupees'], 0) }}
                                             </span>

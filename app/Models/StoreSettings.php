@@ -41,6 +41,11 @@ class StoreSettings extends Model
         'newsletter_popup_enabled' => 'boolean',
         'announcement_bar_enabled' => 'boolean',
         'bedsheet_sizes' => 'array',
+        'google_automated_discounts_enabled' => 'boolean',
+        'google_min_shipping_addon_paise' => 'integer',
+        'google_min_margin_multiplier' => 'float',
+        'google_min_profit_paise' => 'integer',
+        'google_max_extra_discount_pct' => 'float',
     ];
 
     public static function current(): self
@@ -366,5 +371,53 @@ class StoreSettings extends Model
             [$discount, $code],
             htmlspecialchars($message, ENT_NOQUOTES)
         );
+    }
+
+    /**
+     * Compute Google Merchant Center Automated Discounts values (`cost_of_goods_sold` & `auto_pricing_min_price`).
+     * Enforces:
+     * 1. Minimum floor = max((Cost + Shipping Add-on ₹80) * Margin 1.3x, Cost + Min Profit ₹200)
+     * 2. Optional max extra discount cap % below active sale price
+     * 3. Google Merchant Center bounds: both COGS and min price must be 5% to 95% lower than current price, and min price >= COGS.
+     *
+     * @return array{cogs: ?float, min_price: ?float}
+     */
+    public function computeGoogleAutomatedPricing(float $costRupees, float $salePriceRupees): array
+    {
+        $enabled = $this->google_automated_discounts_enabled ?? true;
+        if (!$enabled || $costRupees <= 0 || $salePriceRupees <= 0) {
+            return ['cogs' => null, 'min_price' => null];
+        }
+
+        $shippingAddon = max(0.0, (float) (($this->google_min_shipping_addon_paise ?? 8000) / 100));
+        $minMarginMultiplier = max(1.0, (float) ($this->google_min_margin_multiplier ?? 1.30));
+        $minProfitRupees = max(0.0, (float) (($this->google_min_profit_paise ?? 20000) / 100));
+        $maxExtraDiscountPct = $this->google_max_extra_discount_pct !== null
+            ? (float) $this->google_max_extra_discount_pct
+            : null;
+
+        $floorByShippingMargin = ceil(($costRupees + $shippingAddon) * $minMarginMultiplier);
+        $floorByProfit = ceil($costRupees + $minProfitRupees);
+        $minPrice = max($floorByShippingMargin, $floorByProfit);
+
+        if ($maxExtraDiscountPct !== null && $maxExtraDiscountPct > 0 && $maxExtraDiscountPct < 95) {
+            $floorByDiscountCap = ceil($salePriceRupees * (1 - ($maxExtraDiscountPct / 100)));
+            $minPrice = max($minPrice, $floorByDiscountCap);
+        }
+
+        // Google validation rule: value must be 5% to 95% lower than the product's current price
+        $minAllowed = max($costRupees, round($salePriceRupees * 0.05, 2));
+        $maxAllowed = floor($salePriceRupees * 0.95 * 100) / 100;
+
+        $cogsValid = ($costRupees >= round($salePriceRupees * 0.05, 2) && $costRupees <= $maxAllowed);
+        $cogsOut = $cogsValid ? round($costRupees, 2) : null;
+
+        $minPriceValid = ($cogsOut !== null && $minPrice >= $minAllowed && $minPrice <= $maxAllowed && $minPrice > 0);
+        $minPriceOut = $minPriceValid ? round($minPrice, 2) : null;
+
+        return [
+            'cogs' => $cogsOut,
+            'min_price' => $minPriceOut,
+        ];
     }
 }

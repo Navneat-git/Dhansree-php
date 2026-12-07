@@ -40,13 +40,18 @@
             <span>Archived</span>
             <span class="px-1.5 py-0.5 rounded-full {{ $status === 'ARCHIVED' ? 'bg-slate-700 text-slate-200' : 'bg-slate-100 text-slate-600' }} text-[10px]">{{ $counts['archived'] }}</span>
         </a>
+        <a href="{{ route('admin.products.index', array_merge(request()->query(), ['cost_status' => ($costStatus ?? null) === 'missing' ? null : 'missing'])) }}"
+           class="px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-2 ml-auto shrink-0 {{ ($costStatus ?? null) === 'missing' ? 'bg-rose-600 text-white border border-rose-600 shadow-xs' : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100' }}">
+            <span>Missing Cost Price</span>
+            <span class="px-1.5 py-0.5 rounded-full {{ ($costStatus ?? null) === 'missing' ? 'bg-rose-700 text-white' : 'bg-white text-rose-700 border border-rose-200' }} text-[10px]">{{ $counts['missing_cost'] ?? 0 }}</span>
+        </a>
     </div>
 
     <!-- Filter & Search Bar -->
-    <form method="GET" action="{{ route('admin.products.index') }}" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+    <form method="GET" action="{{ route('admin.products.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <input type="hidden" name="status" value="{{ $status }}">
 
-        <div class="md:col-span-2 relative">
+        <div class="lg:col-span-2 relative">
             <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
             <input type="text" name="search" value="{{ $search }}" placeholder="Search by title, SKU, brand..."
                    class="w-full pl-9 pr-4 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
@@ -61,6 +66,15 @@
                         {{ str_repeat('— ', $opt['depth'] - 1) }}{{ $opt['name'] }}
                     </option>
                 @endforeach
+            </select>
+        </div>
+
+        <div>
+            <select name="cost_status" onchange="this.form.submit()"
+                    class="w-full px-3 py-2 bg-white border rounded-lg text-xs focus:outline-none focus:border-amber-500 shadow-2xs {{ ($costStatus ?? null) === 'missing' ? 'border-rose-400 bg-rose-50 text-rose-800 font-semibold' : 'border-slate-300 text-slate-900' }}">
+                <option value="">Cost Price: All</option>
+                <option value="missing" {{ ($costStatus ?? null) === 'missing' ? 'selected' : '' }}>Missing Cost Price (Not Set)</option>
+                <option value="set" {{ ($costStatus ?? null) === 'set' ? 'selected' : '' }}>Cost Price Set</option>
             </select>
         </div>
 
@@ -91,6 +105,10 @@
             </thead>
             <tbody class="divide-y divide-slate-100">
                 @forelse($products as $product)
+                    @php
+                        $missingCostVariants = $product->variants->filter(fn($v) => $v->cost_paise === null || (int) $v->cost_paise <= 0)->count();
+                        $firstCostPaise = $product->variants->first(fn($v) => (int) $v->cost_paise > 0)?->cost_paise;
+                    @endphp
                     <tr class="hover:bg-slate-50/60 transition-colors">
                         <!-- Product Title + Thumbnail -->
                         <td class="px-6 py-4">
@@ -107,7 +125,7 @@
                                     <a href="{{ route('admin.products.edit', $product) }}" class="font-bold text-slate-900 hover:text-amber-600 transition-colors line-clamp-1">
                                         {{ $product->name }}
                                     </a>
-                                    <div class="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
+                                    <div class="flex items-center flex-wrap gap-2 text-xs text-slate-500 mt-0.5">
                                         @if($product->brand)
                                             <span class="text-slate-600 font-medium">{{ $product->brand }}</span>
                                             <span>&bull;</span>
@@ -115,6 +133,17 @@
                                         <span class="font-mono text-slate-500">{{ $product->variants->first()?->sku ?? 'No SKU' }}</span>
                                         <span>&bull;</span>
                                         <span>{{ $product->variants->count() }} {{ Str::plural('variant', $product->variants->count()) }}</span>
+                                        @if($missingCostVariants > 0)
+                                            <a href="{{ route('admin.products.edit', ['product' => $product, 'tab' => 'variants']) }}"
+                                               class="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold hover:bg-rose-100"
+                                               title="Click to update cost price in Variants tab">
+                                                Missing Cost ({{ $missingCostVariants }})
+                                            </a>
+                                        @elseif($firstCostPaise)
+                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                                                Cost ₹{{ number_format($firstCostPaise / 100, 0) }}
+                                            </span>
+                                        @endif
                                     </div>
                                 </div>
                             </div>

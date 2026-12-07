@@ -3571,6 +3571,9 @@
       background-color: color-mix(in oklab, var(--color-rose-600) 80%, transparent);
     }
   }
+  .bg-rose-700 {
+    background-color: var(--color-rose-700);
+  }
   .bg-rose-950 {
     background-color: var(--color-rose-950);
   }

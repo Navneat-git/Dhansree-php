@@ -81,6 +81,26 @@ class ProductService
             }
         }
 
+        // Cost price completeness filter (missing vs set across active variants)
+        if (!empty($filters['cost_status'])) {
+            if ($filters['cost_status'] === 'missing') {
+                $query->whereHas('variants', function (Builder $vq) {
+                    $vq->whereNull('archived_at')
+                       ->where(function (Builder $cq) {
+                           $cq->whereNull('cost_paise')->orWhere('cost_paise', '<=', 0);
+                       });
+                });
+            } elseif ($filters['cost_status'] === 'set') {
+                $query->whereHas('variants', fn(Builder $vq) => $vq->whereNull('archived_at')->where('cost_paise', '>', 0))
+                      ->whereDoesntHave('variants', function (Builder $vq) {
+                          $vq->whereNull('archived_at')
+                             ->where(function (Builder $cq) {
+                                 $cq->whereNull('cost_paise')->orWhere('cost_paise', '<=', 0);
+                             });
+                      });
+            }
+        }
+
         // Sort
         $sort = $filters['sort'] ?? 'updated';
         match ($sort) {

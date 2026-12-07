@@ -661,6 +661,81 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Google Merchant Center Automated Discounts -->
+                    <div id="google-automated-discounts" class="pt-5 border-t border-slate-100 space-y-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                                <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                                    <span>Google Merchant Automated Discounts &amp; Margin Guardrails</span>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 normal-case">Dynamic Pricing</span>
+                                </h3>
+                                <p class="text-[11px] text-slate-500 mt-0.5">
+                                    Controls <code>cost_of_goods_sold</code> &amp; <code>auto_pricing_min_price</code> in Google feed plus verifies <code>?pv2=</code> dynamic discount links on your product &amp; checkout pages.
+                                </p>
+                            </div>
+                            <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer shrink-0">
+                                <input type="checkbox" name="google_automated_discounts_enabled" value="1"
+                                       {{ old('google_automated_discounts_enabled', $settings->google_automated_discounts_enabled ?? true) ? 'checked' : '' }}
+                                       class="rounded border-slate-300 text-amber-600 focus:ring-amber-500">
+                                <span>Enable in Feed &amp; Store</span>
+                            </label>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Shipping Cushion (₹)</label>
+                                <input type="number" step="1" min="0" name="google_min_shipping_addon_rupees"
+                                       value="{{ old('google_min_shipping_addon_rupees', round(($settings->google_min_shipping_addon_paise ?? 8000) / 100, 0)) }}"
+                                       class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
+                                <p class="text-[10px] text-slate-400 mt-1">Added to cost before applying margin (default ₹80).</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Min Margin Multiplier (&times;)</label>
+                                <input type="number" step="0.05" min="1.0" max="5.0" name="google_min_margin_multiplier"
+                                       value="{{ old('google_min_margin_multiplier', $settings->google_min_margin_multiplier ?? 1.30) }}"
+                                       class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
+                                <p class="text-[10px] text-slate-400 mt-1">(Cost + Shipping) &times; Multiplier (default 1.3&times;).</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Min Net Profit Floor (₹)</label>
+                                <input type="number" step="1" min="0" name="google_min_profit_rupees"
+                                       value="{{ old('google_min_profit_rupees', round(($settings->google_min_profit_paise ?? 20000) / 100, 0)) }}"
+                                       class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
+                                <p class="text-[10px] text-slate-400 mt-1">Minimum profit above Cost Price (default ₹200).</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Max Extra Discount Cap (%)</label>
+                                <input type="number" step="0.5" min="5" max="95" name="google_max_extra_discount_pct"
+                                       value="{{ old('google_max_extra_discount_pct', $settings->google_max_extra_discount_pct) }}"
+                                       placeholder="Optional (e.g. 10)"
+                                       class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
+                                <p class="text-[10px] text-slate-400 mt-1">Optional max % drop below current Sale Price.</p>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Google Merchant Center ID</label>
+                                <input type="text" name="google_merchant_id"
+                                       value="{{ old('google_merchant_id', $settings->google_merchant_id) }}"
+                                       placeholder="e.g. 5312345678"
+                                       class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
+                                <p class="text-[10px] text-slate-400 mt-1">Found in top-right of Google Merchant Center. Verified on <code>?pv2=</code> clicks and sent with Google Ads Cart Data.</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Merchant Center ES256 Public Key (PEM)</label>
+                                <textarea name="google_automated_discounts_public_key" rows="3"
+                                          placeholder="-----BEGIN PUBLIC KEY-----&#10;MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE...&#10;-----END PUBLIC KEY-----"
+                                          class="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-[11px] font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">{{ old('google_automated_discounts_public_key', $settings->google_automated_discounts_public_key) }}</textarea>
+                                <p class="text-[10px] text-slate-400 mt-1">Provided in Merchant Center &rsaquo; Automated Discounts &rsaquo; Website Setup.</p>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
 

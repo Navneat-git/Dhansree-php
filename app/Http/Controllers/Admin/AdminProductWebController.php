@@ -45,23 +45,36 @@ class AdminProductWebController extends Controller
         $categoryId = $request->query('category_id');
         $search = $request->query('search');
         $stockStatus = $request->query('stock_status');
+        $costStatus = $request->query('cost_status');
         $sort = $request->query('sort', 'updated');
 
         $products = $this->productService->list([
             'status' => $status,
             'category_id' => $categoryId ? (int) $categoryId : null,
             'search' => $search,
-            'stockStatus' => $stockStatus,
+            'stock_status' => $stockStatus,
+            'cost_status' => $costStatus,
             'sort' => $sort,
         ], 20);
 
         $categoryOptions = $this->treeService->toCategoryOptions();
+
+        $missingCostFilter = function ($vq) {
+            $vq->whereNull('archived_at')
+               ->where(fn($cq) => $cq->whereNull('cost_paise')->orWhere('cost_paise', '<=', 0));
+        };
 
         $counts = [
             'all' => Product::count(),
             'active' => Product::where('status', 'ACTIVE')->count(),
             'draft' => Product::where('status', 'DRAFT')->count(),
             'archived' => Product::where('status', 'ARCHIVED')->count(),
+            'missing_cost' => Product::where('status', '!=', 'ARCHIVED')
+                ->whereHas('variants', $missingCostFilter)
+                ->count(),
+            'missing_cost_active' => Product::where('status', 'ACTIVE')
+                ->whereHas('variants', $missingCostFilter)
+                ->count(),
         ];
 
         return view('admin.catalog.products.index', [
@@ -71,6 +84,7 @@ class AdminProductWebController extends Controller
             'categoryId' => $categoryId,
             'search' => $search,
             'stockStatus' => $stockStatus,
+            'costStatus' => $costStatus,
             'sort' => $sort,
             'counts' => $counts,
         ]);

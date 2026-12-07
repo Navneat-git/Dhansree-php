@@ -133,12 +133,18 @@
 </div>
 
 @php
+    $storeSettings = \App\Models\StoreSettings::current();
     $purchaseItems = $order->items->map(function ($item) {
+        $qty = max(1, (int) $item->quantity);
+        $paidUnitPaise = (int) $item->line_total_paise > 0
+            ? (int) round($item->line_total_paise / $qty)
+            : (int) $item->unit_price_paise;
+
         return [
-            'id' => $item->sku ?: ('DS-PROD-' . $item->product_id),
+            'id' => $item->sku ?: ('DS-' . $item->product_id),
             'name' => $item->product_name,
-            'quantity' => (int) $item->quantity,
-            'item_price' => round($item->unit_price_paise / 100, 2),
+            'quantity' => $qty,
+            'item_price' => round($paidUnitPaise / 100, 2),
         ];
     })->values()->all();
     $purchaseContentIds = array_column($purchaseItems, 'id');
@@ -152,6 +158,12 @@
                 order_id: '{{ $order->order_number }}',
                 value: {{ round($order->total_paise / 100, 2) }},
                 currency: 'INR',
+                discount: {{ round(($order->discount_paise ?? 0) / 100, 2) }},
+                @if(!empty($storeSettings->google_merchant_id))
+                aw_merchant_id: @js((string) $storeSettings->google_merchant_id),
+                aw_feed_country: 'IN',
+                aw_feed_language: 'en',
+                @endif
                 content_type: 'product',
                 content_ids: @js($purchaseContentIds),
                 contents: @js($purchaseItems),

@@ -142,23 +142,44 @@
         $effectivePrice = $variant->price_rupees > 0 ? $variant->price_rupees : ($product->min_price_rupees ?: 0);
         $effectiveMrp = $variant->mrp_rupees > 0 ? $variant->mrp_rupees : ($product->mrp_rupees ?: 0);
         $store = \App\Models\StoreSettings::current();
-        $calc = $store->calculateDiscountedPrice($effectivePrice, $effectiveMrp);
+        $googleOverride = ($googleVariantDiscounts ?? [])[$variant->id] ?? null;
+        $hasGoogleOffer = is_array($googleOverride)
+            && !empty($googleOverride['discounted_price_rupees'])
+            && (float) $googleOverride['discounted_price_rupees'] < (float) $effectivePrice;
+
+        if ($hasGoogleOffer) {
+            $googlePrice = (float) $googleOverride['discounted_price_rupees'];
+            $compareRef = ($effectiveMrp > $effectivePrice) ? $effectiveMrp : $effectivePrice;
+            $discountPct = $compareRef > $googlePrice ? (int) round((($compareRef - $googlePrice) / $compareRef) * 100) : 0;
+            $calcFormattedPrice = '₹' . number_format($googlePrice, 0);
+            $calcFormattedMrp = $compareRef > $googlePrice ? '₹' . number_format($compareRef, 0) : '';
+            $calcDiscountText = $discountPct > 0 ? $discountPct . '% OFF' : '';
+        } else {
+            $calc = $store->calculateDiscountedPrice($effectivePrice, $effectiveMrp);
+            $calcFormattedPrice = $calc['formatted_price'];
+            $calcFormattedMrp = $calc['formatted_mrp'] ?? '';
+            $calcDiscountText = $calc['discount_percentage'] ? $calc['discount_percentage'] . '% OFF' : '';
+        }
 
         $variantsMatrix[] = [
             'id' => $variant->id,
             'sku' => $variant->sku,
             'color' => $colorVal ?? '',
             'size' => $sizeVal,
-            'price' => $calc['formatted_price'],
-            'mrp' => $calc['formatted_mrp'] ?? '',
-            'discount' => $calc['discount_percentage'] ? $calc['discount_percentage'] . '% OFF' : '',
+            'price' => $calcFormattedPrice,
+            'mrp' => $calcFormattedMrp,
+            'discount' => $calcDiscountText,
+            'googleOffer' => $hasGoogleOffer,
             'inStock' => $stock > 0,
             'stock' => $stock,
         ];
     }
 
-    // Determine initial visual option and size, PREFERRING requested ?sku=, ?color= / ?design= / ?print= parameter or in-stock variants!
+    // Determine initial visual option and size, PREFERRING requested ?sku=, ?pv2= offer SKU, ?color= / ?design= / ?print= parameter or in-stock variants!
     $requestedSkuParam = trim((string) request()->query('sku', ''));
+    if ($requestedSkuParam === '' && !empty($capturedGoogleDiscount['sku'])) {
+        $requestedSkuParam = (string) $capturedGoogleDiscount['sku'];
+    }
     $requestedColorParam = trim((string) (request()->query('color') ?: request()->query('design') ?: request()->query('print') ?: request()->query('pattern') ?: request()->query('style') ?: ''));
 
     $firstColor = '';
@@ -388,13 +409,14 @@
         selectedVariantPrice: @js($firstMatch['price'] ?? $product->formatted_price),
         selectedVariantMrp: @js($firstMatch['mrp'] ?? ($product->formatted_mrp ?? '')),
         selectedVariantDiscount: @js($firstMatch['discount'] ?? ($product->discount_percentage ? $product->discount_percentage . '% OFF' : '')),
+        selectedVariantGoogleOffer: {{ !empty($firstMatch['googleOffer']) ? 'true' : 'false' }},
         inStock: {{ ($defaultVariant?->inventoryLevels->sum('on_hand') ?? 1) > 0 ? 'true' : 'false' }},
         quantity: 1,
         activeTab: 'description',
         init() {
             try {
                 const urlParams = new URLSearchParams(window.location.search);
-                const requestedSku = (urlParams.get('sku') || '').trim().toLowerCase();
+                const requestedSku = (urlParams.get('sku') || @js($capturedGoogleDiscount['sku'] ?? '') || '').trim().toLowerCase();
                 if (requestedSku && this.variantsMatrix && this.variantsMatrix.length > 0) {
                     const match = this.variantsMatrix.find(v => (v.sku || '').toLowerCase() === requestedSku)
                         || this.variantsMatrix.find(v => (v.sku || '').toLowerCase().includes(requestedSku) || requestedSku.includes((v.sku || '').toLowerCase()));
@@ -564,6 +586,7 @@
                 this.selectedVariantPrice = (found.price && found.price !== '₹0') ? found.price : @js($product->formatted_price);
                 this.selectedVariantMrp = found.mrp;
                 this.selectedVariantDiscount = found.discount;
+                this.selectedVariantGoogleOffer = Boolean(found.googleOffer);
                 this.inStock = found.inStock;
             }
         },
@@ -974,9 +997,14 @@
                 </div>
             @endif
 
+            <div x-show="selectedVariantGoogleOffer" x-cloak class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
+                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                <span><strong class="font-bold text-emerald-900">Google Shopping Exclusive Offer:</strong> Special price unlocked for your visit (price locked in cart for 48 hours).</span>
+            </div>
+
             @php $defaultCoupon = \App\Models\StoreSettings::current()->getDefaultCoupon(); @endphp
             @if($defaultCoupon)
-                <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
+                <div x-show="!selectedVariantGoogleOffer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
                     <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"></path></svg>
                     <span>Special Offer: Includes {{ $defaultCoupon->type === \App\Enums\CouponType::PERCENTAGE ? ($defaultCoupon->value / 100) . '% OFF' : '₹' . ($defaultCoupon->value / 100) . ' OFF' }} with coupon <strong class="font-bold text-emerald-900 tracking-wide">{{ $defaultCoupon->code }}</strong> (auto-applied at checkout)</span>
                 </div>

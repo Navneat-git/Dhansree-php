@@ -28,9 +28,45 @@ class AdminProductFeedWebController extends Controller
         $status = $this->feedService->getFeedStatus();
 
         $activeProductsCount = Product::where('status', \App\Enums\ProductStatus::ACTIVE)->count();
-        $activeVariantsCount = ProductVariant::whereNull('archived_at')
+        $activeVariants = ProductVariant::with('product')
+            ->whereNull('archived_at')
             ->whereHas('product', fn($q) => $q->where('status', \App\Enums\ProductStatus::ACTIVE))
+            ->get();
+        $activeVariantsCount = $activeVariants->count();
+
+        $store = \App\Models\StoreSettings::current();
+        $eligibleAutoDiscountsCount = 0;
+        $withCostCount = 0;
+
+        foreach ($activeVariants as $v) {
+            $costRupees = ($v->cost_paise !== null && $v->cost_paise > 0) ? ($v->cost_paise / 100) : 0.0;
+            if ($costRupees > 0) {
+                $withCostCount++;
+                $calc = $store->calculateDiscountedPrice($v->price_rupees, $v->mrp_rupees);
+                $res = $store->computeGoogleAutomatedPricing((float) $costRupees, (float) ($calc['discounted_price'] ?? $v->price_rupees));
+                if ($res['cogs'] !== null && $res['min_price'] !== null) {
+                    $eligibleAutoDiscountsCount++;
+                }
+            }
+        }
+
+        $missingCostProductsCount = Product::where('status', \App\Enums\ProductStatus::ACTIVE)
+            ->whereHas('variants', fn($vq) => $vq->whereNull('archived_at')->where(fn($cq) => $cq->whereNull('cost_paise')->orWhere('cost_paise', '<=', 0)))
             ->count();
+
+        $autoDiscountStats = [
+            'enabled' => (bool) ($store->google_automated_discounts_enabled ?? true),
+            'merchant_id_set' => !empty($store->google_merchant_id),
+            'public_key_set' => !empty($store->google_automated_discounts_public_key),
+            'eligible_variants' => $eligibleAutoDiscountsCount,
+            'with_cost_variants' => $withCostCount,
+            'total_variants' => $activeVariantsCount,
+            'coverage_pct' => $activeVariantsCount > 0 ? round(($eligibleAutoDiscountsCount / $activeVariantsCount) * 100, 1) : 0,
+            'missing_cost_products' => $missingCostProductsCount,
+            'shipping_addon_rupees' => round(($store->google_min_shipping_addon_paise ?? 8000) / 100, 0),
+            'min_margin_multiplier' => (float) ($store->google_min_margin_multiplier ?? 1.30),
+            'min_profit_rupees' => round(($store->google_min_profit_paise ?? 20000) / 100, 0),
+        ];
 
         return view('admin.feeds.index', [
             'meta' => $status['meta'],
@@ -38,6 +74,7 @@ class AdminProductFeedWebController extends Controller
             'publicDirectoryWritable' => $status['public_directory_writable'] ?? true,
             'activeProductsCount' => $activeProductsCount,
             'activeVariantsCount' => $activeVariantsCount,
+            'autoDiscountStats' => $autoDiscountStats,
         ]);
     }
 

@@ -304,11 +304,11 @@
 
             <!-- Google Feed Details & Setup Steps -->
             <div class="p-6 space-y-4">
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
                     <div class="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
                         <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Google Product Taxonomy</span>
                         <p class="font-semibold text-slate-800">Automatic Categorization</p>
-                        <p class="text-[11px] text-slate-500">Traditional Clothing &amp; Gadgets</p>
+                        <p class="text-[11px] text-slate-500">Traditional Clothing &amp; Bedsheets</p>
                     </div>
                     <div class="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
                         <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Barcode Identifier Fallback</span>
@@ -320,7 +320,48 @@
                         <p class="font-semibold text-slate-800">additional_image_link Included</p>
                         <p class="text-[11px] text-slate-500">Displays all product photo angles</p>
                     </div>
+                    <div class="p-3.5 rounded-lg {{ ($autoDiscountStats['coverage_pct'] ?? 0) >= 20 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-amber-50/70 border-amber-200' }} border space-y-1">
+                        <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Automated Discounts (COGS + Min Price)</span>
+                        <p class="font-bold text-slate-900">
+                            {{ $autoDiscountStats['eligible_variants'] ?? 0 }} / {{ $autoDiscountStats['total_variants'] ?? 0 }} SKUs ({{ $autoDiscountStats['coverage_pct'] ?? 0 }}%)
+                        </p>
+                        <p class="text-[11px] text-slate-600">
+                            Floor: max((Cost + ₹{{ (int) ($autoDiscountStats['shipping_addon_rupees'] ?? 80) }}) &times; {{ $autoDiscountStats['min_margin_multiplier'] ?? 1.3 }}, Cost + ₹{{ (int) ($autoDiscountStats['min_profit_rupees'] ?? 200) }})
+                        </p>
+                    </div>
                 </div>
+
+                @if(!empty($autoDiscountStats))
+                    <div class="rounded-lg border border-slate-200 bg-slate-50/80 p-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="space-y-1">
+                            <div class="font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                                <span>Google Automated Discounts Integration Status:</span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $autoDiscountStats['enabled'] ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700' }}">
+                                    Feed Columns: {{ $autoDiscountStats['enabled'] ? 'Active' : 'Disabled' }}
+                                </span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ ($autoDiscountStats['merchant_id_set'] && $autoDiscountStats['public_key_set']) ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">
+                                    ?pv2= Token Key: {{ ($autoDiscountStats['merchant_id_set'] && $autoDiscountStats['public_key_set']) ? 'Configured' : 'Add Merchant ID & Key in Settings' }}
+                                </span>
+                            </div>
+                            <p class="text-[11px] text-slate-600">
+                                <strong>{{ $autoDiscountStats['missing_cost_products'] }}</strong> active {{ Str::plural('product', $autoDiscountStats['missing_cost_products']) }} still have variants missing a Cost Price (not eligible for Automated Discounts until cost is added).
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                            @if($autoDiscountStats['missing_cost_products'] > 0)
+                                <a href="{{ route('admin.products.index', ['status' => 'ACTIVE', 'cost_status' => 'missing']) }}"
+                                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-2xs transition-colors">
+                                    <span>Filter {{ $autoDiscountStats['missing_cost_products'] }} Missing Cost Products</span>
+                                    <span>&rarr;</span>
+                                </a>
+                            @endif
+                            <a href="{{ route('admin.settings.index') }}#google-automated-discounts"
+                               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors">
+                                <span>Configure Key &amp; Margin Rules</span>
+                            </a>
+                        </div>
+                    </div>
+                @endif
 
                 <!-- Google Setup Accordion / Guide -->
                 <div class="rounded-lg bg-amber-50/50 border border-amber-200/70 p-4 text-xs space-y-2">
@@ -335,7 +376,7 @@
                         <li>Give your feed a name (e.g. <em>Dhansree Store Catalog</em>) &rsaquo; Select <strong>Scheduled fetch</strong>.</li>
                         <li>Enter file name: <code class="font-mono bg-white px-1 py-0.5 rounded border border-amber-200">google_merchant.csv</code>.</li>
                         <li>Paste your Google Feed URL above into <strong>File URL</strong> and set fetch frequency (Daily recommended).</li>
-                        <li>Click <strong>Create Feed</strong>. Google will automatically crawl and verify your inventory.</li>
+                        <li>For <strong>Automated Discounts</strong>: set Fallback Gross Profit Margin to <strong>40%</strong>, then paste your Merchant ID &amp; ES256 Public Key in <strong>Store Settings &rsaquo; Social &amp; SEO</strong>.</li>
                     </ol>
                 </div>
 
@@ -358,7 +399,8 @@
                                         <th class="px-3 py-2">Availability</th>
                                         <th class="px-3 py-2">Price</th>
                                         <th class="px-3 py-2">Sale Price</th>
-                                        <th class="px-3 py-2">Category</th>
+                                        <th class="px-3 py-2">COGS</th>
+                                        <th class="px-3 py-2">Auto Min Price</th>
                                         <th class="px-3 py-2">Color</th>
                                         <th class="px-3 py-2">Size</th>
                                     </tr>
@@ -375,7 +417,8 @@
                                             </td>
                                             <td class="px-3 py-2">{{ $row['price'] }}</td>
                                             <td class="px-3 py-2 text-emerald-600 font-semibold">{{ $row['sale_price'] ?: '-' }}</td>
-                                            <td class="px-3 py-2 text-slate-600 font-sans max-w-xs truncate">{{ $row['google_product_category'] }}</td>
+                                            <td class="px-3 py-2 text-slate-600">{{ $row['cost_of_goods_sold'] ?: '-' }}</td>
+                                            <td class="px-3 py-2 text-amber-700 font-semibold">{{ $row['auto_pricing_min_price'] ?: '-' }}</td>
                                             <td class="px-3 py-2">{{ $row['color'] ?: '-' }}</td>
                                             <td class="px-3 py-2">{{ $row['size'] ?: '-' }}</td>
                                         </tr>

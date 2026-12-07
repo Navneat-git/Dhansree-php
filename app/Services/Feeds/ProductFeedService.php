@@ -95,6 +95,8 @@ class ProductFeedService
         'shipping_weight',
         'custom_label_0',
         'custom_label_1',
+        'cost_of_goods_sold',
+        'auto_pricing_min_price',
     ];
 
     /**
@@ -222,6 +224,8 @@ class ProductFeedService
                     $item['shipping_weight_google'],
                     $item['custom_label_0'],
                     $item['custom_label_1'],
+                    $item['cost_of_goods_sold'],
+                    $item['auto_pricing_min_price'],
                 ];
                 fputcsv($stream, $row);
                 $rowCount++;
@@ -561,6 +565,17 @@ class ProductFeedService
             $salePriceStr = '';
         }
 
+        // Google Automated Discounts (`cost_of_goods_sold` & `auto_pricing_min_price`)
+        $costPaise = $variant ? $variant->cost_paise : ($product->primaryVariant?->cost_paise ?? null);
+        $costRupees = ($costPaise !== null && $costPaise > 0) ? ($costPaise / 100) : 0.0;
+        $googleAutoPricing = $store->computeGoogleAutomatedPricing((float) $costRupees, (float) $effectivePrice);
+        $costOfGoodsSoldStr = $googleAutoPricing['cogs'] !== null
+            ? number_format($googleAutoPricing['cogs'], 2, '.', '') . ' INR'
+            : '';
+        $autoPricingMinPriceStr = $googleAutoPricing['min_price'] !== null
+            ? number_format($googleAutoPricing['min_price'], 2, '.', '') . ' INR'
+            : '';
+
         // Stock & Availability
         $stock = $variant ? $variant->stock_on_hand : 10;
         $inStock = $stock > 0;
@@ -641,6 +656,8 @@ class ProductFeedService
             'product_type' => $productType,
             'custom_label_0' => $customLabel0,
             'custom_label_1' => $customLabel1,
+            'cost_of_goods_sold' => $costOfGoodsSoldStr,
+            'auto_pricing_min_price' => $autoPricingMinPriceStr,
             'size_chart' => $sizeChartUrl,
             'offer_disclaimer' => '',
             'offer_disclaimer_url' => '',
