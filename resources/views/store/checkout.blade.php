@@ -437,21 +437,33 @@
 
             quote: @json($quote),
 
+            paymentInfoTracked: false,
+
+            buildTrackItems() {
+                return (this.quote && Array.isArray(this.quote.items)) ? this.quote.items.map(i => {
+                    const v = i.variant || {};
+                    const id = v.sku || ('DS-' + (v.product_id || '') + '-' + (v.id || ''));
+                    const name = (v.product && v.product.name) ? v.product.name : (v.sku || 'Product');
+                    const unitPrice = +(((i.unit_price_paise || 0) / 100).toFixed(2));
+                    return {
+                        id: id,
+                        name: name,
+                        quantity: Number(i.quantity || 1),
+                        item_price: unitPrice
+                    };
+                }) : [];
+            },
+
             init() {
                 if (typeof window.dhansreeTrack === 'function') {
-                    const items = (this.quote && this.quote.items) ? this.quote.items.map(i => ({
-                        id: i.sku || ('DS-PROD-' + i.product_id),
-                        name: i.product_name,
-                        quantity: i.quantity,
-                        item_price: i.price_rupees || (i.price_paise / 100)
-                    })) : [];
+                    const items = this.buildTrackItems();
                     window.dhansreeTrack('begin_checkout', {
-                        value: this.quote ? (this.quote.total_paise / 100) : 0,
+                        value: this.quote ? +((this.quote.total_paise / 100).toFixed(2)) : 0,
                         currency: 'INR',
                         content_type: 'product',
                         content_ids: items.map(i => i.id),
                         contents: items,
-                        num_items: this.quote ? this.quote.item_count : 0
+                        num_items: this.quote ? Number(this.quote.item_count || 0) : 0
                     });
                 }
             },
@@ -505,6 +517,19 @@
                 if (this.submitting) return;
                 this.submitting = true;
                 this.errorMessage = '';
+
+                if (!this.paymentInfoTracked && typeof window.dhansreeTrack === 'function') {
+                    this.paymentInfoTracked = true;
+                    const items = this.buildTrackItems();
+                    window.dhansreeTrack('add_payment_info', {
+                        value: this.quote ? +((this.quote.total_paise / 100).toFixed(2)) : 0,
+                        currency: 'INR',
+                        content_type: 'product',
+                        content_ids: items.map(i => i.id),
+                        contents: items,
+                        payment_type: this.form.payment_method
+                    });
+                }
 
                 try {
                     const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
@@ -586,23 +611,30 @@
                                 if (verifyRes.ok && verifyData.success) {
                                     window.location.href = verifyData.redirect_url;
                                 } else {
-                                    alert('Payment verification failed. Please contact support with Payment ID: ' + response.razorpay_payment_id);
-                                    window.location.href = data.redirect_url;
+                                    this.errorMessage = (verifyData && verifyData.message ? verifyData.message : 'Payment verification failed.')
+                                        + ' Reference Payment ID: ' + response.razorpay_payment_id;
+                                    this.submitting = false;
                                 }
                             },
                             modal: {
                                 ondismiss: () => {
                                     this.submitting = false;
-                                    alert('Payment was cancelled. You can retry from your bag.');
+                                    this.errorMessage = 'Payment was cancelled. You can retry Online Payment or choose Cash on Delivery.';
                                 }
                             }
                         };
 
                         const rzp = new Razorpay(options);
+                        rzp.on('payment.failed', (resp) => {
+                            this.submitting = false;
+                            this.errorMessage = (resp && resp.error && resp.error.description)
+                                ? ('Payment failed: ' + resp.error.description)
+                                : 'Online payment failed. Please try again or choose Cash on Delivery.';
+                        });
                         rzp.open();
                     } else {
-                        // Fallback in test environment or if Razorpay script is not present
-                        window.location.href = data.redirect_url;
+                        this.errorMessage = 'Payment gateway could not be loaded. Please refresh and try again, or choose Cash on Delivery.';
+                        this.submitting = false;
                     }
 
                 } catch (e) {

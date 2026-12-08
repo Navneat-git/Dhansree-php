@@ -13,6 +13,7 @@
         $gtmId = config('services.google.gtm_id') ?: ($storeSettings?->gtm_container_id ?? null);
         $googleAdsId = ($storeSettings?->google_ads_id ?? null) ?: (config('services.google.ads_id') ?: 'AW-18539949937');
         $metaPixelId = ($storeSettings?->ads_meta_pixel_id ?? null) ?: (config('services.meta.pixel_id') ?: '1783488586189258');
+        $metaCapiEnabled = !empty(($storeSettings?->meta_capi_access_token ?? null) ?: config('services.meta.capi_access_token'));
         $clarityId = ($storeSettings?->microsoft_clarity_id ?? null) ?: config('services.microsoft_clarity.project_id');
         $topBarCouponCode = $storeSettings?->featured_coupon_code ?? 'FESTIVE10';
         $topBarDiscount = $storeSettings ? $storeSettings->getActiveDiscountText(true) : 'Extra 10% OFF';
@@ -129,6 +130,41 @@
         </script>
     @endif
 
+    <script>
+        window.__dsMetaCapiEnabled = {{ $metaCapiEnabled ? 'true' : 'false' }};
+        window.__dsGenerateEventId = function(prefix) {
+            if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+                return (prefix ? prefix + '_' : '') + crypto.randomUUID();
+            }
+            return (prefix ? prefix + '_' : '') + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+        };
+        window.__dsPageViewId = window.__dsGenerateEventId('pv');
+
+        window.__dsSendMetaCapi = function(eventName, eventId, customData) {
+            if (!window.__dsMetaCapiEnabled || !eventName || !eventId) return;
+            try {
+                const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+                const token = csrfMeta ? csrfMeta.getAttribute('content') : '';
+                fetch('{{ url('/tracking/meta-event') }}', {
+                    method: 'POST',
+                    keepalive: true,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': token
+                    },
+                    body: JSON.stringify({
+                        event_name: eventName,
+                        event_id: eventId,
+                        event_source_url: window.location.href,
+                        custom_data: customData || {}
+                    })
+                }).catch(function () {});
+            } catch (e) {}
+        };
+    </script>
+
     @if($metaPixelId)
         <!-- Meta Pixel Code -->
         <script>
@@ -141,24 +177,33 @@
             s.parentNode.insertBefore(t,s)}(window, document,'script',
             'https://connect.facebook.net/en_US/fbevents.js');
             fbq('init', '{{ $metaPixelId }}');
-            fbq('track', 'PageView');
+            fbq('track', 'PageView', {}, { eventID: window.__dsPageViewId });
         </script>
         <noscript>
             <img height="1" width="1" style="display:none"
                  src="https://www.facebook.com/tr?id={{ $metaPixelId }}&ev=PageView&noscript=1"/>
         </noscript>
         <!-- End Meta Pixel Code -->
+        <script>
+            if (window.__dsMetaCapiEnabled) {
+                window.__dsSendMetaCapi('PageView', window.__dsPageViewId, {});
+            }
+        </script>
     @endif
 
     <!-- Universal E-Commerce Event Tracker Bridge -->
     <script>
-        window.dhansreeTrack = function(eventName, payload) {
+        window.dhansreeTrack = function(eventName, payload, options) {
             payload = payload || {};
+            options = options || {};
+            const eventId = options.event_id || payload.event_id || window.__dsGenerateEventId(eventName);
+
             window.dataLayer = window.dataLayer || [];
-            window.dataLayer.push(Object.assign({ event: eventName }, payload));
+            window.dataLayer.push(Object.assign({ event: eventName, event_id: eventId }, payload));
 
             if (typeof window.gtag === 'function') {
                 const gtagPayload = Object.assign({}, payload);
+                delete gtagPayload.event_id;
                 if (payload.contents && !payload.items) {
                     gtagPayload.items = payload.contents.map(c => ({
                         id: c.id,
@@ -171,15 +216,45 @@
                 window.gtag('event', eventName, gtagPayload);
             }
 
+            const metaMap = {
+                'view_item': 'ViewContent',
+                'search': 'Search',
+                'add_to_cart': 'AddToCart',
+                'begin_checkout': 'InitiateCheckout',
+                'add_payment_info': 'AddPaymentInfo',
+                'add_to_wishlist': 'AddToWishlist',
+                'purchase': 'Purchase'
+            };
+            const fbEvent = metaMap[eventName] || eventName;
+
+            const metaPayload = {};
+            if (payload.currency) metaPayload.currency = payload.currency;
+            if (payload.value !== undefined && payload.value !== null && !Number.isNaN(Number(payload.value))) {
+                metaPayload.value = Number(payload.value);
+            }
+            if (payload.content_type) metaPayload.content_type = payload.content_type;
+            if (payload.content_name) metaPayload.content_name = payload.content_name;
+            if (Array.isArray(payload.content_ids) && payload.content_ids.length) {
+                metaPayload.content_ids = payload.content_ids;
+            }
+            if (Array.isArray(payload.contents) && payload.contents.length) {
+                metaPayload.contents = payload.contents.map(c => ({
+                    id: c.id,
+                    quantity: c.quantity || 1,
+                    item_price: Number(c.item_price || 0)
+                }));
+            }
+            if (payload.num_items !== undefined && payload.num_items !== null) metaPayload.num_items = Number(payload.num_items);
+            if (payload.order_id) metaPayload.order_id = String(payload.order_id);
+            if (payload.search_string) metaPayload.search_string = String(payload.search_string);
+
             if (typeof window.fbq === 'function') {
-                const metaMap = {
-                    'view_item': 'ViewContent',
-                    'add_to_cart': 'AddToCart',
-                    'begin_checkout': 'InitiateCheckout',
-                    'purchase': 'Purchase'
-                };
-                const fbEvent = metaMap[eventName] || eventName;
-                window.fbq('track', fbEvent, payload);
+                window.fbq('track', fbEvent, metaPayload, { eventID: eventId });
+            }
+
+            // Server CAPI Purchase is sent atomically from CheckoutController (never from client bridge)
+            if (window.__dsMetaCapiEnabled && fbEvent !== 'Purchase' && !options.skipCapi) {
+                window.__dsSendMetaCapi(fbEvent, eventId, metaPayload);
             }
 
             if (typeof window.clarity === 'function') {
@@ -193,6 +268,35 @@
                     }
                 } catch (e) {}
             }
+        };
+
+        window.dhansreeTrackCartAdd = function(cart, variantId, quantity) {
+            if (typeof window.dhansreeTrack !== 'function') return;
+            quantity = Number(quantity || 1);
+            const items = (cart && Array.isArray(cart.items)) ? cart.items : [];
+            const addedItem = items.find(i => Number(i.variant_id) === Number(variantId));
+            const catalogId = addedItem
+                ? (addedItem.sku || ('DS-' + addedItem.product_id + '-' + addedItem.variant_id))
+                : ('DS-VAR-' + variantId);
+            const unitPrice = addedItem
+                ? Number(addedItem.discounted_price_rupees || addedItem.price_rupees || (addedItem.price_paise / 100) || 0)
+                : 0;
+            const title = addedItem
+                ? (addedItem.product_name + (addedItem.variant_title ? ' - ' + addedItem.variant_title : ''))
+                : 'Product';
+
+            window.dhansreeTrack('add_to_cart', {
+                content_name: title,
+                content_ids: [catalogId],
+                content_type: 'product',
+                value: +(unitPrice * quantity).toFixed(2),
+                currency: 'INR',
+                contents: [{
+                    id: catalogId,
+                    quantity: quantity,
+                    item_price: unitPrice
+                }]
+            });
         };
     </script>
 
@@ -1277,29 +1381,14 @@
                         const data = await res.json();
                         if (res.ok && data.success) {
                             this.cart = data.cart;
+                            if (typeof window.dhansreeTrackCartAdd === 'function') {
+                                window.dhansreeTrackCartAdd(this.cart, variantId, quantity);
+                            }
                             if (redirectToCheckout) {
                                 window.location.href = '{{ url('/checkout') }}';
                                 return;
                             }
                             this.cartDrawerOpen = true;
-                            if (typeof window.dhansreeTrack === 'function') {
-                                const addedItem = (this.cart && this.cart.items ? this.cart.items : []).find(i => i.variant_id === variantId);
-                                const sku = addedItem ? (addedItem.sku || ('DS-PROD-' + addedItem.product_id)) : ('VAR-' + variantId);
-                                const price = addedItem ? (addedItem.price_rupees || (addedItem.price_paise / 100)) : 0;
-                                const title = addedItem ? (addedItem.product_name + (addedItem.variant_title ? ' - ' + addedItem.variant_title : '')) : 'Product';
-                                window.dhansreeTrack('add_to_cart', {
-                                    content_name: title,
-                                    content_ids: [sku],
-                                    content_type: 'product',
-                                    value: +(price * quantity).toFixed(2),
-                                    currency: 'INR',
-                                    contents: [{
-                                        id: sku,
-                                        quantity: quantity,
-                                        item_price: price
-                                    }]
-                                });
-                            }
                         } else {
                             alert(data.message || 'Unable to add item to bag.');
                         }
@@ -1387,6 +1476,17 @@
                         if (res.ok && data.success) {
                             this.wishlist = data.ids || [];
                             this.wishlistCount = data.count || 0;
+                            if (data.added && data.item && typeof window.dhansreeTrack === 'function') {
+                                const itemPrice = Number(data.item.price || 0);
+                                window.dhansreeTrack('add_to_wishlist', {
+                                    content_name: data.item.name,
+                                    content_ids: [data.item.id],
+                                    content_type: 'product',
+                                    value: itemPrice,
+                                    currency: 'INR',
+                                    contents: [{ id: data.item.id, quantity: 1, item_price: itemPrice }],
+                                });
+                            }
                         }
                     } catch (e) {
                         console.error('Wishlist toggle failed', e);

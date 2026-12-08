@@ -44,6 +44,7 @@ Route::post('/checkout/quote', [CheckoutController::class, 'quote'])->name('chec
 Route::post('/checkout/place', [CheckoutController::class, 'placeOrder'])->name('checkout.place');
 Route::post('/checkout/razorpay/verify', [CheckoutController::class, 'razorpayVerify'])->name('checkout.razorpay.verify');
 Route::get('/order/{orderNumber}/confirmed', [CheckoutController::class, 'confirmation'])->name('order.confirmed');
+Route::post('/tracking/meta-event', [\App\Http\Controllers\Storefront\MetaTrackingController::class, 'store'])->name('tracking.meta-event');
 
 // ─── Storefront Order Tracking ───────────────────────────────────────────
 Route::get('/track-order', [\App\Http\Controllers\Storefront\OrderTrackingController::class, 'index'])->name('store.track-order.index');

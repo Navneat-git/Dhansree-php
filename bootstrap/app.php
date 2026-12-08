@@ -32,6 +32,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'dhansree_admin_2fa_challenge',
             '__Host-dhansree_admin_2fa_challenge',
             'dhansree_visitor_id',
+            '_fbp',
+            '_fbc',
         ]);
 
         $middleware->validateCsrfTokens(except: [

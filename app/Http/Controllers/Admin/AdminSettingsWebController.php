@@ -242,6 +242,16 @@ class AdminSettingsWebController extends Controller
                     }
                 }
 
+                if ($request->has('meta_capi_access_token') && Schema::hasColumn('store_settings', 'meta_capi_access_token')) {
+                    $capiToken = trim((string) $request->input('meta_capi_access_token'));
+                    $settings->meta_capi_access_token = $capiToken !== '' ? $capiToken : null;
+                }
+
+                if ($request->has('meta_test_event_code') && Schema::hasColumn('store_settings', 'meta_test_event_code')) {
+                    $testCode = strtoupper(trim((string) $request->input('meta_test_event_code')));
+                    $settings->meta_test_event_code = $testCode !== '' ? $testCode : null;
+                }
+
                 if (Schema::hasColumn('store_settings', 'google_automated_discounts_enabled')) {
                     $settings->google_automated_discounts_enabled = $request->boolean('google_automated_discounts_enabled');
                 }

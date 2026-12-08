@@ -65,12 +65,33 @@ class WishlistController extends Controller
 
         $result = $this->wishlistService->toggleItem($productId, $customer?->id);
 
+        $itemPayload = null;
+        if (!empty($result['added'])) {
+            $product = \App\Models\Product::with(['variants' => fn ($q) => $q->whereNull('archived_at')->orderBy('id')])
+                ->find($productId);
+            if ($product) {
+                $firstVariant = $product->variants->first();
+                $catalogId = $firstVariant?->sku ?: ('DS-' . $product->id . ($firstVariant ? '-' . $firstVariant->id : ''));
+                $rawPrice = (float) ($firstVariant?->price_rupees ?? ($product->min_price_rupees ?: 0));
+                $rawMrp = (float) ($firstVariant?->mrp_rupees ?? ($product->mrp_rupees ?: 0));
+                $calc = StoreSettings::current()->calculateDiscountedPrice($rawPrice, $rawMrp > 0 ? $rawMrp : null);
+
+                $itemPayload = [
+                    'id' => $catalogId,
+                    'product_id' => $product->id,
+                    'name' => $product->name,
+                    'price' => (float) ($calc['discounted_price'] ?? $rawPrice),
+                ];
+            }
+        }
+
         if ($request->expectsJson() || $request->ajax()) {
             return response()->json([
                 'success' => true,
                 'added' => $result['added'],
                 'count' => $result['count'],
                 'ids' => $result['ids'],
+                'item' => $itemPayload,
                 'message' => $result['added'] ? 'Added to wishlist' : 'Removed from wishlist',
             ]);
         }

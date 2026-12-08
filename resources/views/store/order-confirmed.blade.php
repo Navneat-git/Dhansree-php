@@ -1,25 +1,48 @@
 @extends('layouts.store')
 
 @section('content')
+@php
+    $confirmedFlag = $isConfirmedOrder ?? $order->isConfirmedForConversionTracking();
+    $canFirePurchase = !empty($shouldTrackBrowserPurchase) && $confirmedFlag;
+    $resolvedPurchaseEventId = $purchaseEventId ?? ('purchase_' . $order->order_number);
+@endphp
 <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-20">
     
-    <!-- Success Celebration Header -->
+    <!-- Success / Pending Celebration Header -->
     <div class="text-center space-y-4 mb-10">
-        <div class="w-20 h-20 mx-auto rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-3xl shadow-sm">
-            ✓
-        </div>
+        @if($confirmedFlag)
+            <div class="w-20 h-20 mx-auto rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-3xl shadow-sm">
+                ✓
+            </div>
 
-        <span class="inline-block px-3 py-1 rounded-full bg-gold-200/70 border border-gold-400 text-maroon-900 text-xs font-semibold uppercase tracking-wider">
-            Order Confirmed
-        </span>
+            <span class="inline-block px-3 py-1 rounded-full bg-gold-200/70 border border-gold-400 text-maroon-900 text-xs font-semibold uppercase tracking-wider">
+                Order Confirmed
+            </span>
 
-        <h1 class="font-serif text-3xl sm:text-4xl lg:text-5xl text-maroon-800 font-normal">
-            Thank You for Your Order!
-        </h1>
+            <h1 class="font-serif text-3xl sm:text-4xl lg:text-5xl text-maroon-800 font-normal">
+                Thank You for Your Order!
+            </h1>
 
-        <p class="text-xs sm:text-sm text-rich-black/70 max-w-md mx-auto leading-relaxed">
-            We've sent an order confirmation to <strong class="text-rich-black">{{ $order->customer_email }}</strong>. We'll notify you as soon as your parcel is dispatched.
-        </p>
+            <p class="text-xs sm:text-sm text-rich-black/70 max-w-md mx-auto leading-relaxed">
+                We've sent an order confirmation to <strong class="text-rich-black">{{ $order->customer_email }}</strong>. We'll notify you as soon as your parcel is dispatched.
+            </p>
+        @else
+            <div class="w-20 h-20 mx-auto rounded-full bg-amber-100 text-amber-800 flex items-center justify-center text-3xl shadow-sm">
+                !
+            </div>
+
+            <span class="inline-block px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold uppercase tracking-wider">
+                {{ $order->status->label() }}
+            </span>
+
+            <h1 class="font-serif text-3xl sm:text-4xl lg:text-5xl text-maroon-800 font-normal">
+                Payment {{ $order->payment_status->label() }}
+            </h1>
+
+            <p class="text-xs sm:text-sm text-rich-black/70 max-w-md mx-auto leading-relaxed">
+                We have not received payment confirmation for order <strong class="text-rich-black">{{ $order->order_number }}</strong> yet. If money was debited, it will auto-confirm shortly or be refunded by your bank.
+            </p>
+        @endif
     </div>
 
     <!-- Order Meta Card -->
@@ -46,7 +69,13 @@
             <div>
                 <span class="text-rich-black/50 block font-semibold uppercase tracking-wider text-[0.625rem]">Payment Status</span>
                 <span class="inline-block px-2 py-0.5 rounded text-[0.6875rem] font-bold uppercase {{ $order->payment_status->value === 'PAID' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">
-                    {{ $order->payment_status->value === 'PAID' ? 'PAID' : 'DUE ON DELIVERY' }}
+                    @if($order->payment_status->value === 'PAID')
+                        PAID
+                    @elseif($order->payment_method->value === 'COD')
+                        DUE ON DELIVERY
+                    @else
+                        {{ strtoupper($order->payment_status->label()) }}
+                    @endif
                 </span>
             </div>
         </div>
@@ -132,6 +161,7 @@
 
 </div>
 
+@if($canFirePurchase)
 @php
     $storeSettings = \App\Models\StoreSettings::current();
     $purchaseItems = $order->items->map(function ($item) {
@@ -141,7 +171,7 @@
             : (int) $item->unit_price_paise;
 
         return [
-            'id' => $item->sku ?: ('DS-' . $item->product_id),
+            'id' => $item->sku ?: ('DS-' . $item->product_id . ($item->variant_id ? '-' . $item->variant_id : '')),
             'name' => $item->product_name,
             'quantity' => $qty,
             'item_price' => round($paidUnitPaise / 100, 2),
@@ -152,10 +182,18 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {
+        const orderKey = 'ds_purchased_' + @js($order->order_number);
+        try {
+            if (window.sessionStorage && window.sessionStorage.getItem(orderKey)) return;
+            if (window.localStorage && window.localStorage.getItem(orderKey)) return;
+            if (window.sessionStorage) window.sessionStorage.setItem(orderKey, '1');
+            if (window.localStorage) window.localStorage.setItem(orderKey, '1');
+        } catch (e) {}
+
         if (typeof window.dhansreeTrack === 'function') {
             window.dhansreeTrack('purchase', {
-                transaction_id: '{{ $order->order_number }}',
-                order_id: '{{ $order->order_number }}',
+                transaction_id: @js($order->order_number),
+                order_id: @js($order->order_number),
                 value: {{ round($order->total_paise / 100, 2) }},
                 currency: 'INR',
                 discount: {{ round(($order->discount_paise ?? 0) / 100, 2) }},
@@ -168,8 +206,12 @@
                 content_ids: @js($purchaseContentIds),
                 contents: @js($purchaseItems),
                 num_items: {{ $order->items->sum('quantity') }}
+            }, {
+                event_id: @js($resolvedPurchaseEventId),
+                skipCapi: true
             });
         }
     });
 </script>
+@endif
 @endsection

@@ -47,8 +47,30 @@ class Order extends Model
         'shipping_rate_source' => \App\Enums\ShippingRateSource::class,
         'shipping_weight_grams' => 'integer',
         'invoice_issued_at' => 'datetime',
+        'meta_purchase_sent_at' => 'datetime',
+        'meta_purchase_browser_tracked_at' => 'datetime',
         'coupon_type' => \App\Enums\CouponType::class,
     ];
+
+    /**
+     * Whether this order represents a confirmed COD order or paid online order eligible for conversion tracking.
+     */
+    public function isConfirmedForConversionTracking(): bool
+    {
+        if (in_array($this->status, [
+            \App\Enums\OrderStatus::PENDING_PAYMENT,
+            \App\Enums\OrderStatus::CANCELLED,
+            \App\Enums\OrderStatus::EXPIRED,
+        ], true)) {
+            return false;
+        }
+
+        if ($this->payment_method === \App\Enums\PaymentMethod::COD) {
+            return true;
+        }
+
+        return $this->payment_status === \App\Enums\PaymentStatus::PAID;
+    }
 
     public function getTotalRupeesAttribute(): float
     {

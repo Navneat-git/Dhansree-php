@@ -13,6 +13,7 @@ use App\Models\Payment;
 use App\Models\StoreSettings;
 use App\Services\Checkout\CheckoutService;
 use App\Services\Email\EmailService;
+use App\Services\Marketing\MetaConversionsApiService;
 use App\Services\Payments\RazorpayService;
 use App\Services\Storefront\CartService;
 use App\Support\Commerce\IndianStates;
@@ -32,6 +33,7 @@ class CheckoutController extends Controller
         protected CartService $cartService,
         protected RazorpayService $razorpayService,
         protected EmailService $emailService,
+        protected MetaConversionsApiService $metaCapi,
     ) {}
 
     /**
@@ -192,6 +194,9 @@ class CheckoutController extends Controller
             $confirmedUrl = url('/order/' . $order->order_number . '/confirmed');
 
             if ($validated['payment_method'] === 'COD') {
+                // Send server-side Meta CAPI Purchase atomically for confirmed COD orders
+                $this->metaCapi->sendPurchaseForOrder($order, $request);
+
                 // Send Order Confirmation Email asynchronously/safely
                 try {
                     $this->emailService->sendOrderConfirmation($order, false);
@@ -312,6 +317,9 @@ class CheckoutController extends Controller
             ]);
         });
 
+        // Send server-side Meta CAPI Purchase atomically once Razorpay payment is verified
+        $this->metaCapi->sendPurchaseForOrder($order->fresh(), $request);
+
         // Send Payment & Order Confirmation Emails
         try {
             $this->emailService->sendPaymentConfirmation($order);
@@ -374,6 +382,9 @@ class CheckoutController extends Controller
                         'created_at' => $now,
                     ]);
 
+                    // Send server-side Meta CAPI Purchase atomically for async webhook capture
+                    $this->metaCapi->sendPurchaseForOrder($order->fresh(), $request);
+
                     // Send Payment & Order Confirmation Emails
                     try {
                         $this->emailService->sendPaymentConfirmation($order);
@@ -391,7 +402,7 @@ class CheckoutController extends Controller
     /**
      * Order Confirmed Page
      */
-    public function confirmation(string $orderNumber): View
+    public function confirmation(Request $request, string $orderNumber): View
     {
         $order = Order::with(['items', 'addresses', 'payments'])
             ->where('order_number', $orderNumber)
@@ -399,12 +410,28 @@ class CheckoutController extends Controller
 
         $shippingAddress = $order->shippingAddress ?? $order->addresses->first();
 
+        $isConfirmedOrder = $order->isConfirmedForConversionTracking();
+        $shouldTrackBrowserPurchase = false;
+
+        if ($isConfirmedOrder) {
+            $claimed = Order::where('id', $order->id)
+                ->whereNull('meta_purchase_browser_tracked_at')
+                ->update(['meta_purchase_browser_tracked_at' => now()]);
+            $shouldTrackBrowserPurchase = $claimed > 0;
+
+            // Safety net CAPI send in case order was marked confirmed outside place/verify/webhook
+            $this->metaCapi->sendPurchaseForOrder($order, $request);
+        }
+
         return view('store.order-confirmed', [
             'order' => $order,
             'address' => $shippingAddress,
             'store' => StoreSettings::current(),
             'isSmartLivingHub' => false,
-            'seoTitle' => "Order {$order->order_number} Confirmed | Dhansree",
+            'isConfirmedOrder' => $isConfirmedOrder,
+            'shouldTrackBrowserPurchase' => $shouldTrackBrowserPurchase,
+            'purchaseEventId' => MetaConversionsApiService::purchaseEventId($order),
+            'seoTitle' => $isConfirmedOrder ? "Order {$order->order_number} Confirmed | Dhansree" : "Order {$order->order_number} Payment Status | Dhansree",
         ]);
     }
 }

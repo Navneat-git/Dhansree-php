@@ -2199,13 +2199,30 @@
 </div>
 
 @php
-    $initialSku = $defaultVariant?->sku ?: ($product->primaryVariant?->sku ?: ('DS-PROD-' . $product->id));
-    $variantSkus = $product->variants->pluck('sku')->filter()->values()->all();
+    $initialSku = $defaultVariant?->sku
+        ?: ($product->primaryVariant?->sku ?: ('DS-' . $product->id . ($defaultVariant ? '-' . $defaultVariant->id : '')));
+    $variantSkus = $product->variants->whereNull('archived_at')->pluck('sku')->filter()->values()->all();
     if (empty($variantSkus)) {
         $variantSkus = [$initialSku];
     }
     $catalogMatchIds = array_values(array_unique(array_merge([$initialSku], $variantSkus)));
-    $initialPrice = (float) ($defaultVariant?->price_rupees ?? ($product->primaryVariant?->price_rupees ?? 0));
+
+    $rawInitialPrice = (float) ($defaultVariant?->price_rupees ?? ($product->primaryVariant?->price_rupees ?? 0));
+    $rawInitialMrp = (float) ($defaultVariant?->mrp_rupees ?? ($product->primaryVariant?->mrp_rupees ?? 0));
+    $googleInitialOverride = $defaultVariant ? (($googleVariantDiscounts ?? [])[$defaultVariant->id] ?? null) : null;
+    if (
+        is_array($googleInitialOverride)
+        && !empty($googleInitialOverride['discounted_price_rupees'])
+        && (float) $googleInitialOverride['discounted_price_rupees'] < $rawInitialPrice
+    ) {
+        $initialPrice = (float) $googleInitialOverride['discounted_price_rupees'];
+    } else {
+        $calcInitial = \App\Models\StoreSettings::current()->calculateDiscountedPrice(
+            $rawInitialPrice,
+            $rawInitialMrp > 0 ? $rawInitialMrp : null
+        );
+        $initialPrice = (float) ($calcInitial['discounted_price'] ?? $rawInitialPrice);
+    }
 @endphp
 
 <script>
@@ -2217,7 +2234,7 @@
         try {
             const meta = document.querySelector('meta[name=csrf-token]');
             const token = meta ? meta.getAttribute('content') : '{{ csrf_token() }}';
-            await fetch('{{ route('cart.add') }}', {
+            const res = await fetch('{{ route('cart.add') }}', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -2226,6 +2243,10 @@
                 },
                 body: JSON.stringify({ variant_id: variantId, quantity: 1 })
             });
+            const data = await res.json();
+            if (res.ok && data.success && typeof window.dhansreeTrackCartAdd === 'function') {
+                window.dhansreeTrackCartAdd(data.cart, variantId, 1);
+            }
         } catch (e) {
             console.error('Buy now error:', e);
         }

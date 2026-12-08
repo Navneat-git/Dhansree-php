@@ -801,7 +801,10 @@ function dhansreeCatalogueHub() {
                 });
 
                 const data = await res.json();
-                if (data.success) {
+                if (res.ok && data.success) {
+                    if (typeof window.dhansreeTrackCartAdd === 'function') {
+                        window.dhansreeTrackCartAdd(data.cart, variantId, 1);
+                    }
                     window.location.href = '{{ url('/checkout') }}';
                 } else {
                     alert(data.message || 'Could not add to bag');

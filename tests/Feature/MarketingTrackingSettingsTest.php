@@ -154,7 +154,7 @@ class MarketingTrackingSettingsTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('<!-- Meta Pixel Code -->', false);
         $response->assertSee("fbq('init', '1783488586189258');", false);
-        $response->assertSee("fbq('track', 'PageView');", false);
+        $response->assertSee("fbq('track', 'PageView', {}, { eventID: window.__dsPageViewId });", false);
         $response->assertSee('https://www.facebook.com/tr?id=1783488586189258&ev=PageView&noscript=1', false);
         $response->assertSee('<!-- End Meta Pixel Code -->', false);
     }

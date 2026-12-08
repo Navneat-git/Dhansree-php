@@ -251,4 +251,33 @@
 
     @include('store.partials.explore-other-categories')
 </div>
+
+@if($query !== '')
+    @php
+        $searchTrackContents = collect($productCards ?? $products->items())->take(10)->map(function ($prod) {
+            $v = $prod->firstVariant ?? $prod->variants?->whereNull('archived_at')->first();
+            $id = $v?->sku ?: ('DS-' . $prod->id . ($v ? '-' . $v->id : ''));
+            $price = (float) ($v?->price_rupees ?? ($prod->min_price_rupees ?: 0));
+            return [
+                'id' => $id,
+                'quantity' => 1,
+                'item_price' => $price,
+            ];
+        })->values()->all();
+        $searchTrackIds = array_column($searchTrackContents, 'id');
+    @endphp
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (typeof window.dhansreeTrack === 'function') {
+                window.dhansreeTrack('search', {
+                    search_string: @js($query),
+                    content_type: 'product',
+                    content_ids: @js($searchTrackIds),
+                    contents: @js($searchTrackContents),
+                    currency: 'INR'
+                });
+            }
+        });
+    </script>
+@endif
 @endsection

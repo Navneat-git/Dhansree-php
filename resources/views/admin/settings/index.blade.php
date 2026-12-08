@@ -617,7 +617,39 @@
                                 <label class="block text-xs font-semibold text-slate-700 mb-1.5">Meta Pixel ID (Facebook / Instagram Ads)</label>
                                 <input type="text" name="ads_meta_pixel_id" value="{{ old('ads_meta_pixel_id', $settings->ads_meta_pixel_id ?? '1783488586189258') }}" placeholder="e.g. 1783488586189258"
                                        class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
-                                <p class="text-[10px] text-slate-400 mt-1">Pushes PageView, ViewContent, AddToCart, InitiateCheckout, and Purchase to Meta Ads Manager.</p>
+                                <p class="text-[10px] text-slate-400 mt-1">Pushes PageView, ViewContent, Search, AddToCart, InitiateCheckout, AddPaymentInfo, AddToWishlist, and Purchase to Meta Ads Manager.</p>
+                            </div>
+
+                            <div class="sm:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <span class="block text-xs font-bold text-slate-800">Meta Conversions API (CAPI) — Server-Side Tracking &amp; Deduplication</span>
+                                        <span class="text-[11px] text-slate-500">Eliminates browser ad-blocker loss &amp; Razorpay redirect drop-off; deduplicates automatically via <code>event_id</code>.</span>
+                                    </div>
+                                    @if(!empty($settings->meta_capi_access_token))
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">CAPI Active</span>
+                                    @else
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Token Needed</span>
+                                    @endif
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <div class="sm:col-span-2">
+                                        <label class="block text-xs font-semibold text-slate-700 mb-1">Meta CAPI Access Token</label>
+                                        <input type="password" autocomplete="new-password" name="meta_capi_access_token"
+                                               value="{{ old('meta_capi_access_token', $settings->meta_capi_access_token) }}"
+                                               placeholder="EAA..."
+                                               class="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
+                                        <p class="text-[10px] text-slate-500 mt-1">Generate in Meta Events Manager &rsaquo; Datasets &rsaquo; Settings &rsaquo; Generate access token (leave blank to disable CAPI).</p>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-semibold text-slate-700 mb-1">Test Event Code (Optional)</label>
+                                        <input type="text" name="meta_test_event_code"
+                                               value="{{ old('meta_test_event_code', $settings->meta_test_event_code) }}"
+                                               placeholder="e.g. TEST12345"
+                                               class="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 shadow-2xs focus:border-amber-500 focus:outline-none">
+                                        <p class="text-[10px] text-slate-500 mt-1">Clear this before live ads! Used only when testing in Events Manager &rsaquo; Test Events.</p>
+                                    </div>
+                                </div>
                             </div>
 
                             <div>

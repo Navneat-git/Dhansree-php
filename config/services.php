@@ -53,6 +53,8 @@ return [
     'meta' => [
         'pixel_id' => env('META_PIXEL_ID', env('FACEBOOK_PIXEL_ID')),
         'domain_verification' => env('META_DOMAIN_VERIFICATION', env('FACEBOOK_DOMAIN_VERIFICATION')),
+        'capi_access_token' => env('META_CAPI_ACCESS_TOKEN'),
+        'test_event_code' => env('META_TEST_EVENT_CODE'),
     ],
 
     'microsoft_clarity' => [
