@@ -157,4 +157,90 @@ class ProductFeedsTest extends TestCase
             }
         }
     }
+
+    public function test_google_merchant_feed_description_includes_variant_color_size_material_and_brand(): void
+    {
+        $category = Category::firstOrCreate(
+            ['slug' => 'kurta-set'],
+            ['name' => 'Kurta Set', 'is_visible' => true]
+        );
+
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Ajrakh Print Anarkali Kurta Set',
+            'slug' => 'ajrakh-print-anarkali-' . uniqid(),
+            'description' => 'Handcrafted breathable pure cotton ethnic ensemble.',
+            'brand' => 'Dhansree',
+            'status' => ProductStatus::ACTIVE,
+            'published_at' => now(),
+        ]);
+
+        \App\Models\ProductAttribute::create([
+            'product_id' => $product->id,
+            'position' => 0,
+            'label' => 'Fabric',
+            'value' => 'Cotton 60-60',
+        ]);
+        \App\Models\ProductAttribute::create([
+            'product_id' => $product->id,
+            'position' => 1,
+            'label' => 'Country of origin',
+            'value' => 'Jaipur India',
+        ]);
+
+        $skuYellow = 'AJR-' . strtoupper(uniqid()) . '-YLW-M';
+        $skuBlue = 'AJR-' . strtoupper(uniqid()) . '-BLU-L';
+
+        $vYellow = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => $skuYellow,
+            'price_paise' => 179900,
+            'mrp_paise' => 249900,
+            'cost_paise' => 80000,
+            'option_signature' => 'yellow-m',
+            'weight_grams' => 350,
+            'position' => 1,
+        ]);
+
+        $vBlue = ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => $skuBlue,
+            'price_paise' => 179900,
+            'mrp_paise' => 249900,
+            'cost_paise' => 80000,
+            'option_signature' => 'blue-l',
+            'weight_grams' => 350,
+            'position' => 2,
+        ]);
+
+        $csv = app(ProductFeedService::class)->generateGoogleMerchantCsv(false);
+        $fh = fopen('php://temp', 'r+');
+        fwrite($fh, $csv);
+        rewind($fh);
+        $headers = fgetcsv($fh);
+        $rowsBySku = [];
+        while (($r = fgetcsv($fh)) !== false) {
+            $assoc = array_combine($headers, $r);
+            if (in_array($assoc['id'] ?? '', [$skuYellow, $skuBlue], true)) {
+                $rowsBySku[$assoc['id']] = $assoc;
+            }
+        }
+        fclose($fh);
+
+        $this->assertArrayHasKey($skuYellow, $rowsBySku);
+        $this->assertArrayHasKey($skuBlue, $rowsBySku);
+
+        $descYellow = $rowsBySku[$skuYellow]['description'];
+        $this->assertStringContainsString('Handcrafted breathable pure cotton ethnic ensemble.', $descYellow);
+        $this->assertStringContainsString('Color: Yellow', $descYellow);
+        $this->assertStringContainsString('Size: M', $descYellow);
+        $this->assertStringContainsString('Material: Cotton 60-60', $descYellow);
+        $this->assertStringContainsString('Country of origin: Jaipur India', $descYellow);
+        $this->assertStringContainsString('Brand: Dhansree', $descYellow);
+
+        $descBlue = $rowsBySku[$skuBlue]['description'];
+        $this->assertStringContainsString('Color: Blue', $descBlue);
+        $this->assertStringContainsString('Size: L', $descBlue);
+        $this->assertStringNotContainsString('Color: Yellow', $descBlue);
+    }
 }

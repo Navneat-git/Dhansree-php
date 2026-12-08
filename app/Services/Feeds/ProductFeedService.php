@@ -616,6 +616,17 @@ class ProductFeedService
         // Material & Pattern from attributes or defaults
         $material = $this->resolveAttributeValue($product, ['fabric', 'material']) ?: $catInfo['material'];
         $pattern = $this->resolveAttributeValue($product, ['pattern', 'print', 'design']) ?: '';
+        $feedDescription = $this->buildFeedDescription(
+            product: $product,
+            variant: $variant,
+            baseDescription: $cleanDesc,
+            color: $color,
+            size: $size,
+            material: $material,
+            pattern: $pattern,
+            brand: $brand,
+            productType: $productType
+        );
 
         // Weight
         $weightGrams = $variant?->weight_grams ?: 350;
@@ -626,7 +637,7 @@ class ProductFeedService
         return [
             'id' => $sku,
             'title' => $title,
-            'description' => $cleanDesc,
+            'description' => $feedDescription,
             'link' => $link,
             'image_link' => $imageLink,
             'additional_image_link' => $additionalImages,
@@ -952,10 +963,104 @@ class ProductFeedService
     private function resolveAttributeValue(Product $product, array $candidateKeys): ?string
     {
         $attr = $product->productAttributes->first(function ($a) use ($candidateKeys) {
-            return in_array(strtolower($a->name ?? ''), $candidateKeys, true);
+            $key = strtolower(trim((string) ($a->label ?? $a->name ?? '')));
+            return $key !== '' && in_array($key, $candidateKeys, true);
         });
 
         return $attr?->value;
+    }
+
+    /**
+     * Build a search-friendly product description containing variant-specific Key Details
+     * (Color, Size, Material, Pattern, Attributes, Category, Brand) for Google Merchant Center & Meta.
+     */
+    private function buildFeedDescription(
+        Product $product,
+        ?ProductVariant $variant,
+        string $baseDescription,
+        string $color,
+        string $size,
+        string $material,
+        string $pattern,
+        string $brand,
+        string $productType
+    ): string {
+        $details = [];
+
+        if ($color !== '') {
+            $details[] = 'Color: ' . $color;
+        }
+        if ($size !== '') {
+            $details[] = 'Size: ' . $size;
+        }
+
+        // Include non-color/non-size variant option values (e.g. Bedsheet "Design: D1")
+        if ($variant) {
+            foreach ($variant->optionValues as $ov) {
+                $optName = trim((string) ($ov->option?->name ?? ''));
+                $optVal = trim((string) ($ov->value ?? ''));
+                if ($optVal === '') {
+                    continue;
+                }
+                $optLower = strtolower($optName);
+                if (in_array($optLower, ['color', 'colour', 'shade', 'size', 'sizes', 'fit'], true)) {
+                    continue;
+                }
+                $label = $optName !== '' ? $optName : 'Option';
+                $details[] = "{$label}: {$optVal}";
+            }
+        }
+
+        if ($material !== '') {
+            $details[] = 'Material: ' . $material;
+        }
+        if ($pattern !== '') {
+            $details[] = 'Pattern: ' . $pattern;
+        }
+
+        // Include concise product attributes (e.g. Country of origin, Work, Wash Care)
+        $extraAttrCount = 0;
+        foreach ($product->productAttributes as $attr) {
+            $label = trim((string) ($attr->label ?? $attr->name ?? ''));
+            $val = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) ($attr->value ?? ''))));
+            if ($label === '' || $val === '' || mb_strlen($val) > 80) {
+                continue;
+            }
+            if (in_array(strtolower($label), ['fabric', 'material', 'pattern', 'print', 'design', 'color', 'colour', 'size'], true)) {
+                continue;
+            }
+            $details[] = "{$label}: {$val}";
+            $extraAttrCount++;
+            if ($extraAttrCount >= 4) {
+                break;
+            }
+        }
+
+        if ($productType !== '') {
+            $details[] = 'Category: ' . $productType;
+        }
+        if ($brand !== '') {
+            $details[] = 'Brand: ' . $brand;
+        }
+
+        $base = trim($baseDescription);
+        if (empty($details)) {
+            return Str::limit($base, 4950, '...');
+        }
+
+        $detailsSuffix = 'Key Details: ' . implode('. ', $details) . '.';
+
+        // Ensure Key Details (especially Color/Size) are never cut off by Google's 5,000-character limit
+        $maxBaseLen = max(200, 4950 - mb_strlen($detailsSuffix) - 2);
+        if (mb_strlen($base) > $maxBaseLen) {
+            $base = Str::limit($base, $maxBaseLen, '...');
+        }
+
+        if ($base !== '' && !preg_match('/[.!?]$/', $base)) {
+            $base .= '.';
+        }
+
+        return trim($base . ' ' . $detailsSuffix);
     }
 
     /**
