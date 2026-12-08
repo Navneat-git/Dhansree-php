@@ -483,7 +483,8 @@ cmd_status() {
 
     local master_conf="/etc/apache2/conf-available/lightsail-security.conf"
     local geo_enforce="\033[0;33mMONITORING ONLY (Not blocking yet)\033[0m"
-    if grep -qE "^RewriteRule \^ - \[F,L\]" "${master_conf}" 2>/dev/null; then
+    if grep -qE "^[[:space:]]*RewriteRule[[:space:]]+\^[[:space:]]+-[[:space:]]+\[F,L\]" "${master_conf}" 2>/dev/null \
+        && grep -qE "^[[:space:]]*RewriteCond[[:space:]]+%\{ENV:WAF_GEO_ALLOW\}" "${master_conf}" 2>/dev/null; then
         geo_enforce="\033[0;31mACTIVE ENFORCEMENT (Blocking all traffic outside allowed countries with 403)\033[0m"
     fi
     echo -e "Country Blocking:    ${geo_enforce}"
@@ -506,13 +507,13 @@ cmd_geo() {
     local target="${1:-status}"
     local master_conf="/etc/apache2/conf-available/lightsail-security.conf"
     if [[ "$target" == "on" || "$target" == "enable" ]]; then
-        sed -i 's/# RewriteCond %{ENV:WAF_GEO_ALLOW} !^1$/RewriteCond %{ENV:WAF_GEO_ALLOW} !^1$/' "${master_conf}"
-        sed -i 's/# RewriteRule ^ - \[F,L\]/RewriteRule ^ - [F,L]/' "${master_conf}"
+        sed -i 's/^[[:space:]]*#[[:space:]]*RewriteCond %{ENV:WAF_GEO_ALLOW}/    RewriteCond %{ENV:WAF_GEO_ALLOW}/' "${master_conf}"
+        sed -i 's/^[[:space:]]*#[[:space:]]*RewriteRule \^ - \[F,L\]/    RewriteRule ^ - [F,L]/' "${master_conf}"
         apache2ctl configtest && systemctl reload apache2
         echo -e "\033[0;31m[OK]\033[0m Country Blocking is now ACTIVE. Traffic from unapproved countries will be dropped with 403."
     elif [[ "$target" == "off" || "$target" == "disable" ]]; then
-        sed -i 's/^RewriteCond %{ENV:WAF_GEO_ALLOW} !^1$/# RewriteCond %{ENV:WAF_GEO_ALLOW} !^1$/' "${master_conf}"
-        sed -i 's/^RewriteRule ^ - \[F,L\]/# RewriteRule ^ - [F,L]/' "${master_conf}"
+        sed -i 's/^[[:space:]]*RewriteCond %{ENV:WAF_GEO_ALLOW}/    # RewriteCond %{ENV:WAF_GEO_ALLOW}/' "${master_conf}"
+        sed -i 's/^[[:space:]]*RewriteRule \^ - \[F,L\]/    # RewriteRule ^ - [F,L]/' "${master_conf}"
         apache2ctl configtest && systemctl reload apache2
         echo -e "\033[0;32m[OK]\033[0m Country Blocking is now DEACTIVATED (Monitoring mode)."
     else
