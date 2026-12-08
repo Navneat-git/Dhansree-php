@@ -73,6 +73,7 @@ class AdminReviewWebController extends Controller
             'rating' => 'required|integer|min:1|max:5',
             'title' => 'nullable|string|max:80',
             'body' => 'required|string|min:10|max:2000',
+            'review_date' => 'nullable|date|before_or_equal:today',
             'moderation_note' => 'nullable|string|max:255',
             'is_verified_purchase' => 'nullable|boolean',
             'publish_immediately' => 'nullable|boolean',
@@ -85,6 +86,7 @@ class AdminReviewWebController extends Controller
             'rating' => $validated['rating'],
             'title' => $validated['title'] ?? null,
             'body' => $validated['body'],
+            'review_date' => $validated['review_date'] ?? null,
             'moderation_note' => $validated['moderation_note'] ?? null,
             'is_verified_purchase' => $request->boolean('is_verified_purchase', true),
             'publish_immediately' => $request->boolean('publish_immediately', true),
@@ -132,6 +134,7 @@ class AdminReviewWebController extends Controller
                 'review_body',
                 'verified_purchase',
                 'publish_now',
+                'review_date',
             ]);
 
             foreach ($products as $product) {
@@ -148,6 +151,7 @@ class AdminReviewWebController extends Controller
                     '',
                     'YES',
                     'YES',
+                    '',
                 ]);
             }
 

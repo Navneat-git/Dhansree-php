@@ -542,16 +542,24 @@
                         </div>
                     </div>
 
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Rating (1 to 5 Stars) *</label>
-                        <div class="flex items-center gap-1.5">
-                            <template x-for="star in [1, 2, 3, 4, 5]" :key="star">
-                                <button type="button" @click="addRating = star"
-                                        class="text-2xl leading-none transition-transform hover:scale-110"
-                                        :class="star <= addRating ? 'text-amber-400' : 'text-slate-300'">★</button>
-                            </template>
-                            <input type="hidden" name="rating" :value="addRating">
-                            <span class="text-xs font-semibold text-slate-600 ml-2" x-text="addRating + ' / 5'"></span>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Rating (1 to 5 Stars) *</label>
+                            <div class="flex items-center gap-1.5 pt-1">
+                                <template x-for="star in [1, 2, 3, 4, 5]" :key="star">
+                                    <button type="button" @click="addRating = star"
+                                            class="text-2xl leading-none transition-transform hover:scale-110"
+                                            :class="star <= addRating ? 'text-amber-400' : 'text-slate-300'">★</button>
+                                </template>
+                                <input type="hidden" name="rating" :value="addRating">
+                                <span class="text-xs font-semibold text-slate-600 ml-2" x-text="addRating + ' / 5'"></span>
+                            </div>
+                        </div>
+                        <div>
+                            <label for="add_review_date" class="block text-xs font-semibold text-slate-700 mb-1">Review Date (Optional)</label>
+                            <input type="date" id="add_review_date" name="review_date" max="{{ now()->format('Y-m-d') }}"
+                                   class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-amber-500">
+                            <p class="text-[10px] text-slate-400 mt-0.5">Leave blank for today's date.</p>
                         </div>
                     </div>
 
@@ -621,7 +629,7 @@
                     </div>
                     <ol class="list-decimal pl-4 space-y-1 text-[11px] text-slate-600">
                         <li>The downloaded CSV comes pre-filled with all active products (<code class="text-slate-800">product_id</code>, <code class="text-slate-800">product_name</code>, <code class="text-slate-800">product_slug</code>, <code class="text-slate-800">sku</code>).</li>
-                        <li>Fill in <code class="text-slate-800">reviewer_name</code>, <code class="text-slate-800">rating</code> (1–5), and <code class="text-slate-800">review_body</code> (min 10 chars). Optionally fill <code class="text-slate-800">variant_label</code> and <code class="text-slate-800">review_title</code>.</li>
+                        <li>Fill in <code class="text-slate-800">reviewer_name</code>, <code class="text-slate-800">rating</code> (1–5), and <code class="text-slate-800">review_body</code> (min 10 chars). Optionally fill <code class="text-slate-800">variant_label</code>, <code class="text-slate-800">review_title</code>, and <code class="text-slate-800">review_date</code> (e.g. <code class="text-slate-800">2026-08-15</code> or <code class="text-slate-800">15-08-2026</code>; blank defaults to today).</li>
                         <li>Leave unfilled product rows blank (they are skipped automatically). Duplicate rows are supported to add multiple reviews for one product.</li>
                     </ol>
                 </div>

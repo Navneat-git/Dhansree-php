@@ -667,5 +667,129 @@ class ReviewSystemTest extends TestCase
             ->assertJsonPath('data.per_page', 10)
             ->assertJsonCount(10, 'data.reviews');
     }
+
+    public function test_admin_review_template_includes_review_date_and_csv_import_applies_custom_dates(): void
+    {
+        // 1. Download CSV template and verify review_date header exists
+        $templateResp = $this->withUnencryptedCookie('dhansree_admin_session', $this->adminToken)
+            ->get(route('admin.reviews.template'));
+        $templateResp->assertStatus(200);
+        $csvText = $templateResp->streamedContent();
+        $firstLine = strtok($csvText, "\r\n");
+        $this->assertStringContainsString('review_date', (string) $firstLine);
+
+        // 2. Import CSV with ISO date, Indian DD-MM-YYYY date, blank date, and future date error
+        $csvRows = [
+            ['product_id', 'product_name', 'product_slug', 'sku', 'reviewer_name', 'variant_label', 'rating', 'review_title', 'review_body', 'verified_purchase', 'publish_now', 'review_date'],
+            [$this->product->id, $this->product->name, $this->product->slug, $this->variant->sku, 'Meera Patel', 'Maroon / M', '5', 'May Purchase', 'Loved the fabric quality and embroidery finish on this suit.', 'YES', 'YES', '2026-06-14'],
+            [$this->product->id, $this->product->name, $this->product->slug, $this->variant->sku, 'Kiran Joshi', 'Maroon / L', '4', 'August Order', 'Comfortable cotton wear for festive occasions and daily use.', 'YES', 'YES', '15-08-2026'],
+            [$this->product->id, $this->product->name, $this->product->slug, $this->variant->sku, 'Ritu Verma', 'Maroon / S', '5', 'Today Review', 'Very fast delivery and color looks exactly like photos.', 'YES', 'YES', ''],
+            [$this->product->id, $this->product->name, $this->product->slug, $this->variant->sku, 'Future Buyer', 'Maroon / M', '5', 'Future Date', 'This row has a future date and should produce an error.', 'YES', 'YES', '2099-01-10'],
+        ];
+
+        $tmpCsv = tempnam(sys_get_temp_dir(), 'rev_csv_');
+        $fh = fopen($tmpCsv, 'w');
+        foreach ($csvRows as $row) {
+            fputcsv($fh, $row);
+        }
+        fclose($fh);
+
+        $uploadedFile = new \Illuminate\Http\UploadedFile($tmpCsv, 'reviews.csv', 'text/csv', null, true);
+
+        $importResp = $this->withUnencryptedCookie('dhansree_admin_session', $this->adminToken)
+            ->post(route('admin.reviews.import'), [
+                'file' => $uploadedFile,
+                'default_verified_purchase' => '1',
+                'default_publish_immediately' => '1',
+            ]);
+
+        @unlink($tmpCsv);
+
+        $importResp->assertRedirect();
+        $importResp->assertSessionHas('success');
+        $importResp->assertSessionHas('import_errors');
+
+        $meeraReview = Review::where('product_id', $this->product->id)->where('reviewer_name', 'Meera Patel')->first();
+        $kiranReview = Review::where('product_id', $this->product->id)->where('reviewer_name', 'Kiran Joshi')->first();
+        $rituReview = Review::where('product_id', $this->product->id)->where('reviewer_name', 'Ritu Verma')->first();
+        $futureReview = Review::where('product_id', $this->product->id)->where('reviewer_name', 'Future Buyer')->first();
+
+        $this->assertNotNull($meeraReview);
+        $this->assertNotNull($kiranReview);
+        $this->assertNotNull($rituReview);
+        $this->assertNull($futureReview);
+
+        $this->assertSame('2026-06-14', $meeraReview->published_at->format('Y-m-d'));
+        $this->assertSame('2026-06-14', $meeraReview->created_at->format('Y-m-d'));
+        $this->assertSame('2026-08-15', $kiranReview->published_at->format('Y-m-d'));
+        $this->assertSame(now()->format('Y-m-d'), $rituReview->published_at->format('Y-m-d'));
+
+        // Verify custom dates appear formatted on storefront reviews page
+        $storefrontReviews = $this->get('/product/' . $this->product->slug . '/reviews');
+        $storefrontReviews->assertStatus(200);
+        $storefrontReviews->assertSee('14 Jun 2026');
+        $storefrontReviews->assertSee('15 Aug 2026');
+    }
+
+    public function test_manual_review_creation_accepts_optional_review_date_and_randomizer_spreads_dates_from_may_2026(): void
+    {
+        // Single manual review creation with custom date
+        $storeResp = $this->withUnencryptedCookie('dhansree_admin_session', $this->adminToken)
+            ->post(route('admin.reviews.store'), [
+                'product_id' => $this->product->id,
+                'reviewer_name' => 'Sonal Sharma',
+                'variant_label' => 'Maroon / M',
+                'rating' => 5,
+                'title' => 'Lovely ethnic suit',
+                'body' => 'Received well packed and fabric feels breathable and soft.',
+                'review_date' => '2026-07-04',
+                'is_verified_purchase' => '1',
+                'publish_immediately' => '1',
+            ]);
+
+        $storeResp->assertRedirect();
+        $storeResp->assertSessionHas('success');
+
+        $sonal = Review::where('product_id', $this->product->id)->where('reviewer_name', 'Sonal Sharma')->first();
+        $this->assertNotNull($sonal);
+        $this->assertSame('2026-07-04', $sonal->published_at->format('Y-m-d'));
+
+        // Create multiple reviews all dated today (simulating bulk import same-date issue)
+        $sameDayIds = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $rev = Review::create([
+                'product_id' => $this->product->id,
+                'customer_id' => null,
+                'reviewer_name' => "Bulk Reviewer {$i}",
+                'rating' => 5,
+                'title' => "Bulk Review {$i}",
+                'body' => "Great quality ethnic wear review number {$i} purchased recently.",
+                'status' => ReviewStatus::APPROVED,
+                'is_verified_purchase' => true,
+                'published_at' => now(),
+                'moderated_at' => now(),
+                'moderated_by_admin_user_id' => $this->admin->id,
+            ]);
+            $sameDayIds[] = $rev->id;
+        }
+
+        $this->artisan('reviews:randomize-dates', ['--from' => '2026-05-01'])
+            ->assertExitCode(0);
+
+        $randomized = Review::whereIn('id', $sameDayIds)->get();
+        $uniqueDates = $randomized->map(fn ($r) => $r->published_at->format('Y-m-d'))->unique();
+        $this->assertGreaterThan(1, $uniqueDates->count());
+
+        $minBound = \Carbon\Carbon::create(2026, 5, 1, 0, 0, 0, config('app.timezone'));
+        $maxBound = now();
+        foreach ($randomized as $rev) {
+            $this->assertTrue($rev->published_at->gte($minBound));
+            $this->assertTrue($rev->published_at->lte($maxBound));
+            $this->assertSame(
+                $rev->created_at->format('Y-m-d H:i:s'),
+                $rev->published_at->format('Y-m-d H:i:s')
+            );
+        }
+    }
 }
 

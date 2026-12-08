@@ -9,6 +9,8 @@ use App\Enums\ReviewStatus;
 use App\Models\AdminUser;
 use App\Models\Review;
 use App\Support\Audit\AuditLogger;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -110,11 +112,19 @@ class AdminReviewsService
         ?Request $request = null
     ): Review {
         $publishNow = !empty($data['publish_immediately']);
-        $now = now();
+        $reviewTimestamp = now();
+        if (!empty($data['review_date'])) {
+            $parsedDate = $data['review_date'] instanceof \Carbon\CarbonInterface
+                ? \Carbon\Carbon::instance($data['review_date'])
+                : $this->parseReviewDate((string) $data['review_date']);
+            if ($parsedDate !== null) {
+                $reviewTimestamp = $parsedDate;
+            }
+        }
 
         $status = $publishNow ? ReviewStatus::APPROVED : ReviewStatus::PENDING;
-        $publishedAt = $publishNow ? $now : null;
-        $moderatedAt = $publishNow ? $now : null;
+        $publishedAt = $publishNow ? $reviewTimestamp : null;
+        $moderatedAt = $publishNow ? $reviewTimestamp : null;
         $moderatedBy = $publishNow ? $admin->id : null;
 
         $review = Review::create([
@@ -134,6 +144,8 @@ class AdminReviewsService
             'moderated_by_admin_user_id' => $moderatedBy,
             'moderation_note' => !empty($data['moderation_note']) ? mb_substr(trim((string) $data['moderation_note']), 0, 255) : 'Added via Admin Review Manager',
             'version' => 0,
+            'created_at' => $reviewTimestamp,
+            'updated_at' => $reviewTimestamp,
         ]);
 
         AuditLogger::log(
@@ -341,6 +353,17 @@ class AdminReviewsService
                     continue;
                 }
 
+                $reviewDate = null;
+                $rawReviewDate = trim((string) ($row['review_date'] ?? ''));
+                if ($rawReviewDate !== '') {
+                    try {
+                        $reviewDate = $this->parseReviewDate($rawReviewDate, true);
+                    } catch (\InvalidArgumentException $e) {
+                        $errors[] = "Row {$rowNumber}: {$e->getMessage()}";
+                        continue;
+                    }
+                }
+
                 $isVerified = $this->parseCsvBool($row['verified_purchase'] ?? '', $defaultVerifiedPurchase);
                 $publishNow = $this->parseCsvBool($row['publish_now'] ?? '', $defaultPublishNow);
 
@@ -351,6 +374,7 @@ class AdminReviewsService
                     'rating' => (int) $ratingRaw,
                     'title' => $reviewTitle !== '' ? $reviewTitle : null,
                     'body' => $reviewBody,
+                    'review_date' => $reviewDate,
                     'moderation_note' => !empty($row['source_note']) ? $row['source_note'] : 'Imported via Admin CSV Template',
                     'is_verified_purchase' => $isVerified,
                     'publish_immediately' => $publishNow,
@@ -367,6 +391,149 @@ class AdminReviewsService
         } finally {
             fclose($handle);
         }
+    }
+
+    /**
+     * Spread review timestamps randomly between $startDate (default: 2026-05-01) and $endDate (default: now).
+     * Updates created_at, updated_at, and preserves DB check constraints on published_at / moderated_at.
+     */
+    public function randomizeReviewDates(?CarbonInterface $startDate = null, ?CarbonInterface $endDate = null): int
+    {
+        $start = ($startDate ? Carbon::instance($startDate) : Carbon::create(2026, 5, 1, 9, 0, 0, config('app.timezone')))
+            ->copy()
+            ->startOfDay()
+            ->setTime(9, 0, 0);
+
+        $maxBound = now()->subMinutes(5);
+        $end = $endDate ? Carbon::instance($endDate)->copy() : $maxBound->copy();
+        if ($end->gt($maxBound)) {
+            $end = $maxBound;
+        }
+        if ($end->lte($start)) {
+            $end = $start->copy()->addHour();
+        }
+
+        $startTs = $start->getTimestamp();
+        $endTs = $end->getTimestamp();
+        $updated = 0;
+
+        Review::query()->orderBy('id')->chunkById(200, function ($reviews) use ($startTs, $endTs, &$updated) {
+            foreach ($reviews as $review) {
+                // Pick a random day + realistic daytime/evening hour (09:00 - 22:59)
+                $rawTs = random_int($startTs, $endTs);
+                $candidate = Carbon::createFromTimestamp($rawTs, config('app.timezone'))
+                    ->setTime(random_int(9, 22), random_int(0, 59), random_int(0, 59));
+
+                if ($candidate->getTimestamp() < $startTs) {
+                    $candidate->setTimestamp(random_int($startTs, $endTs));
+                } elseif ($candidate->getTimestamp() > $endTs) {
+                    $candidate = Carbon::createFromTimestamp(random_int($startTs, $endTs), config('app.timezone'));
+                }
+
+                $review->timestamps = false;
+                $review->created_at = $candidate;
+                $review->updated_at = $candidate;
+
+                if ($review->status === ReviewStatus::APPROVED) {
+                    $review->published_at = $candidate;
+                }
+                if ($review->moderated_at !== null || $review->status !== ReviewStatus::PENDING) {
+                    $review->moderated_at = $candidate;
+                }
+
+                $review->save();
+                $updated++;
+            }
+        });
+
+        return $updated;
+    }
+
+    /**
+     * Parse an optional review date string from Admin form or CSV upload.
+     * Supports ISO (YYYY-MM-DD), Indian Excel formats (DD-MM-YYYY / DD/MM/YYYY), and natural dates.
+     */
+    public function parseReviewDate(string $value, bool $strict = false): ?Carbon
+    {
+        $trimmed = trim($value);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $tz = config('app.timezone');
+        $dateTimeFormats = [
+            'Y-m-d H:i:s',
+            'Y-m-d H:i',
+            'd-m-Y H:i:s',
+            'd-m-Y H:i',
+            'd/m/Y H:i:s',
+            'd/m/Y H:i',
+        ];
+        $matchedDateTime = null;
+        foreach ($dateTimeFormats as $fmt) {
+            try {
+                $dt = Carbon::createFromFormat($fmt, $trimmed, $tz);
+                if ($dt !== false) {
+                    $matchedDateTime = $dt;
+                    break;
+                }
+            } catch (\Throwable) {
+                // Continue trying other formats
+            }
+        }
+        if ($matchedDateTime !== null) {
+            if ($matchedDateTime->gt(now()->endOfDay())) {
+                throw new \InvalidArgumentException("Invalid review_date '{$trimmed}': date cannot be in the future.");
+            }
+            return $matchedDateTime->gt(now()) ? now() : $matchedDateTime;
+        }
+
+        $dateOnlyFormats = [
+            'Y-m-d',
+            'd-m-Y',
+            'd/m/Y',
+            'Y/m/d',
+            'd M Y',
+            'd-M-Y',
+            'd M, Y',
+            'M d, Y',
+        ];
+
+        $parsedDate = null;
+        foreach ($dateOnlyFormats as $fmt) {
+            try {
+                $dt = Carbon::createFromFormat('!' . $fmt, $trimmed, $tz);
+                if ($dt !== false) {
+                    $parsedDate = $dt;
+                    break;
+                }
+            } catch (\Throwable) {
+                // Continue trying other formats
+            }
+        }
+
+        if ($parsedDate === null) {
+            try {
+                $parsedDate = Carbon::parse($trimmed, $tz);
+            } catch (\Throwable) {
+                if ($strict) {
+                    throw new \InvalidArgumentException("Invalid review_date '{$trimmed}'. Use YYYY-MM-DD or DD-MM-YYYY.");
+                }
+                return null;
+            }
+        }
+
+        if ($parsedDate->copy()->startOfDay()->gt(now()->endOfDay())) {
+            throw new \InvalidArgumentException("Invalid review_date '{$trimmed}': date cannot be in the future.");
+        }
+
+        // Assign a realistic daytime/evening time when date-only was supplied
+        $withTime = $parsedDate->copy()->setTime(random_int(9, 22), random_int(0, 59), random_int(0, 59));
+        if ($withTime->gt(now())) {
+            $withTime = now()->copy()->subMinutes(random_int(1, 30));
+        }
+
+        return $withTime;
     }
 
     protected function detectCsvDelimiter(string $line): string
@@ -398,6 +565,7 @@ class AdminReviewsService
             'body', 'review', 'review_text', 'feedback', 'comment', 'comments' => 'review_body',
             'is_verified_purchase', 'verified', 'verified_buyer' => 'verified_purchase',
             'publish', 'publish_immediately', 'approved' => 'publish_now',
+            'date', 'review_date', 'created_at', 'published_at', 'published_date', 'feedback_date', 'order_date' => 'review_date',
             'note', 'source', 'moderation_note' => 'source_note',
             default => (string) $clean,
         };
