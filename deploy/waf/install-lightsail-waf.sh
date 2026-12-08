@@ -232,13 +232,12 @@ cat > "${COUNTRY_ALLOWLIST_CONF}" <<'EOF'
 
     RewriteRule ^ - [E=WAF_GEO_ALLOW:1]
 
-    # 2. Always allow essential payment gateway callbacks & webhooks
-    #    (Adjust URIs according to your active gateways: Razorpay, PhonePe, Cashfree, Stripe, etc.)
-    RewriteCond %{REQUEST_URI} ^/(api/payment|api/webhook|payment/callback|webhook|track-order|order/status) [NC]
+    # 2. Always allow essential payment callbacks, webhooks, feeds, SEO endpoints & Let's Encrypt ACME
+    RewriteCond %{REQUEST_URI} ^/(\.well-known/acme-challenge/|api/payment|api/webhooks?|payment/callback|webhooks?/|feeds/|sitemap\.xml$|robots\.txt$|track-order|order/status) [NC]
     RewriteRule ^ - [E=WAF_GEO_ALLOW:1]
 
-    # 3. Allow recognized search engine bots (User-Agent check with verified bot patterns)
-    RewriteCond %{HTTP_USER_AGENT} (googlebot|bingbot|yandex|duckduckbot|slurp|baiduspider) [NC]
+    # 3. Allow recognized search engine, Google Ads/Merchant & Meta crawlers
+    RewriteCond %{HTTP_USER_AGENT} (googlebot|adsbot-google|storebot-google|google-inspectiontool|googleother|google-read-aloud|mediapartners-google|bingbot|yandex|duckduckbot|slurp|baiduspider|facebookexternalhit|meta-externalagent|facebot|whatsapp|uptimerobot) [NC]
     RewriteRule ^ - [E=WAF_GEO_ALLOW:1]
 
     # 4. Approved Countries List (Regex matching ISO 2-letter codes)
@@ -324,17 +323,18 @@ cat > "${EXCLUSIONS_CONF}" <<'EOF'
     SecRule REQUEST_HEADERS:X-Requested-With "@streq XMLHttpRequest" \
         "id:1000101,phase:1,pass,nolog,ctl:ruleRemoveById=942100"
 
-    # 2. Allow rich JSON payloads on API & Checkout endpoints
+    # 2. Allow rich JSON/HTML/Key payloads and multipart uploads on API, Checkout & Admin endpoints
     SecRule REQUEST_URI "@rx ^/(checkout|api/|admin/)" \
-        "id:1000102,phase:1,pass,nolog,ctl:ruleRemoveById=949110,ctl:ruleRemoveById=980130"
+        "id:1000102,phase:1,pass,nolog,ctl:ruleRemoveById=949110,ctl:ruleRemoveById=980130,ctl:ruleRemoveById=200004"
 
-    # 3. Allow payment webhook callbacks (Razorpay, PhonePe, Paytm, etc.)
-    SecRule REQUEST_URI "@rx ^/(webhook|payment/callback|api/payment)" \
+    # 3. Allow payment & courier webhook callbacks (Razorpay, Shiprocket, Delhivery)
+    SecRule REQUEST_URI "@rx ^/(webhooks?|payment/callback|api/payment|api/webhooks?)" \
         "id:1000103,phase:1,pass,nolog,ctl:ruleEngine=Off"
 
-    # 4. Safe rule exclusion template:
-    # To disable a specific rule triggered falsely in audit log:
-    # SecRuleRemoveById 942100
+    # 4. Allow REST methods (PUT, PATCH, DELETE) used by Laravel admin bulk actions, forms, cart & wishlist
+    SecAction "id:1000104,phase:1,pass,nolog,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE'"
+    SecRule REQUEST_METHOD "@rx ^(PUT|PATCH|DELETE)$" \
+        "id:1000105,phase:1,pass,nolog,ctl:ruleRemoveById=911100"
 </IfModule>
 EOF
 chmod 644 "${EXCLUSIONS_CONF}"
@@ -397,6 +397,7 @@ IncludeOptional /etc/apache2/waf/rate-limiting.conf
 # If WAF_GEO_BLOCKING_MODE is set to 'blocking' and WAF_GEO_ALLOW is not 1:
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteOptions InheritDownBefore
     # Uncomment the following line to actively DROP traffic from unapproved countries:
     # RewriteCond %{ENV:WAF_GEO_ALLOW} !^1$
     # RewriteRule ^ - [F,L]
