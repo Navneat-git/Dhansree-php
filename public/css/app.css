@@ -1161,6 +1161,9 @@
   .max-h-\[92vh\] {
     max-height: 92vh;
   }
+  .max-h-\[210px\] {
+    max-height: 210px;
+  }
   .max-h-\[340px\] {
     max-height: 340px;
   }
@@ -1298,6 +1301,9 @@
   }
   .w-40 {
     width: calc(var(--spacing) * 40);
+  }
+  .w-44 {
+    width: calc(var(--spacing) * 44);
   }
   .w-48 {
     width: calc(var(--spacing) * 48);
@@ -4622,6 +4628,9 @@
   .pr-1 {
     padding-right: var(--spacing);
   }
+  .pr-2 {
+    padding-right: calc(var(--spacing) * 2);
+  }
   .pr-2\.5 {
     padding-right: calc(var(--spacing) * 2.5);
   }
@@ -7847,6 +7856,9 @@
     }
     .md\:hidden {
       display: none;
+    }
+    .md\:table-cell {
+      display: table-cell;
     }
     .md\:aspect-auto {
       aspect-ratio: auto;

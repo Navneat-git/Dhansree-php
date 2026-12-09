@@ -375,16 +375,15 @@
         </div>
     </div>
 
-    <!-- City-Wise Traffic Summary & Multi-City Filter -->
+    <!-- City-Wise Traffic Summary & Multi-City Filter (Compact Table) -->
     @php
         $maxCityVisits = max(1, (int) ($locationsBreakdown->max('count') ?? 1));
-        $allCityNames = $locationsBreakdown->pluck('city')->values()->all();
     @endphp
     <div id="city-summary"
          x-data="{
+            summaryOpen: true,
             cityFilterText: '',
             checkedCities: @js($selectedCities),
-            allCities: @js($allCityNames),
             matchesCity(city, region) {
                 const q = this.cityFilterText.trim().toLowerCase();
                 if (!q) return true;
@@ -392,7 +391,7 @@
             },
             selectVisible() {
                 const q = this.cityFilterText.trim().toLowerCase();
-                const visible = Array.from(this.$el.querySelectorAll('[data-city-card]'))
+                const visible = Array.from(this.$el.querySelectorAll('[data-city-row]'))
                     .filter(el => !q || (el.dataset.citySearch || '').includes(q))
                     .map(el => el.dataset.cityName);
                 this.checkedCities = Array.from(new Set([...this.checkedCities, ...visible]));
@@ -402,39 +401,34 @@
             }
          }"
          class="rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden scroll-mt-6">
-        <div class="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
-                        <span>{{ !empty($selectedCountry) && str_contains(strtolower($selectedCountry), 'india') ? '🇮🇳' : '🏙️' }}</span>
-                        <span>
-                            @if(!empty($selectedCountry))
-                                City-Wise Traffic Summary &mdash; {{ $selectedCountry }}
-                            @else
-                                City-Wise Traffic Summary (All Countries)
-                            @endif
-                        </span>
-                    </h2>
-                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 text-slate-800">
-                        {{ number_format($locationsBreakdown->count()) }} {{ $locationsBreakdown->count() === 1 ? 'city' : 'cities' }}
+        <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                    <span>{{ !empty($selectedCountry) && str_contains(strtolower($selectedCountry), 'india') ? '🇮🇳' : '🏙️' }}</span>
+                    <span>
+                        @if(!empty($selectedCountry))
+                            City-Wise Traffic Summary &mdash; {{ $selectedCountry }}
+                        @else
+                            City-Wise Traffic Summary (All Countries)
+                        @endif
                     </span>
-                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800">
-                        {{ number_format($countryUniqueCustomers) }} unique customers
-                    </span>
-                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                        {{ number_format($countryTotalSessions) }} total visits
-                    </span>
-                </div>
-                <p class="text-[11px] text-slate-500 mt-1">
-                    Select one or multiple cities below and click <strong>Filter Customer Journeys</strong> to view exact customer details and journey trails from those cities.
-                </p>
+                </h2>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-800">
+                    {{ number_format($locationsBreakdown->count()) }} {{ $locationsBreakdown->count() === 1 ? 'city' : 'cities' }}
+                </span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
+                    {{ number_format($countryUniqueCustomers) }} customers
+                </span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                    {{ number_format($countryTotalSessions) }} visits
+                </span>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
                 <div class="relative">
                     <input type="text" x-model="cityFilterText" placeholder="Search city or state..."
-                           class="pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 shadow-2xs w-48">
-                    <svg class="size-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
+                           class="pl-7 pr-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 shadow-2xs w-44">
+                    <svg class="size-3.5 text-slate-400 absolute left-2 top-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
                 </div>
                 @if(empty($selectedCountry))
                     @php
@@ -442,14 +436,18 @@
                         $indiaQuickParams['country'] = 'India';
                     @endphp
                     <a href="{{ route('admin.analytics.journeys', $indiaQuickParams) }}#city-summary"
-                       class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition-colors">
-                        🇮🇳 Show All India Cities
+                       class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold transition-colors">
+                        🇮🇳 India Cities
                     </a>
                 @endif
+                <button type="button" @click="summaryOpen = !summaryOpen"
+                        class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold cursor-pointer">
+                    <span x-text="summaryOpen ? 'Hide Table' : 'Show Table'"></span>
+                </button>
             </div>
         </div>
 
-        <form method="GET" action="{{ route('admin.analytics.journeys') }}#journeys-feed" class="p-4 sm:p-5 space-y-4">
+        <form method="GET" action="{{ route('admin.analytics.journeys') }}#journeys-feed" x-show="summaryOpen">
             <input type="hidden" name="period" value="{{ $period }}">
             <input type="hidden" name="platform" value="{{ $selectedPlatform }}">
             <input type="hidden" name="visitor_type" value="{{ $selectedVisitorType }}">
@@ -461,91 +459,108 @@
             @endif
 
             @if($locationsBreakdown->isNotEmpty())
-                <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 text-xs">
+                <div class="px-4 py-2 border-b border-slate-100 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div class="flex items-center gap-2 flex-wrap">
-                        <span class="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                        <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[11px]">
                             <span x-text="checkedCities.length"></span> selected
                         </span>
                         <button type="button" @click="selectVisible()"
-                                class="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors cursor-pointer">
+                                class="px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer">
                             Select Visible
                         </button>
                         <button type="button" @click="clearAllCities()" x-show="checkedCities.length > 0"
-                                class="px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium transition-colors cursor-pointer">
+                                class="px-2 py-0.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-medium transition-colors cursor-pointer">
                             Clear Selection
                         </button>
+                        <span class="text-[11px] text-slate-400 hidden sm:inline">Check multiple cities then click Filter, or click <strong>Only</strong> for 1 city.</span>
                     </div>
                     <button type="submit"
-                            class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer">
+                            class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-lg bg-slate-900 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer">
                         <span>Filter Customer Journeys</span>
-                        <span x-show="checkedCities.length > 0" class="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px]" x-text="checkedCities.length"></span>
+                        <span x-show="checkedCities.length > 0" class="px-1.5 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px]" x-text="checkedCities.length"></span>
                     </button>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5 max-h-[380px] overflow-y-auto pr-1">
-                    @foreach($locationsBreakdown as $loc)
-                        @php
-                            $isIndia = str_contains(strtolower($loc->country ?? ''), 'india');
-                            $cityShare = $countryTotalSessions > 0 ? round(($loc->count / $countryTotalSessions) * 100, 1) : 0;
-                            $barWidth = max(4, (int) round(($loc->count / $maxCityVisits) * 100));
-                            $isChecked = in_array($loc->city, $selectedCities, true);
-                            $singleCityParams = collect(request()->query())->except(['city', 'cities', 'page'])->all();
-                            $singleCityParams['cities'] = [$loc->city];
-                            if (!empty($selectedCountry)) {
-                                $singleCityParams['country'] = $selectedCountry;
-                            }
-                        @endphp
-                        <div data-city-card
-                             data-city-name="{{ $loc->city }}"
-                             data-city-search="{{ strtolower($loc->city . ' ' . ($loc->region ?? '') . ' ' . ($loc->country ?? '')) }}"
-                             x-show="matchesCity(@js((string) $loc->city), @js((string) ($loc->region ?? '')))"
-                             :class="checkedCities.includes(@js((string) $loc->city)) ? 'bg-amber-50 border-amber-500 ring-1 ring-amber-400/50 shadow-2xs' : 'bg-white border-slate-200 hover:border-amber-300 hover:bg-slate-50/70'"
-                             class="rounded-xl border p-3 transition-all flex flex-col justify-between gap-2">
-                            <div class="flex items-start justify-between gap-2">
-                                <label class="flex items-start gap-2.5 cursor-pointer min-w-0 flex-1">
-                                    <input type="checkbox"
-                                           name="cities[]"
-                                           value="{{ $loc->city }}"
-                                           x-model="checkedCities"
-                                           {{ $isChecked ? 'checked' : '' }}
-                                           class="mt-0.5 h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 shrink-0 cursor-pointer">
-                                    <div class="min-w-0">
-                                        <div class="text-xs font-bold text-slate-900 truncate flex items-center gap-1">
+                <div class="max-h-[210px] overflow-y-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead class="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+                            <tr>
+                                <th class="py-1.5 pl-4 pr-2 w-8"></th>
+                                <th class="py-1.5 px-2">City</th>
+                                <th class="py-1.5 px-2">State / Region</th>
+                                <th class="py-1.5 px-2 text-right">Customers</th>
+                                <th class="py-1.5 px-2 text-right">Visits</th>
+                                <th class="py-1.5 px-3 w-40 hidden md:table-cell">Share</th>
+                                <th class="py-1.5 pl-2 pr-4 text-right w-20">Quick</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach($locationsBreakdown as $loc)
+                                @php
+                                    $isIndia = str_contains(strtolower($loc->country ?? ''), 'india');
+                                    $cityShare = $countryTotalSessions > 0 ? round(($loc->count / $countryTotalSessions) * 100, 1) : 0;
+                                    $barWidth = max(4, (int) round(($loc->count / $maxCityVisits) * 100));
+                                    $isChecked = in_array($loc->city, $selectedCities, true);
+                                    $singleCityParams = collect(request()->query())->except(['city', 'cities', 'page'])->all();
+                                    $singleCityParams['cities'] = [$loc->city];
+                                    if (!empty($selectedCountry)) {
+                                        $singleCityParams['country'] = $selectedCountry;
+                                    }
+                                @endphp
+                                <tr data-city-row
+                                    data-city-name="{{ $loc->city }}"
+                                    data-city-search="{{ strtolower($loc->city . ' ' . ($loc->region ?? '') . ' ' . ($loc->country ?? '')) }}"
+                                    x-show="matchesCity(@js((string) $loc->city), @js((string) ($loc->region ?? '')))"
+                                    :class="checkedCities.includes(@js((string) $loc->city)) ? 'bg-amber-50/90' : 'hover:bg-slate-50'"
+                                    class="transition-colors">
+                                    <td class="py-1.5 pl-4 pr-2">
+                                        <input type="checkbox"
+                                               id="city_chk_{{ $loop->index }}"
+                                               name="cities[]"
+                                               value="{{ $loc->city }}"
+                                               x-model="checkedCities"
+                                               {{ $isChecked ? 'checked' : '' }}
+                                               class="h-3.5 w-3.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer">
+                                    </td>
+                                    <td class="py-1.5 px-2 font-bold text-slate-900 whitespace-nowrap">
+                                        <label for="city_chk_{{ $loop->index }}" class="cursor-pointer inline-flex items-center gap-1.5">
                                             <span>{{ $isIndia ? '🇮🇳' : '📍' }}</span>
-                                            <span class="truncate">{{ $loc->city }}</span>
+                                            <span>{{ $loc->city }}</span>
+                                        </label>
+                                    </td>
+                                    <td class="py-1.5 px-2 text-slate-500 truncate max-w-[200px]">
+                                        {{ $loc->region ?: $loc->country }}@if($loc->region && empty($selectedCountry)), {{ $loc->country }}@endif
+                                    </td>
+                                    <td class="py-1.5 px-2 text-right whitespace-nowrap">
+                                        <span class="inline-block px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200/70 font-mono font-bold text-[11px]">
+                                            {{ number_format($loc->customers_count) }}
+                                        </span>
+                                    </td>
+                                    <td class="py-1.5 px-2 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
+                                        {{ number_format($loc->count) }}
+                                    </td>
+                                    <td class="py-1.5 px-3 hidden md:table-cell">
+                                        <div class="flex items-center gap-2">
+                                            <div class="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                                <div class="h-1.5 rounded-full {{ $isIndia ? 'bg-amber-500' : 'bg-slate-600' }}" style="width: {{ $barWidth }}%"></div>
+                                            </div>
+                                            <span class="text-[10px] font-mono text-slate-500 w-10 text-right">{{ $cityShare }}%</span>
                                         </div>
-                                        <div class="text-[11px] text-slate-500 truncate">
-                                            {{ $loc->region ?: $loc->country }}@if($loc->region && empty($selectedCountry)), {{ $loc->country }}@endif
-                                        </div>
-                                    </div>
-                                </label>
-
-                                <a href="{{ route('admin.analytics.journeys', $singleCityParams) }}#journeys-feed"
-                                   title="View journeys for {{ $loc->city }} only"
-                                   class="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-slate-900 hover:text-white hover:border-slate-900 text-slate-600 transition-colors">
-                                    Only &rarr;
-                                </a>
-                            </div>
-
-                            <div class="space-y-1.5">
-                                <div class="flex items-center justify-between text-[11px]">
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200/80 font-bold">
-                                        {{ number_format($loc->customers_count) }} {{ (int) $loc->customers_count === 1 ? 'customer' : 'customers' }}
-                                    </span>
-                                    <span class="text-slate-600 font-mono">
-                                        <strong class="text-slate-900">{{ number_format($loc->count) }}</strong> visits
-                                        <span class="text-slate-400">({{ $cityShare }}%)</span>
-                                    </span>
-                                </div>
-                                <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                    <div class="h-1.5 rounded-full {{ $isIndia ? 'bg-amber-500' : 'bg-slate-600' }}" style="width: {{ $barWidth }}%"></div>
-                                </div>
-                            </div>
-                        </div>
-                    @endforeach
+                                    </td>
+                                    <td class="py-1.5 pl-2 pr-4 text-right whitespace-nowrap">
+                                        <a href="{{ route('admin.analytics.journeys', $singleCityParams) }}#journeys-feed"
+                                           title="View journeys for {{ $loc->city }} only"
+                                           class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-900 hover:text-white hover:border-slate-900 text-slate-600 transition-colors">
+                                            Only &rarr;
+                                        </a>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
                 </div>
             @else
-                <div class="py-6 text-center text-slate-400 text-xs">
+                <div class="py-4 text-center text-slate-400 text-xs">
                     No city-level traffic data recorded for the selected filters yet.
                 </div>
             @endif
