@@ -264,7 +264,13 @@ class CustomerJourneyTrackingTest extends TestCase
             $createSession([
                 'customer_code' => 'CUST-IN-' . $idx,
                 'city' => $inCity,
-                'region' => $inCity === 'New Delhi' ? ($idx === 0 ? 'Delhi' : 'National Capital Territory of Delhi') : 'India State',
+                'region' => match ($inCity) {
+                    'New Delhi' => 'National Capital Territory of Delhi',
+                    'Pune' => 'Maharashtra',
+                    'Kochi' => 'Kerala',
+                    'Udaipur' => 'Rajasthan',
+                    default => 'India State',
+                },
                 'landing_path' => '/search?q=' . urlencode($inCity),
             ]);
         }
@@ -292,7 +298,10 @@ class CustomerJourneyTrackingTest extends TestCase
             ->get(route('admin.analytics.journeys', ['period' => '7days', 'country' => 'India']));
 
         $indiaRes->assertStatus(200);
-        $indiaRes->assertSee('City-Wise Traffic Summary &mdash; India', false);
+        $indiaRes->assertSee('State &amp; City Traffic Summary &mdash; India', false);
+        $indiaRes->assertSee('name="states[]"', false);
+        $indiaRes->assertSee('value="Rajasthan"', false);
+        $indiaRes->assertSee('value="Maharashtra"', false);
         $indiaRes->assertSee('Jaipur');
         $indiaRes->assertSee('Mumbai');
         $indiaRes->assertSee('Kochi');
@@ -318,11 +327,27 @@ class CustomerJourneyTrackingTest extends TestCase
         $multiRes->assertDontSee('/foreign-bot-path');
         $multiRes->assertDontSee('CUST-IN-9'); // Kochi session excluded from feed
 
-        // All Indian cities stay visible in City-Wise summary checkboxes for easy toggling
+        // All Indian cities stay visible in State/City summary checkboxes for easy toggling
         $multiRes->assertSee('name="cities[]"', false);
         $multiRes->assertSee('value="Kochi"', false);
 
-        // 3. Backward-compatible single ?city=Jaipur filter still works
+        // 3. Multi-state + city combined filter: Maharashtra (state) + Kochi (city)
+        $stateCityRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.analytics.journeys', [
+                'period' => '7days',
+                'country' => 'India',
+                'states' => ['Maharashtra'],
+                'cities' => ['Kochi'],
+            ]));
+
+        $stateCityRes->assertStatus(200);
+        $stateCityRes->assertSee('CUST-BOM01'); // Mumbai in Maharashtra
+        $stateCityRes->assertSee('CUST-IN-2');  // Pune in Maharashtra
+        $stateCityRes->assertSee('CUST-IN-9');  // Kochi city explicitly selected
+        $stateCityRes->assertDontSee('CUST-JPR01'); // Jaipur excluded
+        $stateCityRes->assertDontSee('/delhi-second');
+
+        // 4. Backward-compatible single ?city=Jaipur filter still works
         $singleRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
             ->get(route('admin.analytics.journeys', ['period' => '7days', 'city' => 'Jaipur']));
 

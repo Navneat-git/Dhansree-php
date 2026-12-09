@@ -1161,14 +1161,8 @@
   .max-h-\[92vh\] {
     max-height: 92vh;
   }
-  .max-h-\[210px\] {
-    max-height: 210px;
-  }
   .max-h-\[340px\] {
     max-height: 340px;
-  }
-  .max-h-\[380px\] {
-    max-height: 380px;
   }
   .max-h-\[620px\] {
     max-height: 620px;
@@ -5660,12 +5654,6 @@
   .ring-amber-400 {
     --tw-ring-color: var(--color-amber-400);
   }
-  .ring-amber-400\/50 {
-    --tw-ring-color: color-mix(in srgb, oklch(82.8% 0.189 84.429) 50%, transparent);
-    @supports (color: color-mix(in lab, red, red)) {
-      --tw-ring-color: color-mix(in oklab, var(--color-amber-400) 50%, transparent);
-    }
-  }
   .ring-amber-500 {
     --tw-ring-color: var(--color-amber-500);
   }
@@ -6046,6 +6034,9 @@
     }
     .group-hover\:text-amber-600:is(:where(.group):hover *) {
       color: var(--color-amber-600);
+    }
+    .group-hover\:text-amber-700:is(:where(.group):hover *) {
+      color: var(--color-amber-700);
     }
     .group-hover\:text-amber-900:is(:where(.group):hover *) {
       color: var(--color-amber-900);
@@ -7857,6 +7848,9 @@
     .md\:hidden {
       display: none;
     }
+    .md\:inline {
+      display: inline;
+    }
     .md\:table-cell {
       display: table-cell;
     }
@@ -8115,9 +8109,6 @@
     }
     .xl\:w-\[28rem\] {
       width: 28rem;
-    }
-    .xl\:grid-cols-3 {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .xl\:grid-cols-4 {
       grid-template-columns: repeat(4, minmax(0, 1fr));

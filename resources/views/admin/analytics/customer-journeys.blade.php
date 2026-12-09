@@ -8,6 +8,9 @@
     if (!empty($selectedCountry)) {
         $baseLocationParams['country'] = $selectedCountry;
     }
+    if (!empty($selectedStates)) {
+        $baseLocationParams['states'] = $selectedStates;
+    }
     if (!empty($selectedCities)) {
         $baseLocationParams['cities'] = $selectedCities;
     }
@@ -27,10 +30,10 @@
                 <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
                     GA4 Attribution
                 </span>
-                @if(!empty($selectedCountry) || !empty($selectedCities))
+                @if(!empty($selectedCountry) || !empty($selectedStates) || !empty($selectedCities))
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
                         <span>{{ str_contains(strtolower($selectedCountry), 'india') ? '🇮🇳' : '📍' }}</span>
-                        <span>{{ $selectedCountry ?: 'Global' }}@if(!empty($selectedCities)) &middot; {{ count($selectedCities) }} {{ count($selectedCities) === 1 ? 'city' : 'cities' }}@endif</span>
+                        <span>{{ $selectedCountry ?: 'Global' }}@if(!empty($selectedStates)) &middot; {{ count($selectedStates) }} {{ count($selectedStates) === 1 ? 'state' : 'states' }}@endif@if(!empty($selectedCities)) &middot; {{ count($selectedCities) }} {{ count($selectedCities) === 1 ? 'city' : 'cities' }}@endif</span>
                     </span>
                 @endif
             </div>
@@ -44,6 +47,9 @@
             @if(!empty($selectedCountry))
                 <input type="hidden" name="country" value="{{ $selectedCountry }}">
             @endif
+            @foreach($selectedStates as $ss)
+                <input type="hidden" name="states[]" value="{{ $ss }}">
+            @endforeach
             @foreach($selectedCities as $sc)
                 <input type="hidden" name="cities[]" value="{{ $sc }}">
             @endforeach
@@ -93,7 +99,7 @@
                        class="pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 shadow-2xs w-48">
                 <svg class="size-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
             </div>
-            @if($search || $selectedPlatform !== 'all' || $selectedVisitorType !== 'all' || !empty($selectedCountry) || !empty($selectedCities))
+            @if($search || $selectedPlatform !== 'all' || $selectedVisitorType !== 'all' || !empty($selectedCountry) || !empty($selectedStates) || !empty($selectedCities))
                 <a href="{{ route('admin.analytics.journeys', ['period' => $period]) }}" class="text-xs text-rose-600 hover:underline px-1 font-medium">Reset</a>
             @endif
         </form>
@@ -256,7 +262,7 @@
                 <!-- Countries View -->
                 <div x-show="viewMode === 'countries'" class="space-y-1.5 max-h-[340px] overflow-y-auto pr-1">
                     @if(!empty($selectedCountry))
-                        <a href="{{ route('admin.analytics.journeys', array_merge(collect(request()->query())->except(['country', 'city', 'cities', 'page'])->all())) }}#city-summary"
+                        <a href="{{ route('admin.analytics.journeys', array_merge(collect(request()->query())->except(['country', 'city', 'cities', 'state', 'states', 'page'])->all())) }}#city-summary"
                            class="flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-colors">
                             <span>← All Countries (Global)</span>
                             <span>Reset</span>
@@ -266,7 +272,7 @@
                         @php
                             $isIndia = str_contains(strtolower($c->country ?? ''), 'india');
                             $isSelectedCountry = !empty($selectedCountry) && $selectedCountry === $c->country;
-                            $countryLinkParams = collect(request()->query())->except(['city', 'cities', 'page'])->all();
+                            $countryLinkParams = collect(request()->query())->except(['city', 'cities', 'state', 'states', 'page'])->all();
                             $countryLinkParams['country'] = $isSelectedCountry ? null : $c->country;
                         @endphp
                         <a href="{{ route('admin.analytics.journeys', $countryLinkParams) }}#city-summary"
@@ -375,46 +381,76 @@
         </div>
     </div>
 
-    <!-- City-Wise Traffic Summary & Multi-City Filter (Compact Table) -->
+    <!-- State & City-Wise Traffic Summary (State-First Expandable Table, 10-Row Scrollbox) -->
     @php
-        $maxCityVisits = max(1, (int) ($locationsBreakdown->max('count') ?? 1));
+        $maxStateVisits = max(1, (int) ($statesBreakdown->max('count') ?? 1));
+        $initialExpandedStates = [];
+        foreach ($statesBreakdown as $stRow) {
+            $stateCities = $citiesByState->get($stRow->state, collect());
+            if ($stateCities->contains(fn ($c) => in_array($c->city, $selectedCities, true))) {
+                $initialExpandedStates[] = (string) $stRow->state;
+            }
+        }
+        $stateCitySearchIndex = [];
+        foreach ($statesBreakdown as $stRow) {
+            $childCities = $citiesByState->get($stRow->state, collect())->pluck('city')->implode(' ');
+            $stateCitySearchIndex[(string) $stRow->state] = strtolower($stRow->state . ' ' . $childCities);
+        }
     @endphp
     <div id="city-summary"
          x-data="{
             summaryOpen: true,
-            cityFilterText: '',
+            locationSearch: '',
+            checkedStates: @js($selectedStates),
             checkedCities: @js($selectedCities),
-            matchesCity(city, region) {
-                const q = this.cityFilterText.trim().toLowerCase();
+            expandedStates: @js($initialExpandedStates),
+            stateSearchMap: @js($stateCitySearchIndex),
+            toggleStateExpand(stateName) {
+                if (this.expandedStates.includes(stateName)) {
+                    this.expandedStates = this.expandedStates.filter(s => s !== stateName);
+                } else {
+                    this.expandedStates = [...this.expandedStates, stateName];
+                }
+            },
+            matchesState(stateName) {
+                const q = this.locationSearch.trim().toLowerCase();
                 if (!q) return true;
-                return city.toLowerCase().includes(q) || region.toLowerCase().includes(q);
+                return (this.stateSearchMap[stateName] || stateName.toLowerCase()).includes(q);
             },
-            selectVisible() {
-                const q = this.cityFilterText.trim().toLowerCase();
-                const visible = Array.from(this.$el.querySelectorAll('[data-city-row]'))
-                    .filter(el => !q || (el.dataset.citySearch || '').includes(q))
-                    .map(el => el.dataset.cityName);
-                this.checkedCities = Array.from(new Set([...this.checkedCities, ...visible]));
+            matchesCityRow(stateName, cityName) {
+                const q = this.locationSearch.trim().toLowerCase();
+                if (!q) return this.expandedStates.includes(stateName);
+                return cityName.toLowerCase().includes(q) || stateName.toLowerCase().includes(q);
             },
-            clearAllCities() {
+            expandAllStates() {
+                this.expandedStates = Object.keys(this.stateSearchMap);
+            },
+            collapseAllStates() {
+                this.expandedStates = [];
+            },
+            clearAllLocationFilters() {
+                this.checkedStates = [];
                 this.checkedCities = [];
+            },
+            get totalSelectedLocations() {
+                return this.checkedStates.length + this.checkedCities.length;
             }
          }"
          class="rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden scroll-mt-6">
         <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2.5">
             <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                    <span>{{ !empty($selectedCountry) && str_contains(strtolower($selectedCountry), 'india') ? '🇮🇳' : '🏙️' }}</span>
+                    <span>{{ !empty($selectedCountry) && str_contains(strtolower($selectedCountry), 'india') ? '🇮🇳' : '🗺️' }}</span>
                     <span>
                         @if(!empty($selectedCountry))
-                            City-Wise Traffic Summary &mdash; {{ $selectedCountry }}
+                            State &amp; City Traffic Summary &mdash; {{ $selectedCountry }}
                         @else
-                            City-Wise Traffic Summary (All Countries)
+                            State &amp; City Traffic Summary (All Countries)
                         @endif
                     </span>
                 </h2>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-800">
-                    {{ number_format($locationsBreakdown->count()) }} {{ $locationsBreakdown->count() === 1 ? 'city' : 'cities' }}
+                    {{ number_format($statesBreakdown->count()) }} {{ $statesBreakdown->count() === 1 ? 'state' : 'states' }} &middot; {{ number_format($locationsBreakdown->count()) }} {{ $locationsBreakdown->count() === 1 ? 'city' : 'cities' }}
                 </span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
                     {{ number_format($countryUniqueCustomers) }} customers
@@ -426,18 +462,18 @@
 
             <div class="flex flex-wrap items-center gap-2">
                 <div class="relative">
-                    <input type="text" x-model="cityFilterText" placeholder="Search city or state..."
+                    <input type="text" x-model="locationSearch" placeholder="Search state or city..."
                            class="pl-7 pr-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 shadow-2xs w-44">
                     <svg class="size-3.5 text-slate-400 absolute left-2 top-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
                 </div>
                 @if(empty($selectedCountry))
                     @php
-                        $indiaQuickParams = collect(request()->query())->except(['city', 'cities', 'page'])->all();
+                        $indiaQuickParams = collect(request()->query())->except(['city', 'cities', 'state', 'states', 'page'])->all();
                         $indiaQuickParams['country'] = 'India';
                     @endphp
                     <a href="{{ route('admin.analytics.journeys', $indiaQuickParams) }}#city-summary"
                        class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold transition-colors">
-                        🇮🇳 India Cities
+                        🇮🇳 India Summary
                     </a>
                 @endif
                 <button type="button" @click="summaryOpen = !summaryOpen"
@@ -458,110 +494,177 @@
                 <input type="hidden" name="country" value="{{ $selectedCountry }}">
             @endif
 
-            @if($locationsBreakdown->isNotEmpty())
+            @if($statesBreakdown->isNotEmpty())
                 <div class="px-4 py-2 border-b border-slate-100 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div class="flex items-center gap-2 flex-wrap">
                         <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[11px]">
-                            <span x-text="checkedCities.length"></span> selected
+                            <span x-text="checkedStates.length"></span> state(s), <span x-text="checkedCities.length"></span> city(ies) selected
                         </span>
-                        <button type="button" @click="selectVisible()"
+                        <button type="button" @click="expandAllStates()"
                                 class="px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer">
-                            Select Visible
+                            Expand All
                         </button>
-                        <button type="button" @click="clearAllCities()" x-show="checkedCities.length > 0"
+                        <button type="button" @click="collapseAllStates()"
+                                class="px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer">
+                            Collapse All
+                        </button>
+                        <button type="button" @click="clearAllLocationFilters()" x-show="totalSelectedLocations > 0"
                                 class="px-2 py-0.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-medium transition-colors cursor-pointer">
                             Clear Selection
                         </button>
-                        <span class="text-[11px] text-slate-400 hidden sm:inline">Check multiple cities then click Filter, or click <strong>Only</strong> for 1 city.</span>
+                        <span class="text-[11px] text-slate-400 hidden md:inline">Click any state name to expand its cities; check multiple states or cities to filter.</span>
                     </div>
                     <button type="submit"
                             class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-lg bg-slate-900 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer">
                         <span>Filter Customer Journeys</span>
-                        <span x-show="checkedCities.length > 0" class="px-1.5 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px]" x-text="checkedCities.length"></span>
+                        <span x-show="totalSelectedLocations > 0" class="px-1.5 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px]" x-text="totalSelectedLocations"></span>
                     </button>
                 </div>
 
-                <div class="max-h-[210px] overflow-y-auto">
+                <!-- Scrollable 10-Row Viewport (explicit inline max-height so scrollbar always caps height) -->
+                <div style="max-height: 325px; overflow-y: auto;">
                     <table class="w-full text-left border-collapse text-xs">
                         <thead class="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
                             <tr>
                                 <th class="py-1.5 pl-4 pr-2 w-8"></th>
-                                <th class="py-1.5 px-2">City</th>
-                                <th class="py-1.5 px-2">State / Region</th>
-                                <th class="py-1.5 px-2 text-right">Customers</th>
-                                <th class="py-1.5 px-2 text-right">Visits</th>
-                                <th class="py-1.5 px-3 w-40 hidden md:table-cell">Share</th>
+                                <th class="py-1.5 px-2">State / City</th>
+                                <th class="py-1.5 px-2 text-right w-24">Cities</th>
+                                <th class="py-1.5 px-2 text-right w-24">Customers</th>
+                                <th class="py-1.5 px-2 text-right w-20">Visits</th>
+                                <th class="py-1.5 px-3 w-36 hidden md:table-cell">Share</th>
                                 <th class="py-1.5 pl-2 pr-4 text-right w-20">Quick</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
-                            @foreach($locationsBreakdown as $loc)
+                            @foreach($statesBreakdown as $st)
                                 @php
-                                    $isIndia = str_contains(strtolower($loc->country ?? ''), 'india');
-                                    $cityShare = $countryTotalSessions > 0 ? round(($loc->count / $countryTotalSessions) * 100, 1) : 0;
-                                    $barWidth = max(4, (int) round(($loc->count / $maxCityVisits) * 100));
-                                    $isChecked = in_array($loc->city, $selectedCities, true);
-                                    $singleCityParams = collect(request()->query())->except(['city', 'cities', 'page'])->all();
-                                    $singleCityParams['cities'] = [$loc->city];
+                                    $stateName = (string) $st->state;
+                                    $stateCities = $citiesByState->get($stateName, collect());
+                                    $isIndiaCountry = !empty($selectedCountry) && str_contains(strtolower($selectedCountry), 'india');
+                                    $stateShare = $countryTotalSessions > 0 ? round(($st->count / $countryTotalSessions) * 100, 1) : 0;
+                                    $stateBarWidth = max(4, (int) round(($st->count / $maxStateVisits) * 100));
+                                    $isStateChecked = in_array($stateName, $selectedStates, true);
+                                    $singleStateParams = collect(request()->query())->except(['city', 'cities', 'state', 'states', 'page'])->all();
+                                    $singleStateParams['states'] = [$stateName];
                                     if (!empty($selectedCountry)) {
-                                        $singleCityParams['country'] = $selectedCountry;
+                                        $singleStateParams['country'] = $selectedCountry;
                                     }
                                 @endphp
-                                <tr data-city-row
-                                    data-city-name="{{ $loc->city }}"
-                                    data-city-search="{{ strtolower($loc->city . ' ' . ($loc->region ?? '') . ' ' . ($loc->country ?? '')) }}"
-                                    x-show="matchesCity(@js((string) $loc->city), @js((string) ($loc->region ?? '')))"
-                                    :class="checkedCities.includes(@js((string) $loc->city)) ? 'bg-amber-50/90' : 'hover:bg-slate-50'"
-                                    class="transition-colors">
+                                <!-- Parent State Row -->
+                                <tr x-show="matchesState(@js($stateName))"
+                                    :class="checkedStates.includes(@js($stateName)) ? 'bg-amber-50/90' : 'bg-white hover:bg-slate-50'"
+                                    class="transition-colors font-semibold">
                                     <td class="py-1.5 pl-4 pr-2">
                                         <input type="checkbox"
-                                               id="city_chk_{{ $loop->index }}"
-                                               name="cities[]"
-                                               value="{{ $loc->city }}"
-                                               x-model="checkedCities"
-                                               {{ $isChecked ? 'checked' : '' }}
+                                               name="states[]"
+                                               value="{{ $stateName }}"
+                                               x-model="checkedStates"
+                                               {{ $isStateChecked ? 'checked' : '' }}
+                                               title="Select entire {{ $stateName }} state"
                                                class="h-3.5 w-3.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer">
                                     </td>
-                                    <td class="py-1.5 px-2 font-bold text-slate-900 whitespace-nowrap">
-                                        <label for="city_chk_{{ $loop->index }}" class="cursor-pointer inline-flex items-center gap-1.5">
-                                            <span>{{ $isIndia ? '🇮🇳' : '📍' }}</span>
-                                            <span>{{ $loc->city }}</span>
-                                        </label>
+                                    <td class="py-1.5 px-2 text-slate-900 whitespace-nowrap">
+                                        <button type="button"
+                                                @click="toggleStateExpand(@js($stateName))"
+                                                class="inline-flex items-center gap-1.5 text-left hover:text-amber-800 cursor-pointer group">
+                                            <svg class="size-3.5 text-slate-400 group-hover:text-amber-700 transition-transform duration-150"
+                                                 :class="(expandedStates.includes(@js($stateName)) || locationSearch.trim() !== '') ? 'rotate-90 text-amber-700' : ''"
+                                                 fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+                                            </svg>
+                                            <span>{{ $isIndiaCountry ? '🇮🇳' : '🗺️' }}</span>
+                                            <span class="font-bold group-hover:underline">{{ $stateName }}</span>
+                                        </button>
                                     </td>
-                                    <td class="py-1.5 px-2 text-slate-500 truncate max-w-[200px]">
-                                        {{ $loc->region ?: $loc->country }}@if($loc->region && empty($selectedCountry)), {{ $loc->country }}@endif
+                                    <td class="py-1.5 px-2 text-right font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                                        {{ number_format($st->cities_count) }} {{ (int) $st->cities_count === 1 ? 'city' : 'cities' }}
                                     </td>
                                     <td class="py-1.5 px-2 text-right whitespace-nowrap">
                                         <span class="inline-block px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200/70 font-mono font-bold text-[11px]">
-                                            {{ number_format($loc->customers_count) }}
+                                            {{ number_format($st->customers_count) }}
                                         </span>
                                     </td>
-                                    <td class="py-1.5 px-2 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
-                                        {{ number_format($loc->count) }}
+                                    <td class="py-1.5 px-2 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                                        {{ number_format($st->count) }}
                                     </td>
                                     <td class="py-1.5 px-3 hidden md:table-cell">
                                         <div class="flex items-center gap-2">
                                             <div class="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                                <div class="h-1.5 rounded-full {{ $isIndia ? 'bg-amber-500' : 'bg-slate-600' }}" style="width: {{ $barWidth }}%"></div>
+                                                <div class="h-1.5 rounded-full {{ $isIndiaCountry ? 'bg-amber-500' : 'bg-slate-700' }}" style="width: {{ $stateBarWidth }}%"></div>
                                             </div>
-                                            <span class="text-[10px] font-mono text-slate-500 w-10 text-right">{{ $cityShare }}%</span>
+                                            <span class="text-[10px] font-mono text-slate-500 w-10 text-right">{{ $stateShare }}%</span>
                                         </div>
                                     </td>
                                     <td class="py-1.5 pl-2 pr-4 text-right whitespace-nowrap">
-                                        <a href="{{ route('admin.analytics.journeys', $singleCityParams) }}#journeys-feed"
-                                           title="View journeys for {{ $loc->city }} only"
+                                        <a href="{{ route('admin.analytics.journeys', $singleStateParams) }}#journeys-feed"
+                                           title="Filter journeys for {{ $stateName }} only"
                                            class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-900 hover:text-white hover:border-slate-900 text-slate-600 transition-colors">
                                             Only &rarr;
                                         </a>
                                     </td>
                                 </tr>
+
+                                <!-- Nested City Rows for This State (Visible When State Expanded or Searched) -->
+                                @foreach($stateCities as $loc)
+                                    @php
+                                        $cityShare = $countryTotalSessions > 0 ? round(($loc->count / $countryTotalSessions) * 100, 1) : 0;
+                                        $isCityChecked = in_array($loc->city, $selectedCities, true);
+                                        $singleCityParams = collect(request()->query())->except(['city', 'cities', 'state', 'states', 'page'])->all();
+                                        $singleCityParams['cities'] = [$loc->city];
+                                        if (!empty($selectedCountry)) {
+                                            $singleCityParams['country'] = $selectedCountry;
+                                        }
+                                    @endphp
+                                    <tr x-show="matchesCityRow(@js($stateName), @js((string) $loc->city))"
+                                        x-cloak
+                                        :class="checkedCities.includes(@js((string) $loc->city)) ? 'bg-amber-100/70' : 'bg-slate-50/70 hover:bg-amber-50/40'"
+                                        class="transition-colors">
+                                        <td class="py-1 pl-8 pr-2">
+                                            <input type="checkbox"
+                                                   id="city_chk_{{ $loop->parent->index }}_{{ $loop->index }}"
+                                                   name="cities[]"
+                                                   value="{{ $loc->city }}"
+                                                   x-model="checkedCities"
+                                                   {{ $isCityChecked ? 'checked' : '' }}
+                                                   class="h-3.5 w-3.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer">
+                                        </td>
+                                        <td class="py-1 pl-6 pr-2 text-slate-800 whitespace-nowrap">
+                                            <label for="city_chk_{{ $loop->parent->index }}_{{ $loop->index }}" class="cursor-pointer inline-flex items-center gap-1.5">
+                                                <span class="text-slate-300">&lfloor;</span>
+                                                <span>🏙️</span>
+                                                <span class="font-semibold">{{ $loc->city }}</span>
+                                            </label>
+                                        </td>
+                                        <td class="py-1 px-2 text-right text-[10px] text-slate-400">
+                                            City
+                                        </td>
+                                        <td class="py-1 px-2 text-right whitespace-nowrap">
+                                            <span class="inline-block px-1.5 py-0.2 rounded bg-white text-blue-700 border border-blue-200 font-mono font-semibold text-[11px]">
+                                                {{ number_format($loc->customers_count) }}
+                                            </span>
+                                        </td>
+                                        <td class="py-1 px-2 text-right font-mono font-semibold text-slate-700 whitespace-nowrap">
+                                            {{ number_format($loc->count) }}
+                                        </td>
+                                        <td class="py-1 px-3 hidden md:table-cell text-right text-[10px] font-mono text-slate-500">
+                                            {{ $cityShare }}%
+                                        </td>
+                                        <td class="py-1 pl-2 pr-4 text-right whitespace-nowrap">
+                                            <a href="{{ route('admin.analytics.journeys', $singleCityParams) }}#journeys-feed"
+                                               title="Filter journeys for {{ $loc->city }} only"
+                                               class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-900 hover:text-white hover:border-slate-900 text-slate-600 transition-colors">
+                                                Only &rarr;
+                                            </a>
+                                        </td>
+                                    </tr>
+                                @endforeach
                             @endforeach
                         </tbody>
                     </table>
                 </div>
             @else
                 <div class="py-4 text-center text-slate-400 text-xs">
-                    No city-level traffic data recorded for the selected filters yet.
+                    No state or city traffic data recorded for the selected filters yet.
                 </div>
             @endif
         </form>
@@ -586,8 +689,8 @@
             </div>
         </div>
 
-        <!-- Active Location Filter Banner (if country or cities selected) -->
-        @if(!empty($selectedCountry) || !empty($selectedCities))
+        <!-- Active Location Filter Banner (if country, states, or cities selected) -->
+        @if(!empty($selectedCountry) || !empty($selectedStates) || !empty($selectedCities))
             <div class="px-4 py-2.5 bg-amber-500/10 border-b border-amber-500/20 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div class="flex items-center gap-2 flex-wrap">
                     <span class="text-slate-700 font-medium flex items-center gap-1.5">
@@ -608,6 +711,21 @@
                             <span class="text-slate-400 hover:text-rose-600 ml-0.5">&times;</span>
                         </a>
                     @endif
+                    @foreach($selectedStates as $ss)
+                        @php
+                            $remainingStates = array_values(array_diff($selectedStates, [$ss]));
+                            $removeStateParams = collect(request()->query())->except(['state', 'states', 'page'])->all();
+                            if (!empty($remainingStates)) {
+                                $removeStateParams['states'] = $remainingStates;
+                            }
+                        @endphp
+                        <a href="{{ route('admin.analytics.journeys', $removeStateParams) }}#journeys-feed"
+                           title="Remove {{ $ss }} state from filter"
+                           class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800 hover:bg-slate-900 text-white font-bold shadow-2xs transition-colors">
+                            <span>🗺️ {{ $ss }}</span>
+                            <span class="text-slate-300 hover:text-white ml-0.5">&times;</span>
+                        </a>
+                    @endforeach
                     @foreach($selectedCities as $sc)
                         @php
                             $remainingCities = array_values(array_diff($selectedCities, [$sc]));
@@ -617,7 +735,7 @@
                             }
                         @endphp
                         <a href="{{ route('admin.analytics.journeys', $removeCityParams) }}#journeys-feed"
-                           title="Remove {{ $sc }} from filter"
+                           title="Remove {{ $sc }} city from filter"
                            class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-bold shadow-2xs transition-colors">
                             <span>🏙️ {{ $sc }}</span>
                             <span class="text-amber-100 hover:text-white ml-0.5">&times;</span>
@@ -627,7 +745,7 @@
                         ({{ number_format($uniqueCustomers) }} customers &middot; {{ number_format($journeys->total()) }} sessions)
                     </span>
                 </div>
-                <a href="{{ route('admin.analytics.journeys', collect(request()->query())->except(['country', 'city', 'cities', 'page'])->all()) }}#journeys-feed"
+                <a href="{{ route('admin.analytics.journeys', collect(request()->query())->except(['country', 'city', 'cities', 'state', 'states', 'page'])->all()) }}#journeys-feed"
                    class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-semibold text-xs transition-colors shadow-2xs">
                     <span>&times; Clear Location Filter</span>
                 </a>
