@@ -8,7 +8,9 @@ use App\Http\Controllers\Controller;
 use App\Models\TrackedVisitor;
 use App\Models\VisitorPageView;
 use App\Models\VisitorSession;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -24,8 +26,16 @@ class AdminCustomerJourneyWebController extends Controller
         $platformFilter = (string) $request->input('platform', 'all');
         $visitorTypeFilter = (string) $request->input('visitor_type', 'all'); // 'all', 'new', 'repeat'
         $countryFilter = trim((string) $request->input('country', ''));
-        $cityFilter = trim((string) $request->input('city', ''));
         $search = trim((string) $request->input('search', ''));
+
+        $selectedCities = collect(Arr::wrap($request->input('cities', [])))
+            ->merge(Arr::wrap($request->input('city', [])))
+            ->flatMap(fn ($val) => is_string($val) ? explode(',', $val) : [$val])
+            ->map(fn ($val) => trim((string) $val))
+            ->filter(fn ($val) => $val !== '' && strtolower($val) !== 'all')
+            ->unique()
+            ->values()
+            ->all();
 
         $startDate = match ($period) {
             'today' => Carbon::today(),
@@ -40,7 +50,7 @@ class AdminCustomerJourneyWebController extends Controller
             default => Carbon::now(),
         };
 
-        // Base query for sessions in period
+        // Base query for sessions in period (before location filters)
         $baseQuery = VisitorSession::whereBetween('started_at', [$startDate, $endDate]);
 
         if ($platformFilter !== 'all' && $platformFilter !== '') {
@@ -65,22 +75,65 @@ class AdminCustomerJourneyWebController extends Controller
             });
         }
 
-        // 1. KPI Aggregations
-        $totalSessions = (clone $baseQuery)->count();
-        $uniqueCustomers = (clone $baseQuery)->whereNotNull('customer_code')->distinct('customer_code')->count('customer_code');
-        if ($uniqueCustomers === 0) {
-            $uniqueCustomers = (clone $baseQuery)->distinct('visitor_uuid')->count('visitor_uuid');
+        $hasCountryFilter = $countryFilter !== '' && strtolower($countryFilter) !== 'all';
+
+        // Countries breakdown stays unscoped by country/city so admin can always switch countries
+        $countriesBreakdown = (clone $baseQuery)
+            ->whereNotNull('country')
+            ->where('country', '!=', '')
+            ->select(
+                'country',
+                DB::raw('count(*) as count'),
+                DB::raw("count(distinct coalesce(nullif(customer_code, ''), visitor_uuid)) as customers_count")
+            )
+            ->groupBy('country')
+            ->orderByDesc('count')
+            ->take(25)
+            ->get();
+
+        // Scope by selected country for City-Wise Summary (all cities in selected country remain selectable)
+        $countryScopedQuery = clone $baseQuery;
+        if ($hasCountryFilter) {
+            $countryScopedQuery->where('country', $countryFilter);
         }
 
-        $newVisitorsCount = (clone $baseQuery)->where('is_repeat_visitor', false)->count();
-        $repeatVisitorsCount = (clone $baseQuery)->where('is_repeat_visitor', true)->count();
+        $countryTotalSessions = (clone $countryScopedQuery)->count();
+        $countryUniqueCustomers = $this->countUniqueVisitors(clone $countryScopedQuery);
+
+        $locationsBreakdown = (clone $countryScopedQuery)
+            ->whereNotNull('city')
+            ->where('city', '!=', '')
+            ->select(
+                'city',
+                'country',
+                DB::raw("NULLIF(MAX(COALESCE(region, '')), '') as region"),
+                DB::raw('count(*) as count'),
+                DB::raw("count(distinct coalesce(nullif(customer_code, ''), visitor_uuid)) as customers_count")
+            )
+            ->groupBy('city', 'country')
+            ->orderByDesc('count')
+            ->take($hasCountryFilter ? 500 : 50)
+            ->get();
+
+        // Scope KPIs, Acquisition Channels, UTM Campaigns, and Journeys by Country + Multi-City selection
+        $locationScopedQuery = clone $countryScopedQuery;
+        if (!empty($selectedCities)) {
+            $locationScopedQuery->whereIn('city', $selectedCities);
+        }
+
+        // 1. KPI Aggregations
+        $totalSessions = (clone $locationScopedQuery)->count();
+        $uniqueCustomers = $this->countUniqueVisitors(clone $locationScopedQuery);
+
+        $newVisitorsCount = (clone $locationScopedQuery)->where('is_repeat_visitor', false)->count();
+        $repeatVisitorsCount = (clone $locationScopedQuery)->where('is_repeat_visitor', true)->count();
         $repeatRate = $totalSessions > 0 ? round(($repeatVisitorsCount / $totalSessions) * 100, 1) : 0;
 
-        $totalPageViews = (clone $baseQuery)->sum('page_views_count');
+        $totalPageViews = (clone $locationScopedQuery)->sum('page_views_count');
         $avgPagesPerSession = $totalSessions > 0 ? round($totalPageViews / $totalSessions, 1) : 0;
 
         // 2. Acquisition Platform Breakdown (GA4 channels)
-        $platformBreakdown = (clone $baseQuery)
+        $platformBreakdown = (clone $locationScopedQuery)
             ->select('platform', DB::raw('count(*) as count'))
             ->groupBy('platform')
             ->orderByDesc('count')
@@ -92,34 +145,14 @@ class AdminCustomerJourneyWebController extends Controller
             : 0;
 
         // 3. Device Breakdown (Mobile vs Desktop vs Tablet)
-        $deviceBreakdown = (clone $baseQuery)
+        $deviceBreakdown = (clone $locationScopedQuery)
             ->select('device_type', DB::raw('count(*) as count'))
             ->groupBy('device_type')
             ->orderByDesc('count')
             ->get();
 
-        // 4. Locations Breakdown (City & Country) - Expanded to top 10
-        $locationsBreakdown = (clone $baseQuery)
-            ->whereNotNull('city')
-            ->where('city', '!=', '')
-            ->select('city', 'region', 'country', DB::raw('count(*) as count'))
-            ->groupBy('city', 'region', 'country')
-            ->orderByDesc('count')
-            ->take(10)
-            ->get();
-
-        // 4.1 Country Breakdown
-        $countriesBreakdown = (clone $baseQuery)
-            ->whereNotNull('country')
-            ->where('country', '!=', '')
-            ->select('country', DB::raw('count(*) as count'))
-            ->groupBy('country')
-            ->orderByDesc('count')
-            ->take(8)
-            ->get();
-
         // 5. UTM Campaigns breakdown (if any)
-        $campaignsBreakdown = (clone $baseQuery)
+        $campaignsBreakdown = (clone $locationScopedQuery)
             ->whereNotNull('utm_campaign')
             ->select('utm_campaign', 'utm_source', DB::raw('count(*) as count'))
             ->groupBy('utm_campaign', 'utm_source')
@@ -128,18 +161,8 @@ class AdminCustomerJourneyWebController extends Controller
             ->get();
 
         // 6. Detailed Customer Journeys Feed (Paginated)
-        $journeyQuery = clone $baseQuery;
-
-        if ($countryFilter !== '' && $countryFilter !== 'all') {
-            $journeyQuery->where('country', $countryFilter);
-        }
-
-        if ($cityFilter !== '' && $cityFilter !== 'all') {
-            $journeyQuery->where('city', $cityFilter);
-        }
-
-        $journeys = $journeyQuery
-            ->with(['pageViews', 'trackedVisitor'])
+        $journeys = (clone $locationScopedQuery)
+            ->with(['pageViews', 'trackedVisitor', 'customer:id,name,email,phone'])
             ->latest('started_at')
             ->paginate(25)
             ->withQueryString();
@@ -161,14 +184,24 @@ class AdminCustomerJourneyWebController extends Controller
             'deviceBreakdown' => $deviceBreakdown,
             'locationsBreakdown' => $locationsBreakdown,
             'countriesBreakdown' => $countriesBreakdown,
+            'countryTotalSessions' => $countryTotalSessions,
+            'countryUniqueCustomers' => $countryUniqueCustomers,
             'campaignsBreakdown' => $campaignsBreakdown,
             'allPlatforms' => $allPlatforms,
             'period' => $period,
             'selectedPlatform' => $platformFilter,
             'selectedVisitorType' => $visitorTypeFilter,
-            'selectedCountry' => $countryFilter,
-            'selectedCity' => $cityFilter,
+            'selectedCountry' => $hasCountryFilter ? $countryFilter : '',
+            'selectedCities' => $selectedCities,
+            'selectedCity' => $selectedCities[0] ?? '',
             'search' => $search,
         ]);
+    }
+
+    private function countUniqueVisitors(Builder $query): int
+    {
+        return (int) ($query
+            ->selectRaw("count(distinct coalesce(nullif(customer_code, ''), visitor_uuid)) as agg")
+            ->value('agg') ?? 0);
     }
 }

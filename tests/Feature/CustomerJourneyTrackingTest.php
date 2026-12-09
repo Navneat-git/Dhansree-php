@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Enums\AdminUserStatus;
+use App\Enums\CustomerStatus;
 use App\Models\AdminRole;
 use App\Models\AdminUser;
+use App\Models\Customer;
 use App\Models\TrackedVisitor;
 use App\Models\VisitorPageView;
 use App\Models\VisitorSession;
 use App\Support\Auth\AdminSessionManager;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class CustomerJourneyTrackingTest extends TestCase
@@ -192,5 +195,139 @@ class CustomerJourneyTrackingTest extends TestCase
         $googleOrgSession = VisitorSession::where('referrer_domain', 'www.google.co.in')->latest('id')->first();
         $this->assertNotNull($googleOrgSession);
         $this->assertEquals('Google Organic', $googleOrgSession->platform);
+    }
+
+    public function test_india_country_city_summary_and_multi_city_journey_filtering(): void
+    {
+        $now = Carbon::now();
+
+        $customerJaipur = Customer::create([
+            'name' => 'Meera Rathore',
+            'email' => 'meera.rathore.' . uniqid() . '@example.com',
+            'phone' => '+919829011223',
+            'status' => CustomerStatus::ACTIVE,
+        ]);
+
+        $createSession = function (array $attrs) use ($now): VisitorSession {
+            return VisitorSession::create(array_merge([
+                'session_id' => 'sess_' . Str::random(16),
+                'visitor_uuid' => (string) Str::uuid(),
+                'customer_code' => 'CUST-' . strtoupper(Str::random(6)),
+                'is_repeat_visitor' => false,
+                'visit_number' => 1,
+                'platform' => 'Direct',
+                'landing_page' => 'https://dhansree.com/',
+                'landing_path' => '/',
+                'ip_address' => '103.21.244.' . rand(1, 250),
+                'country' => 'India',
+                'country_code' => 'IN',
+                'device_type' => 'mobile',
+                'page_views_count' => 1,
+                'started_at' => $now->copy()->subMinutes(10),
+                'last_activity_at' => $now->copy()->subMinutes(5),
+            ], $attrs));
+        };
+
+        // 2 visits from 1 customer in Jaipur (merged even with customer linkage)
+        $createSession([
+            'customer_code' => 'CUST-JPR01',
+            'customer_id' => $customerJaipur->id,
+            'customer_email' => $customerJaipur->email,
+            'city' => 'Jaipur',
+            'region' => 'Rajasthan',
+            'platform' => 'Meta Ads',
+            'landing_path' => '/product/jaipur-suit',
+        ]);
+        $createSession([
+            'customer_code' => 'CUST-JPR01',
+            'customer_id' => $customerJaipur->id,
+            'is_repeat_visitor' => true,
+            'visit_number' => 2,
+            'city' => 'Jaipur',
+            'region' => 'Rajasthan',
+            'platform' => 'Meta Ads',
+            'landing_path' => '/checkout',
+        ]);
+
+        // 1 customer in Mumbai
+        $createSession([
+            'customer_code' => 'CUST-BOM01',
+            'customer_email' => 'mumbai.shopper@example.com',
+            'city' => 'Mumbai',
+            'region' => 'Maharashtra',
+            'platform' => 'Google CPC',
+            'landing_path' => '/catalogue/women-suit-set',
+        ]);
+
+        // 10 more distinct Indian cities (12 total Indian cities > old Top 10 cap)
+        foreach (['New Delhi', 'Bengaluru', 'Pune', 'Hyderabad', 'Chennai', 'Udaipur', 'Indore', 'Ahmedabad', 'Patna', 'Kochi'] as $idx => $inCity) {
+            $createSession([
+                'customer_code' => 'CUST-IN-' . $idx,
+                'city' => $inCity,
+                'region' => $inCity === 'New Delhi' ? ($idx === 0 ? 'Delhi' : 'National Capital Territory of Delhi') : 'India State',
+                'landing_path' => '/search?q=' . urlencode($inCity),
+            ]);
+        }
+
+        // Duplicate region variant for New Delhi should consolidate into 1 row
+        $createSession([
+            'customer_code' => 'CUST-DEL-2',
+            'city' => 'New Delhi',
+            'region' => 'National Capital Territory of Delhi',
+            'landing_path' => '/delhi-second',
+        ]);
+
+        // Foreign session that must NOT appear under India or Mumbai/Jaipur city filter
+        $createSession([
+            'customer_code' => 'CUST-US-1',
+            'city' => 'Ashburn',
+            'region' => 'Virginia',
+            'country' => 'United States',
+            'country_code' => 'US',
+            'landing_path' => '/foreign-bot-path',
+        ]);
+
+        // 1. Selecting country=India shows ALL 12 Indian cities + customer counts, while filtering out US session
+        $indiaRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.analytics.journeys', ['period' => '7days', 'country' => 'India']));
+
+        $indiaRes->assertStatus(200);
+        $indiaRes->assertSee('City-Wise Traffic Summary &mdash; India', false);
+        $indiaRes->assertSee('Jaipur');
+        $indiaRes->assertSee('Mumbai');
+        $indiaRes->assertSee('Kochi');
+        $indiaRes->assertSee('Patna');
+        $indiaRes->assertSee('United States'); // Country switcher stays visible
+        $indiaRes->assertDontSee('/foreign-bot-path');
+
+        // 2. Multi-city filter: Jaipur + Mumbai shows customer details & journeys ONLY from Jaipur and Mumbai
+        $multiRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.analytics.journeys', [
+                'period' => '7days',
+                'country' => 'India',
+                'cities' => ['Jaipur', 'Mumbai'],
+            ]));
+
+        $multiRes->assertStatus(200);
+        $multiRes->assertSee('Meera Rathore');
+        $multiRes->assertSee('+919829011223');
+        $multiRes->assertSee('mumbai.shopper@example.com');
+        $multiRes->assertSee('CUST-JPR01');
+        $multiRes->assertSee('CUST-BOM01');
+        $multiRes->assertDontSee('/delhi-second');
+        $multiRes->assertDontSee('/foreign-bot-path');
+        $multiRes->assertDontSee('CUST-IN-9'); // Kochi session excluded from feed
+
+        // All Indian cities stay visible in City-Wise summary checkboxes for easy toggling
+        $multiRes->assertSee('name="cities[]"', false);
+        $multiRes->assertSee('value="Kochi"', false);
+
+        // 3. Backward-compatible single ?city=Jaipur filter still works
+        $singleRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.analytics.journeys', ['period' => '7days', 'city' => 'Jaipur']));
+
+        $singleRes->assertStatus(200);
+        $singleRes->assertSee('CUST-JPR01');
+        $singleRes->assertDontSee('CUST-BOM01');
     }
 }
