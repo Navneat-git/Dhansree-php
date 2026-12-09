@@ -29,6 +29,19 @@
 
     $trackUrl = route('store.track-order.show', ['orderNumber' => $order->order_number, 'phone' => $order->customer_phone]);
 
+    $addressFormatPrompt = "📝 *Please Confirm Your Complete Shipping Address:*\n"
+        . "To help our courier partner deliver your parcel smoothly without any delay, please reply with your complete details in the format below:\n\n"
+        . "Name- \n"
+        . "Address - \n"
+        . "HOUSE number- \n"
+        . "Area- \n"
+        . "Landmark- \n"
+        . "City name- \n"
+        . "District name- \n"
+        . "State name- \n"
+        . "Pincode- \n"
+        . "Mo.no- ";
+
     // Professional Template 1: Order Confirmation (Prepaid vs COD)
     if ($isCod) {
         $confirmMsg = "Namaste *" . $order->customer_name . "*,\n\n"
@@ -39,6 +52,7 @@
             . "💵 *Amount to Pay on Delivery:* ₹" . number_format($order->total_rupees, 2) . " (Cash on Delivery 📦)\n"
             . "📍 *Delivery Address:* " . $destAddress . "\n\n"
             . "Please ensure someone is available at this address with the exact cash amount when the delivery partner arrives.\n\n"
+            . $addressFormatPrompt . "\n\n"
             . "Track your order live here:\n"
             . "🔗 " . $trackUrl . "\n\n"
             . "If you need any assistance, feel free to reply to this message. We are happy to help!\n\n"
@@ -51,7 +65,9 @@
             . $itemsList . "\n\n"
             . "💰 *Total Amount:* ₹" . number_format($order->total_rupees, 2) . " (Paid Online via Razorpay ✅)\n"
             . "📍 *Shipping Address:* " . $destAddress . "\n\n"
-            . "We are carefully preparing your handcrafted pieces. You can track live progress anytime here:\n"
+            . "We are carefully preparing your handcrafted pieces.\n\n"
+            . $addressFormatPrompt . "\n\n"
+            . "You can track live progress anytime here:\n"
             . "🔗 " . $trackUrl . "\n\n"
             . "If you have any questions or customization requests, simply reply to this message.\n\n"
             . "Warm regards,\n*Team Dhansree*\nJaipur, Rajasthan";

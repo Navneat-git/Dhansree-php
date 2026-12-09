@@ -547,5 +547,27 @@ class AdminOrderManagementTest extends TestCase
         $res->assertSee('Thank you for choosing *Dhansree*!');
         $res->assertSee('919876543210');
         $res->assertSee('Paid Online via Razorpay');
+        $res->assertSee('HOUSE number-');
+        $res->assertSee('District name-');
+        $res->assertSee('Mo.no-');
+
+        // Also check COD confirmation message asks for complete shipping address format
+        $codOrder = $this->createSampleOrder([
+            'status' => OrderStatus::CONFIRMED,
+            'payment_method' => PaymentMethod::COD,
+            'payment_status' => PaymentStatus::PENDING,
+            'payment_due_at' => null,
+            'customer_phone' => '+919829012345',
+        ]);
+
+        $codRes = $this->asAdmin()->get("/admin/orders/{$codOrder->id}");
+        $codRes->assertStatus(200);
+        $codRes->assertSee('Amount to Pay on Delivery:');
+        $codRes->assertSee('Name-');
+        $codRes->assertSee('HOUSE number-');
+        $codRes->assertSee('Landmark-');
+        $codRes->assertSee('District name-');
+        $codRes->assertSee('Pincode-');
+        $codRes->assertSee('Mo.no-');
     }
 }
