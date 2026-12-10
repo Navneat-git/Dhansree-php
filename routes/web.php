@@ -363,6 +363,7 @@ Route::prefix('admin')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\AdminOrderWebController::class, 'index'])->name('index');
             Route::get('/{order}', [\App\Http\Controllers\Admin\AdminOrderWebController::class, 'show'])->name('show');
             Route::post('/{order}/status', [\App\Http\Controllers\Admin\AdminOrderWebController::class, 'updateStatus'])->name('status');
+            Route::put('/{order}/shipping-address', [\App\Http\Controllers\Admin\AdminOrderWebController::class, 'updateShippingAddress'])->name('shipping-address.update');
             Route::post('/{order}/notes', [\App\Http\Controllers\Admin\AdminOrderWebController::class, 'addNote'])->name('notes.store');
             Route::post('/{order}/shipment', [\App\Http\Controllers\Admin\AdminOrderWebController::class, 'createShipment'])->name('shipment.store');
             Route::post('/{order}/shipments/{shipment}/delhivery-pickup', [\App\Http\Controllers\Admin\AdminOrderWebController::class, 'scheduleDelhiveryPickup'])->name('shipment.delhivery-pickup');

@@ -24,7 +24,10 @@
 
     $shipping = $order->shippingAddress;
     $destAddress = $shipping
-        ? "{$shipping->recipient_name}, {$shipping->line1}" . ($shipping->line2 ? ", {$shipping->line2}" : "") . ", {$shipping->city}, {$shipping->state_code} - {$shipping->postal_code}"
+        ? "{$shipping->recipient_name}, {$shipping->line1}"
+            . ($shipping->line2 ? ", {$shipping->line2}" : "")
+            . ($shipping->landmark ? " (Landmark: {$shipping->landmark})" : "")
+            . ", {$shipping->city}, " . ($shipping->state_name ?: $shipping->state_code) . " - {$shipping->postal_code}"
         : 'Address on file';
 
     $trackUrl = route('store.track-order.show', ['orderNumber' => $order->order_number, 'phone' => $order->customer_phone]);
@@ -730,22 +733,136 @@
             </div>
 
             <!-- 2. Shipping Address Card -->
-            <div class="rounded-xl border border-slate-200/80 bg-white shadow-xs p-6 space-y-3">
-                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Shipping Address</h2>
-                @if($order->shippingAddress)
-                    <div class="text-xs text-slate-700 space-y-1">
-                        <div class="font-semibold text-slate-900">{{ $order->shippingAddress->recipient_name }}</div>
-                        <div>{{ $order->shippingAddress->line1 }}</div>
-                        @if($order->shippingAddress->line2)
-                            <div>{{ $order->shippingAddress->line2 }}</div>
-                        @endif
-                        <div>{{ $order->shippingAddress->city }}, {{ $order->shippingAddress->postal_code }}</div>
-                        <div class="text-slate-500">State: {{ $order->shippingAddress->state_code }}</div>
-                        <div class="pt-2 text-slate-500">Contact: {{ $order->shippingAddress->phone }}</div>
+            @php
+                $addrHasErrors = $errors->hasAny(['recipient_name', 'phone', 'line1', 'line2', 'landmark', 'city', 'state_code', 'postal_code']);
+                $shippingAddr = $order->shippingAddress;
+                $selectedStateCode = old('state_code', $shippingAddr?->state_code ?? $order->place_of_supply_state_code ?? '08');
+            @endphp
+            <div x-data="{ editingAddress: {{ $addrHasErrors ? 'true' : 'false' }} }"
+                 class="rounded-xl border border-slate-200/80 bg-white shadow-xs p-6 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Shipping Address</h2>
+                    <button type="button"
+                            @click="editingAddress = !editingAddress"
+                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer"
+                            :class="editingAddress ? 'bg-slate-100 border-slate-300 text-slate-700' : 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                        <span x-text="editingAddress ? 'Cancel' : '{{ $shippingAddr ? 'Update Address' : 'Add Address' }}'"></span>
+                    </button>
+                </div>
+
+                <!-- Read View -->
+                <div x-show="!editingAddress">
+                    @if($shippingAddr)
+                        <div class="text-xs text-slate-700 space-y-1">
+                            <div class="font-semibold text-slate-900">{{ $shippingAddr->recipient_name }}</div>
+                            <div>{{ $shippingAddr->line1 }}</div>
+                            @if($shippingAddr->line2)
+                                <div>{{ $shippingAddr->line2 }}</div>
+                            @endif
+                            @if($shippingAddr->landmark)
+                                <div class="text-slate-600">Landmark: {{ $shippingAddr->landmark }}</div>
+                            @endif
+                            <div>{{ $shippingAddr->city }}, {{ $shippingAddr->postal_code }}</div>
+                            <div class="text-slate-500">State: {{ $shippingAddr->state_name ?: $shippingAddr->state_code }} ({{ $shippingAddr->state_code }})</div>
+                            <div class="pt-2 text-slate-500">Contact: <span class="font-mono text-slate-800">{{ $shippingAddr->phone }}</span></div>
+                        </div>
+                    @else
+                        <p class="text-xs text-slate-500">No shipping address recorded. Click <strong>Add Address</strong> to enter delivery details.</p>
+                    @endif
+                </div>
+
+                <!-- Inline Edit Form -->
+                <form x-show="editingAddress"
+                      x-cloak
+                      method="POST"
+                      action="{{ route('admin.orders.shipping-address.update', $order) }}"
+                      class="space-y-2.5 pt-2 border-t border-slate-100">
+                    @csrf
+                    @method('PUT')
+
+                    @if($addrHasErrors)
+                        <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700 space-y-0.5">
+                            @foreach($errors->only(['recipient_name', 'phone', 'line1', 'line2', 'landmark', 'city', 'state_code', 'postal_code']) as $err)
+                                <div>&bull; {{ $err }}</div>
+                            @endforeach
+                        </div>
+                    @endif
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Recipient Name *</label>
+                            <input type="text" name="recipient_name" required maxlength="100"
+                                   value="{{ old('recipient_name', $shippingAddr?->recipient_name ?? $order->customer_name) }}"
+                                   class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Mobile No. *</label>
+                            <input type="text" name="phone" required maxlength="16" placeholder="+919876543210"
+                                   value="{{ old('phone', $shippingAddr?->phone ?? $order->customer_phone) }}"
+                                   class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:border-amber-500">
+                        </div>
                     </div>
-                @else
-                    <p class="text-xs text-slate-500">No shipping address recorded.</p>
-                @endif
+
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">House No. / Building / Address Line 1 *</label>
+                        <input type="text" name="line1" required maxlength="150"
+                               value="{{ old('line1', $shippingAddr?->line1) }}"
+                               class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Area / Locality / Road (Line 2)</label>
+                        <input type="text" name="line2" maxlength="150"
+                               value="{{ old('line2', $shippingAddr?->line2) }}"
+                               class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Landmark</label>
+                        <input type="text" name="landmark" maxlength="100" placeholder="Near Temple / Market / Gate..."
+                               value="{{ old('landmark', $shippingAddr?->landmark) }}"
+                               class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500">
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">City / District *</label>
+                            <input type="text" name="city" required maxlength="100"
+                                   value="{{ old('city', $shippingAddr?->city) }}"
+                                   class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Pincode *</label>
+                            <input type="text" name="postal_code" required maxlength="6" pattern="[1-9][0-9]{5}"
+                                   value="{{ old('postal_code', $shippingAddr?->postal_code) }}"
+                                   class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:border-amber-500">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">State *</label>
+                        <select name="state_code" required
+                                class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500">
+                            @foreach(($indianStates ?? \App\Support\Commerce\IndianStates::all()) as $code => $name)
+                                <option value="{{ $code }}" {{ (string) $selectedStateCode === (string) $code ? 'selected' : '' }}>
+                                    {{ $name }} ({{ $code }})
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-1">
+                        <button type="button" @click="editingAddress = false"
+                                class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">
+                            Cancel
+                        </button>
+                        <button type="submit"
+                                class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-amber-700 text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer">
+                            Save Shipping Address
+                        </button>
+                    </div>
+                </form>
             </div>
 
             <!-- 3. Internal Staff Notes Card -->

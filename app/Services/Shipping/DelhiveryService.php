@@ -350,7 +350,11 @@ class DelhiveryService
             $cleanPhone = '9999999999';
         }
 
-        $fullAddress = trim($shippingAddress->line1 . ($shippingAddress->line2 ? ', ' . $shippingAddress->line2 : ''));
+        $fullAddress = trim(implode(', ', array_filter([
+            trim((string) $shippingAddress->line1),
+            trim((string) ($shippingAddress->line2 ?? '')),
+            !empty($shippingAddress->landmark) ? 'Landmark: ' . trim((string) $shippingAddress->landmark) : null,
+        ])));
         $pickupLoc = !empty($shipment->pickup_location) && $shipment->pickup_location !== 'Store / By Hand'
             ? $shipment->pickup_location
             : $this->pickupLocation;

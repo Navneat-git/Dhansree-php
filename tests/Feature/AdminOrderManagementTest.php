@@ -22,6 +22,7 @@ use App\Models\InventoryReservation;
 use App\Models\Order;
 use App\Models\OrderAddress;
 use App\Models\OrderItem;
+use App\Models\OrderNote;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -569,5 +570,104 @@ class AdminOrderManagementTest extends TestCase
         $codRes->assertSee('District name-');
         $codRes->assertSee('Pincode-');
         $codRes->assertSee('Mo.no-');
+    }
+
+    public function test_admin_can_update_order_shipping_address_and_courier_uses_updated_address(): void
+    {
+        $order = $this->createSampleOrder([
+            'status' => OrderStatus::CONFIRMED,
+            'payment_method' => PaymentMethod::COD,
+            'payment_status' => PaymentStatus::PENDING,
+            'payment_due_at' => null,
+        ]);
+
+        InventoryReservation::create([
+            'variant_id' => $this->variant->id,
+            'location_id' => $this->location->id,
+            'quantity' => 1,
+            'status' => InventoryReservationStatus::ACTIVE,
+            'source_type' => 'ORDER',
+            'source_id' => (string) $order->id,
+            'created_at' => now(),
+        ]);
+
+        // 1. Order detail page renders Update Address button & form route
+        $showRes = $this->asAdmin()->get("/admin/orders/{$order->id}");
+        $showRes->assertStatus(200);
+        $showRes->assertSee('Update Address');
+        $showRes->assertSee(route('admin.orders.shipping-address.update', $order), false);
+
+        // 2. Invalid pincode & phone are rejected with validation errors
+        $badRes = $this->asAdmin()
+            ->from("/admin/orders/{$order->id}")
+            ->put(route('admin.orders.shipping-address.update', $order), [
+                'recipient_name' => 'Minali Doley',
+                'phone' => '12345',
+                'line1' => 'House 12, Kamalpur Road',
+                'city' => 'Narayanpur',
+                'state_code' => '18',
+                'postal_code' => '01234',
+            ]);
+        $badRes->assertRedirect("/admin/orders/{$order->id}");
+        $badRes->assertSessionHasErrors(['phone', 'postal_code']);
+
+        // 3. Valid update saves normalized phone, landmark, state name, and logs audit note
+        $okRes = $this->asAdmin()
+            ->from("/admin/orders/{$order->id}")
+            ->put(route('admin.orders.shipping-address.update', $order), [
+                'recipient_name' => 'Minali Doley Updated',
+                'phone' => '9394541118',
+                'line1' => 'House No 24, Majgaon',
+                'line2' => 'Kamalpur Road, Lakhimpur District',
+                'landmark' => 'Near Namghar Mandir',
+                'city' => 'Narayanpur',
+                'state_code' => '18',
+                'postal_code' => '784164',
+            ]);
+
+        $okRes->assertRedirect("/admin/orders/{$order->id}");
+        $okRes->assertSessionHas('success');
+
+        $this->assertDatabaseHas('order_addresses', [
+            'order_id' => $order->id,
+            'type' => OrderAddressType::SHIPPING->value,
+            'recipient_name' => 'Minali Doley Updated',
+            'phone' => '+919394541118',
+            'line1' => 'House No 24, Majgaon',
+            'line2' => 'Kamalpur Road, Lakhimpur District',
+            'landmark' => 'Near Namghar Mandir',
+            'city' => 'Narayanpur',
+            'state_code' => '18',
+            'state_name' => 'Assam',
+            'postal_code' => '784164',
+        ]);
+
+        // Audit note created
+        $this->assertTrue(
+            OrderNote::where('order_id', $order->id)
+                ->where('body', 'like', '%Near Namghar Mandir%')
+                ->exists()
+        );
+
+        // Updated address + landmark visible on order detail page & WhatsApp message
+        $updatedShow = $this->asAdmin()->get("/admin/orders/{$order->id}");
+        $updatedShow->assertStatus(200);
+        $updatedShow->assertSee('Minali Doley Updated');
+        $updatedShow->assertSee('House No 24, Majgaon');
+        $updatedShow->assertSee('Near Namghar Mandir');
+        $updatedShow->assertSee('Assam (18)');
+        $updatedShow->assertSee('784164');
+
+        // 4. Booking courier shipment picks up the updated destination pincode
+        $bookRes = $this->asAdmin()->post("/admin/orders/{$order->id}/shipment", [
+            'courier_id' => 'delhivery_surface',
+            'provider' => 'delhivery',
+        ]);
+        $bookRes->assertRedirect();
+
+        $this->assertDatabaseHas('shipments', [
+            'order_id' => $order->id,
+            'destination_postal_code' => '784164',
+        ]);
     }
 }

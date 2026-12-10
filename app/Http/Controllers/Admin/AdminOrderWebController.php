@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\OrderAddressType;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\ShipmentStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\OrderAddress;
 use App\Models\OrderNote;
 use App\Models\OrderStatusHistory;
 use App\Models\Shipment;
@@ -171,7 +173,80 @@ class AdminOrderWebController extends Controller
             'order' => $order,
             'activeShipment' => $activeShipment,
             'availableCouriers' => $availableCouriers,
+            'indianStates' => IndianStates::all(),
         ]);
+    }
+
+    /**
+     * Update or create the shipping address on an order before booking courier pickup.
+     */
+    public function updateShippingAddress(Request $request, Order $order): RedirectResponse
+    {
+        $rawDigits = preg_replace('/\D+/', '', (string) $request->input('phone', '')) ?? '';
+        if (strlen($rawDigits) === 11 && str_starts_with($rawDigits, '0')) {
+            $rawDigits = substr($rawDigits, 1);
+        } elseif (strlen($rawDigits) === 12 && str_starts_with($rawDigits, '91')) {
+            $rawDigits = substr($rawDigits, 2);
+        }
+        $normalizedPhone = strlen($rawDigits) === 10 ? ('+91' . $rawDigits) : trim((string) $request->input('phone', ''));
+        $request->merge(['phone' => $normalizedPhone]);
+
+        $validated = $request->validate([
+            'recipient_name' => ['required', 'string', 'max:100'],
+            'phone' => ['required', 'string', 'regex:/^\+91[6-9][0-9]{9}$/'],
+            'line1' => ['required', 'string', 'max:150'],
+            'line2' => ['nullable', 'string', 'max:150'],
+            'landmark' => ['nullable', 'string', 'max:100'],
+            'city' => ['required', 'string', 'max:100'],
+            'state_code' => ['required', 'string', 'in:' . implode(',', array_keys(IndianStates::STATES))],
+            'postal_code' => ['required', 'string', 'regex:/^[1-9][0-9]{5}$/'],
+        ], [
+            'phone.regex' => 'Enter a valid 10-digit Indian mobile number (starting with 6-9).',
+            'postal_code.regex' => 'Enter a valid 6-digit Indian pincode.',
+        ]);
+
+        $stateName = IndianStates::getName($validated['state_code']) ?? $validated['state_code'];
+        $admin = auth('admin')->user();
+
+        DB::transaction(function () use ($order, $validated, $stateName, $admin): void {
+            $previous = $order->shippingAddress()->first();
+
+            OrderAddress::updateOrCreate(
+                [
+                    'order_id' => $order->id,
+                    'type' => OrderAddressType::SHIPPING,
+                ],
+                [
+                    'recipient_name' => trim($validated['recipient_name']),
+                    'phone' => $validated['phone'],
+                    'line1' => trim($validated['line1']),
+                    'line2' => !empty(trim((string) ($validated['line2'] ?? ''))) ? trim((string) $validated['line2']) : null,
+                    'landmark' => !empty(trim((string) ($validated['landmark'] ?? ''))) ? trim((string) $validated['landmark']) : null,
+                    'city' => trim($validated['city']),
+                    'state_code' => $validated['state_code'],
+                    'state_name' => $stateName,
+                    'postal_code' => $validated['postal_code'],
+                    'country' => 'IN',
+                ]
+            );
+
+            $prevSummary = $previous
+                ? "{$previous->recipient_name}, {$previous->line1}, {$previous->city} - {$previous->postal_code} ({$previous->phone})"
+                : 'None';
+            $newSummary = trim($validated['recipient_name']) . ', ' . trim($validated['line1'])
+                . (!empty(trim((string) ($validated['line2'] ?? ''))) ? ', ' . trim((string) $validated['line2']) : '')
+                . (!empty(trim((string) ($validated['landmark'] ?? ''))) ? ', Landmark: ' . trim((string) $validated['landmark']) : '')
+                . ', ' . trim($validated['city']) . ", {$stateName} - {$validated['postal_code']} ({$validated['phone']})";
+
+            OrderNote::create([
+                'order_id' => $order->id,
+                'author_admin_user_id' => $admin?->id,
+                'body' => "Shipping address updated.\nPrevious: {$prevSummary}\nUpdated: {$newSummary}",
+                'created_at' => now(),
+            ]);
+        });
+
+        return back()->with('success', 'Shipping address updated! Courier booking & tracking now use the updated address.');
     }
 
     /**
