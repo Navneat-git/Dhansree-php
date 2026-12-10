@@ -100,7 +100,7 @@
 
         <div class="pt-4 border-t border-light-gold/60 text-center space-y-3">
             <p class="text-xs text-rich-black/70">
-                New to Dhansree?
+                New to Dhansree™?
                 <a href="{{ route('storefront.account.register', ['next' => $next]) }}" class="font-semibold text-maroon-800 hover:text-maroon-900 underline underline-offset-4 ml-1">
                     Create an account &rarr;
                 </a>

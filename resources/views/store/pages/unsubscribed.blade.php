@@ -9,7 +9,7 @@
         Unsubscribed Successfully
     </h1>
     <p class="text-sm text-rich-black/70 leading-relaxed mb-8 max-w-md mx-auto">
-        Your email has been removed from our marketing newsletter list. You will no longer receive promotional updates or style notes from Dhansree Trends.
+        Your email has been removed from our marketing newsletter list. You will no longer receive promotional updates or style notes from Dhansree™ Trends.
     </p>
     <a href="{{ url('/') }}"
        class="inline-block px-6 py-3 rounded-lg bg-maroon-800 text-white text-xs font-semibold hover:bg-maroon-900 transition-colors shadow-xs">

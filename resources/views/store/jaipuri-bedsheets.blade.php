@@ -633,7 +633,7 @@
                     <h3 class="font-serif text-xl font-medium text-rich-black">Authentic Jaipuri Bedsheets Collection</h3>
                     <p class="text-xs text-rich-black/60 max-w-sm mx-auto">New handcrafted prints are currently being added. Check back soon or browse our other festive collections.</p>
                     <a href="{{ url('/') }}" class="inline-block mt-2 px-5 py-2.5 rounded-lg bg-maroon-800 text-white text-xs font-semibold hover:bg-maroon-900 transition-colors shadow-xs">
-                        Explore Dhansree Collections
+                        Explore Dhansree™ Collections
                     </a>
                 </div>
             @endif

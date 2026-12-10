@@ -89,7 +89,7 @@
                                     <button type="button"
                                             @click="open = !open"
                                             class="w-full p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-medium text-xs sm:text-sm text-rich-black hover:text-maroon-800 transition-colors cursor-pointer">
-                                        <span class="font-semibold">{{ $entry->question }}</span>
+                                        <span class="font-semibold">{{ \App\Support\BrandText::formatTrademark($entry->question) }}</span>
                                         <span class="size-6 rounded-full bg-warm-beige flex items-center justify-center shrink-0 transition-transform text-xs text-maroon-800"
                                               :class="{ 'rotate-180': open }">
                                             ▼
@@ -97,9 +97,7 @@
                                     </button>
                                     <div x-show="open"
                                          x-cloak
-                                         class="px-4 pb-5 sm:px-5 sm:pb-6 text-xs sm:text-sm text-rich-black/75 leading-relaxed border-t border-light-gold/40 pt-4 bg-white/50 whitespace-pre-line">
-                                        {{ $entry->answer }}
-                                    </div>
+                                         class="px-4 pb-5 sm:px-5 sm:pb-6 text-xs sm:text-sm text-rich-black/75 leading-relaxed border-t border-light-gold/40 pt-4 bg-white/50 whitespace-pre-line">{{ \App\Support\BrandText::formatTrademark($entry->answer) }}</div>
                                 </div>
                             @endforeach
                         </div>
@@ -125,7 +123,7 @@
                         <button type="button"
                                 @click="open = !open"
                                 class="w-full p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-medium text-xs sm:text-sm text-rich-black hover:text-maroon-800 transition-colors cursor-pointer">
-                            <span class="font-semibold">{{ $entry->question }}</span>
+                            <span class="font-semibold">{{ \App\Support\BrandText::formatTrademark($entry->question) }}</span>
                             <span class="size-6 rounded-full bg-warm-beige flex items-center justify-center shrink-0 transition-transform text-xs text-maroon-800"
                                   :class="{ 'rotate-180': open }">
                                 ▼
@@ -133,9 +131,7 @@
                         </button>
                         <div x-show="open"
                              x-cloak
-                             class="px-4 pb-5 sm:px-5 sm:pb-6 text-xs sm:text-sm text-rich-black/75 leading-relaxed border-t border-light-gold/40 pt-4 bg-white/50 whitespace-pre-line">
-                            {{ $entry->answer }}
-                        </div>
+                             class="px-4 pb-5 sm:px-5 sm:pb-6 text-xs sm:text-sm text-rich-black/75 leading-relaxed border-t border-light-gold/40 pt-4 bg-white/50 whitespace-pre-line">{{ \App\Support\BrandText::formatTrademark($entry->answer) }}</div>
                     </div>
                 @endforeach
             </div>
@@ -149,11 +145,11 @@
                 <article class="space-y-3">
                     @if($section->heading)
                         <h2 class="font-serif text-xl sm:text-2xl text-rich-black font-semibold border-b border-light-gold/40 pb-2">
-                            {{ $section->heading }}
+                            {{ \App\Support\BrandText::formatTrademark($section->heading) }}
                         </h2>
                     @endif
                     <div class="prose prose-sm max-w-none text-rich-black/75 text-xs sm:text-sm leading-relaxed space-y-3">
-                        {!! Str::markdown((string) ($section->body ?? '')) !!}
+                        {!! \App\Support\BrandText::formatTrademarkHtml(Str::markdown((string) ($section->body ?? ''))) !!}
                     </div>
                 </article>
             @endforeach

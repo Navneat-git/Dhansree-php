@@ -14,7 +14,7 @@
                 Create Account
             </h1>
             <p class="text-xs sm:text-sm text-rich-black/70 leading-relaxed">
-                Join Dhansree for instant order tracking, saved delivery addresses, and seamless shopping.
+                Join Dhansree™ for instant order tracking, saved delivery addresses, and seamless shopping.
             </p>
         </div>
 

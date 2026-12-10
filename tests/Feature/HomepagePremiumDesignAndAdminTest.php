@@ -60,7 +60,7 @@ class HomepagePremiumDesignAndAdminTest extends TestCase
         $this->assertStringContainsString('Shop By Iconic Print', $html);
         $this->assertStringContainsString('Jaipuri Handcrafted Cotton Bedsheets', $html);
         $this->assertStringContainsString('Shop By Occasion', $html);
-        $this->assertStringContainsString('Voices of Dhansree Women', $html);
+        $this->assertStringContainsString('Voices of Dhansree™ Women', $html);
         $this->assertStringContainsString('Unlock Early Access', $html);
     }
 
@@ -144,6 +144,31 @@ class HomepagePremiumDesignAndAdminTest extends TestCase
             $prodRes->assertStatus(200);
             $prodRes->assertSee($product->name);
             $prodRes->assertSee('logo-header.png');
+        }
+    }
+
+    public function test_trademark_symbol_appears_on_logo_footer_about_and_policy_pages(): void
+    {
+        $this->assertSame(
+            'At Dhansree™ Trends (https://dhansree.com, info@dhansree.com, @dhansreetrends, #DhansreeStyle), we craft ethnic wear.',
+            \App\Support\BrandText::formatTrademark('At Dhansree Trends (https://dhansree.com, info@dhansree.com, @dhansreetrends, #DhansreeStyle), we craft ethnic wear.')
+        );
+        $this->assertSame(
+            '<p>Visit <a href="https://dhansree.com/about">Dhansree™</a> at Dhanshree™ Trends.</p>',
+            \App\Support\BrandText::formatTrademarkHtml('<p>Visit <a href="https://dhansree.com/about">Dhansree</a> at Dhanshree Trends.</p>')
+        );
+
+        $homeRes = $this->get('/');
+        $homeRes->assertStatus(200);
+        $homeRes->assertSee('top-[31%]', false);
+        $homeRes->assertSee('Dhansree™ Trends. All rights reserved.', false);
+        $homeRes->assertSee('Dhansree™ brings authenticity', false);
+
+        foreach (['/about', '/privacy-policy', '/shipping-policy', '/return-policy', '/terms', '/faq'] as $path) {
+            $res = $this->get($path);
+            if ($res->getStatusCode() === 200) {
+                $res->assertSee('Dhansree™', false);
+            }
         }
     }
 }

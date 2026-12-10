@@ -891,10 +891,10 @@
         <section class="w-full ds-gutter ds-section-pad bg-[#fdfbf8]">
             <div class="text-center mb-7 sm:mb-10">
                 <span class="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#b68846] mb-1.5">
-                    {{ $block->eyebrow ?: '4.8 ★ Loved Across India' }}
+                    {{ \App\Support\BrandText::formatTrademark($block->eyebrow ?: '4.8 ★ Loved Across India') }}
                 </span>
                 <h2 class="font-serif text-3xl sm:text-4xl lg:text-[42px] font-medium text-[#191614] leading-tight">
-                    {{ $block->heading ?: 'Voices of Dhansree Women' }}
+                    {{ \App\Support\BrandText::formatTrademark($block->heading ?: 'Voices of Dhansree™ Women') }}
                 </h2>
             </div>
 
@@ -904,7 +904,7 @@
                         <div>
                             <div class="text-[#c78b2a] text-sm tracking-[2px]">★★★★★</div>
                             <h3 class="font-serif text-xl font-semibold text-[#191614] mt-1.5 mb-2 leading-snug">{{ $rev->title }}</h3>
-                            <p class="text-[13px] leading-relaxed text-[#655d56]">{{ $rev->body }}</p>
+                            <p class="text-[13px] leading-relaxed text-[#655d56]">{{ \App\Support\BrandText::formatTrademark($rev->body) }}</p>
                         </div>
                         <div class="flex items-center justify-between pt-3 border-t border-[#ebe3d8] text-xs font-semibold text-[#191614]">
                             @if(!empty($rev->url))
@@ -925,13 +925,13 @@
     @elseif($blockType === 'NEWSLETTER')
         <section class="w-full bg-maroon-800 text-white ds-gutter py-12 sm:py-16 text-center">
             <span class="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#f0d095] mb-2">
-                {{ $block->eyebrow ?: 'Join the Dhansree Family' }}
+                {{ \App\Support\BrandText::formatTrademark($block->eyebrow ?: 'Join the Dhansree™ Family') }}
             </span>
             <h2 class="font-serif text-3xl sm:text-4xl font-medium leading-tight mb-2">
-                {{ $block->heading ?: 'Unlock Early Access & Festive Previews' }}
+                {{ \App\Support\BrandText::formatTrademark($block->heading ?: 'Unlock Early Access & Festive Previews') }}
             </h2>
             <p class="text-xs sm:text-sm text-white/85 max-w-xl mx-auto mb-6">
-                {{ $block->body ?: 'Subscribe for private launches, restock alerts, and instant ₹50 off your first order.' }}
+                {{ \App\Support\BrandText::formatTrademark($block->body ?: 'Subscribe for private launches, restock alerts, and instant ₹50 off your first order.') }}
             </p>
 
             <div class="max-w-md mx-auto">

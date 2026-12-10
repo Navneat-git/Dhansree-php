@@ -67,7 +67,7 @@
                 type="submit"
                 class="w-full py-3.5 px-6 rounded-xl bg-maroon-700 hover:bg-maroon-800 text-white font-medium text-sm tracking-wide shadow-sm hover:shadow transition-all duration-200 flex items-center justify-center gap-2 group"
             >
-                <span>Sign in to Dhansree</span>
+                <span>Sign in to Dhansree™</span>
                 <svg class="w-4 h-4 text-gold-300 group-hover:translate-x-0.5 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
                 </svg>

@@ -373,12 +373,11 @@
                         </svg>
                     </button>
 
-                    <a href="{{ url('/') }}" class="inline-flex items-start group py-1 shrink-0" aria-label="DHANSREE Home">
+                    <a href="{{ url('/') }}" class="inline-flex items-center group py-1 shrink-0" aria-label="DHANSREE Home">
                         <span class="sr-only">DHANSREE — Ethnic Elegance</span>
-                        <img src="{{ asset('brand/logo-header.png') }}"
-                             alt="Dhansree — Ethnic Elegance"
-                             class="h-9 sm:h-11 lg:h-12 xl:h-[54px] w-auto object-contain transition-transform duration-300 group-hover:scale-[1.02]">
-                        <sup class="text-[9px] sm:text-[10px] font-bold tracking-wider text-maroon-800 ml-0.5 mt-0.5 select-none" title="Registered Trademark">™</sup>
+                        @include('store.partials.brand-logo', [
+                            'imgClass' => 'h-9 sm:h-11 lg:h-12 xl:h-[54px] w-auto object-contain transition-transform duration-300 group-hover:scale-[1.02]',
+                        ])
                     </a>
                 </div>
 
@@ -574,10 +573,11 @@
              class="relative flex flex-col w-full max-w-xs h-full bg-ivory shadow-xl overflow-y-auto">
             
             <div class="flex items-center justify-between p-4 border-b border-light-gold/60">
-                <span class="inline-flex items-start">
-                    <img src="{{ asset('brand/logo-header.png') }}" alt="Dhansree" class="h-8 w-auto object-contain">
-                    <sup class="text-[9px] font-bold text-maroon-800 ml-0.5 select-none">™</sup>
-                </span>
+                @include('store.partials.brand-logo', [
+                    'imgClass' => 'h-8 w-auto object-contain',
+                    'tmSizeClass' => 'text-[8px]',
+                    'padClass' => 'pr-2.5',
+                ])
                 <button type="button"
                         @click="mobileNavOpen = false"
                         class="p-1 text-rich-black/60 hover:text-rich-black"
@@ -992,7 +992,7 @@
                                required
                                class="mt-0.5 rounded border-light-gold text-maroon-800 focus:ring-maroon-800">
                         <label for="newsletter-consent" class="text-[0.6875rem] text-rich-black/70 leading-snug">
-                            I agree to receive personalized updates and offers from Dhansree. Unsubscribe anytime.
+                            I agree to receive personalized updates and offers from Dhansree™. Unsubscribe anytime.
                         </label>
                     </div>
 
@@ -1154,14 +1154,14 @@
                 
                 <!-- Col 1: Brand Info -->
                 <div class="lg:col-span-2 space-y-4">
-                    <a href="{{ url('/') }}" class="inline-flex items-start" aria-label="Dhansree Home">
-                        <img src="{{ asset('brand/logo-header.png') }}"
-                             alt="Dhansree - Ethnic Elegance"
-                             class="h-9 sm:h-10 w-auto object-contain">
-                        <sup class="text-[9px] font-bold text-maroon-800 ml-0.5 select-none">™</sup>
+                    <a href="{{ url('/') }}" class="inline-flex items-center" aria-label="Dhansree™ Home">
+                        @include('store.partials.brand-logo', [
+                            'imgClass' => 'h-9 sm:h-10 w-auto object-contain',
+                            'tmSizeClass' => 'text-[9px]',
+                        ])
                     </a>
                     <p class="text-xs text-rich-black/70 leading-relaxed max-w-sm">
-                        Curating timeless ethnic elegance for women across India. From handcrafted cotton kurties and festive suit sets to chic co-ord sets, Dhansree brings authenticity, quality, and direct-to-consumer value.
+                        Curating timeless ethnic elegance for women across India. From handcrafted cotton kurties and festive suit sets to chic co-ord sets, Dhansree™ brings authenticity, quality, and direct-to-consumer value.
                     </p>
                     <div class="text-xs text-rich-black/75 space-y-1.5 pt-1">
                         <p><strong>Customer Care:</strong> <a href="mailto:info@dhansree.com" class="hover:text-maroon-800 underline">info@dhansree.com</a></p>
@@ -1256,7 +1256,7 @@
 
             <!-- Bottom Sub-footer -->
             <div class="pt-8 flex flex-col md:flex-row items-center justify-between gap-6 text-[0.6875rem] text-rich-black/60">
-                <p>© {{ date('Y') }} Dhansree Trends. All rights reserved. Direct-to-Consumer Retail.</p>
+                <p>© {{ date('Y') }} Dhansree™ Trends. All rights reserved. Direct-to-Consumer Retail.</p>
                 <div class="flex flex-wrap items-center gap-3 sm:gap-5">
                     <span class="px-2.5 py-1 bg-white rounded-full border border-light-gold text-[0.6875rem] font-semibold text-rich-black/70 shrink-0">100% Safe Payments</span>
                     @php

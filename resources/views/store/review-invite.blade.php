@@ -14,7 +14,7 @@
         <div class="text-center space-y-2">
             <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gold-200/70 border border-gold-400 text-maroon-900 text-[11px] font-bold uppercase tracking-wider">
                 <span>★</span>
-                <span>Dhansree Customer Feedback</span>
+                <span>Dhansree™ Customer Feedback</span>
             </span>
             <h1 class="font-serif text-3xl sm:text-4xl text-maroon-800 font-normal">
                 Share Your Product Review

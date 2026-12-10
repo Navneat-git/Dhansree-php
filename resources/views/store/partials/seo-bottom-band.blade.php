@@ -15,12 +15,12 @@
             <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
                 @if(!empty($seoBandContent['eyebrow']))
                     <span class="block text-[11px] uppercase tracking-[0.2em] text-gold-600 font-bold text-center">
-                        {{ $seoBandContent['eyebrow'] }}
+                        {{ \App\Support\BrandText::formatTrademark($seoBandContent['eyebrow']) }}
                     </span>
                 @endif
                 @if(!empty($seoBandContent['heading']))
                     <h2 class="font-serif text-2xl sm:text-3xl text-maroon-800 text-center leading-snug">
-                        {{ $seoBandContent['heading'] }}
+                        {{ \App\Support\BrandText::formatTrademark($seoBandContent['heading']) }}
                     </h2>
                 @endif
                 @if(!empty($seoBandContent['body']))
@@ -30,9 +30,9 @@
                     @endphp
                     <div class="text-xs sm:text-sm text-rich-black/80 leading-relaxed max-w-4xl mx-auto space-y-3 text-center sm:text-left">
                         @if($hasHtmlTags)
-                            {!! $rawBody !!}
+                            {!! \App\Support\BrandText::formatTrademarkHtml($rawBody) !!}
                         @else
-                            {!! nl2br(e($rawBody)) !!}
+                            {!! nl2br(e(\App\Support\BrandText::formatTrademark($rawBody))) !!}
                         @endif
                     </div>
                 @endif
@@ -42,7 +42,7 @@
                             @if($idx > 0)
                                 <span class="text-gold-600 hidden sm:inline">&bull;</span>
                             @endif
-                            <span>{{ $highlight }}</span>
+                            <span>{{ \App\Support\BrandText::formatTrademark($highlight) }}</span>
                         @endforeach
                     </div>
                 @endif
@@ -64,8 +64,8 @@
                 <div class="space-y-3" x-data="{ openFaq: null }">
                     @foreach($seoBandFaqs as $index => $faq)
                         @php
-                            $qText = is_array($faq) ? ($faq['question'] ?? '') : ($faq->question ?? '');
-                            $aText = is_array($faq) ? ($faq['answer'] ?? '') : ($faq->answer ?? '');
+                            $qText = \App\Support\BrandText::formatTrademark(is_array($faq) ? ($faq['question'] ?? '') : ($faq->question ?? ''));
+                            $aText = \App\Support\BrandText::formatTrademark(is_array($faq) ? ($faq['answer'] ?? '') : ($faq->answer ?? ''));
                         @endphp
                         @if($qText !== '' && $aText !== '')
                             <div class="bg-white rounded-xl border border-light-gold/80 shadow-xs overflow-hidden transition-all duration-200">

@@ -46,12 +46,12 @@
     <!-- Page Header -->
     <div class="space-y-4 mb-10 pb-8 border-b border-light-gold">
         <h1 class="font-serif text-3xl sm:text-4xl lg:text-5xl font-normal text-maroon-800 leading-tight">
-            {{ $page->title }}
+            {{ \App\Support\BrandText::formatTrademark($page->title) }}
         </h1>
         
         @if($page->intro)
             <div class="p-6 rounded-2xl bg-warm-beige/40 border border-light-gold text-xs sm:text-sm text-rich-black/80 leading-relaxed space-y-3">
-                {!! Str::markdown((string) ($page->intro ?? '')) !!}
+                {!! \App\Support\BrandText::formatTrademarkHtml(Str::markdown((string) ($page->intro ?? ''))) !!}
             </div>
         @endif
     </div>
@@ -62,11 +62,11 @@
             <article class="space-y-3">
                 @if($section->heading)
                     <h2 class="font-serif text-xl sm:text-2xl text-rich-black font-semibold border-b border-light-gold/40 pb-2">
-                        {{ $section->heading }}
+                        {{ \App\Support\BrandText::formatTrademark($section->heading) }}
                     </h2>
                 @endif
                 <div class="prose prose-sm max-w-none text-rich-black/75 text-xs sm:text-sm leading-relaxed space-y-3">
-                    {!! Str::markdown((string) ($section->body ?? '')) !!}
+                    {!! \App\Support\BrandText::formatTrademarkHtml(Str::markdown((string) ($section->body ?? ''))) !!}
                 </div>
             </article>
         @endforeach

@@ -366,7 +366,7 @@
             <span class="text-xs uppercase tracking-widest text-gold-600 font-bold">Join Our Family • #DhansreeStyle</span>
             <h2 class="font-serif text-2xl sm:text-3xl text-maroon-800 font-normal">Want to Be Featured on Our Feed?</h2>
             <p class="text-xs sm:text-sm text-rich-black/70 max-w-xl mx-auto leading-relaxed">
-                Post your Dhansree outfit reel or photo, tag <strong>{{ '@' . $instagramHandle }}</strong> and use <strong>#DhansreeStyle</strong> to get featured on our official Instagram page &amp; website.
+                Post your Dhansree™ outfit reel or photo, tag <strong>{{ '@' . $instagramHandle }}</strong> and use <strong>#DhansreeStyle</strong> to get featured on our official Instagram page &amp; website.
             </p>
             <div class="pt-2">
                 <a href="{{ $instagramProfileUrl }}" target="_blank" rel="noopener noreferrer"
