@@ -1147,143 +1147,293 @@
         @endif
     </main>
 
-    <!-- Luxury Store Footer -->
-    <footer class="bg-warm-beige text-rich-black pt-16 pb-12 border-t border-light-gold">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-12 pb-12 border-b border-light-gold">
-                
-                <!-- Col 1: Brand Info -->
-                <div class="lg:col-span-2 space-y-4">
-                    <a href="{{ url('/') }}" class="inline-flex items-center" aria-label="Dhansree™ Home">
-                        @include('store.partials.brand-logo', [
-                            'imgClass' => 'h-9 sm:h-10 w-auto object-contain',
-                            'tmSizeClass' => 'text-[9px]',
-                        ])
-                    </a>
-                    <p class="text-xs text-rich-black/70 leading-relaxed max-w-sm">
-                        Curating timeless ethnic elegance for women across India. From handcrafted cotton kurties and festive suit sets to chic co-ord sets, Dhansree™ brings authenticity, quality, and direct-to-consumer value.
-                    </p>
-                    <div class="text-xs text-rich-black/75 space-y-1.5 pt-1">
-                        <p><strong>Customer Care:</strong> <a href="mailto:info@dhansree.com" class="hover:text-maroon-800 underline">info@dhansree.com</a></p>
-                        <p>
-                            <strong>WhatsApp Support:</strong>
-                            <a href="https://wa.me/919887776777?text=Hi%20Dhansree%20Support"
-                               target="_blank"
-                               rel="noopener noreferrer"
-                               class="text-emerald-700 hover:text-emerald-800 font-semibold inline-flex items-center gap-1 underline ml-1">
-                                <span>+91 9887776777</span>
-                                <span class="text-[0.6875rem]">💬</span>
-                            </a>
-                        </p>
-                        <p><strong>Mon – Sat:</strong> 10:00 AM – 7:00 PM IST</p>
+    <!-- Jaipur Heritage Store Footer -->
+    @php
+        $footerSettings = $storeSettings ?? ($store ?? \App\Models\StoreSettings::current());
+        $socialMediaLinks = array_filter([
+            'instagram' => [
+                'url' => $footerSettings->instagram_url ?? null,
+                'label' => 'Instagram',
+                'svg' => '<path d="M12 2.2c3.2 0 3.6 0 4.9.07 1.2.05 1.8.25 2.2.42.56.22.96.48 1.38.9.42.42.68.82.9 1.38.17.4.37 1 .42 2.2.06 1.3.07 1.7.07 4.9s0 3.6-.07 4.9c-.05 1.2-.25 1.8-.42 2.2a3.7 3.7 0 0 1-.9 1.38c-.42.42-.82.68-1.38.9-.4.17-1 .37-2.2.42-1.3.06-1.7.07-4.9.07s-3.6 0-4.9-.07c-1.2-.05-1.8-.25-2.2-.42a3.7 3.7 0 0 1-1.38-.9 3.7 3.7 0 0 1-.9-1.38c-.17-.4-.37-1-.42-2.2C2.2 15.6 2.2 15.2 2.2 12s0-3.6.07-4.9c.05-1.2.25-1.8.42-2.2.22-.56.48-.96.9-1.38.42-.42.82-.68 1.38-.9.4-.17 1-.37 2.2-.42C8.4 2.2 8.8 2.2 12 2.2Zm0 1.8c-3.14 0-3.5.01-4.74.07-.9.04-1.38.19-1.7.31-.43.17-.73.37-1.05.69-.32.32-.52.62-.69 1.05-.12.32-.27.8-.31 1.7C3.45 8.86 3.44 9.2 3.44 12s.01 3.14.07 4.38c.04.9.19 1.38.31 1.7.17.43.37.73.69 1.05.32.32.62.52 1.05.69.32.12.8.27 1.7.31 1.24.06 1.6.07 4.74.07s3.5-.01 4.74-.07c.9-.04 1.38-.19 1.7-.31.43-.17.73-.37 1.05-.69.32-.32.52-.62.69-1.05.12-.32.27-.8.31-1.7.06-1.24.07-1.58.07-4.38s-.01-3.14-.07-4.38c-.04-.9-.19-1.38-.31-1.7a2.8 2.8 0 0 0-.69-1.05 2.8 2.8 0 0 0-1.05-.69c-.32-.12-.8-.27-1.7-.31C15.5 4.01 15.14 4 12 4Zm0 3.06a4.94 4.94 0 1 1 0 9.88 4.94 4.94 0 0 1 0-9.88Zm0 1.8a3.14 3.14 0 1 0 0 6.28 3.14 3.14 0 0 0 0-6.28Zm5.14-.94a1.15 1.15 0 1 1 0-2.3 1.15 1.15 0 0 1 0 2.3Z"/>',
+            ],
+            'facebook' => [
+                'url' => $footerSettings->facebook_url ?? null,
+                'label' => 'Facebook',
+                'svg' => '<path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.9h2.54V9.85c0-2.52 1.5-3.9 3.77-3.9 1.1 0 2.24.19 2.24.19v2.46h-1.26c-1.24 0-1.63.78-1.63 1.57v1.89h2.78l-.45 2.9h-2.33V22c4.78-.76 8.44-4.92 8.44-9.94Z"/>',
+            ],
+            'youtube' => [
+                'url' => $footerSettings->youtube_url ?? null,
+                'label' => 'YouTube',
+                'svg' => '<path d="M21.58 7.19a2.5 2.5 0 0 0-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42A2.5 2.5 0 0 0 2.42 7.2C2 8.75 2 12 2 12s0 3.25.42 4.81a2.5 2.5 0 0 0 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42a2.5 2.5 0 0 0 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81ZM10 15.02V8.98L15.2 12 10 15.02Z"/>',
+            ],
+            'pinterest' => [
+                'url' => $footerSettings->pinterest_url ?? null,
+                'label' => 'Pinterest',
+                'svg' => '<path d="M12 2a10 10 0 0 0-3.65 19.31c-.09-.78-.17-1.98.03-2.83.19-.78 1.2-4.97 1.2-4.97s-.3-.61-.3-1.52c0-1.42.82-2.48 1.85-2.48.87 0 1.3.66 1.3 1.45 0 .88-.57 2.2-.86 3.43-.24 1.02.52 1.86 1.53 1.86 1.84 0 3.25-1.94 3.25-4.73 0-2.47-1.78-4.2-4.31-4.2-2.94 0-4.66 2.2-4.66 4.48 0 .89.34 1.84.77 2.36.08.1.1.19.07.29-.08.32-.25.98-.28 1.12-.05.19-.15.23-.35.14-1.3-.6-2.11-2.5-2.11-4.03 0-3.28 2.38-6.29 6.87-6.29 3.6 0 6.41 2.57 6.41 6 0 3.58-2.26 6.47-5.4 6.47-1.05 0-2.04-.55-2.38-1.2l-.65 2.47c-.23.9-.86 2.04-1.29 2.73A10 10 0 1 0 12 2Z"/>',
+            ],
+            'x' => [
+                'url' => $footerSettings->x_url ?? null,
+                'label' => 'X (formerly Twitter)',
+                'svg' => '<path d="M17.53 3h3.04l-6.64 7.59L21.75 21h-6.12l-4.79-6.27L5.26 21H2.22l7.1-8.12L2.25 3h6.27l4.33 5.73L17.53 3Zm-1.07 16.17h1.69L7.62 4.74H5.81l10.65 14.43Z"/>',
+            ],
+        ], fn($item) => !empty(trim((string)($item['url'] ?? ''))));
+    @endphp
+    <footer class="ds-jpr-footer" style="--ds-jpr-bg: url('{{ asset('images/heritage/hawa-mahal-footer.webp') }}');">
+        <!-- Craft Assurance Bar -->
+        <div class="ds-jpr-strip">
+            <div class="ds-jpr-strip-inner">
+                <div class="ds-jpr-strip-item"><span class="ds-jpr-strip-diamond">✦</span> Handcrafted in Jaipur, Rajasthan</div>
+                <div class="ds-jpr-strip-item"><span class="ds-jpr-strip-diamond">✦</span> Authentic Sanganeri &amp; Bagru Craft</div>
+                <div class="ds-jpr-strip-item"><span class="ds-jpr-strip-diamond">✦</span> 100% Pure Breathable Cotton</div>
+                <div class="ds-jpr-strip-item"><span class="ds-jpr-strip-diamond">✦</span> Pan-India Express Shipping &amp; COD</div>
+            </div>
+        </div>
+
+        <div class="ds-jpr-canvas">
+            <div class="ds-jpr-scrim" aria-hidden="true"></div>
+
+            <div class="ds-jpr-container">
+                <!-- Top Brand Heritage Intro & Royal Dispatch -->
+                <div class="ds-jpr-top-row">
+                    <div class="ds-jpr-brand-cluster">
+                        <a href="{{ url('/') }}" class="ds-logo-plaque" aria-label="Dhansree™ Home">
+                            @include('store.partials.brand-logo', [
+                                'imgClass' => 'h-7 sm:h-8 w-auto object-contain',
+                                'tmSizeClass' => 'text-[8px] sm:text-[9px]',
+                            ])
+                        </a>
+                        <div class="ds-jpr-atelier-tag">
+                            <span class="ds-jpr-atelier-pill">❖ Pink City Heritage Craft • Est. Jaipur</span>
+                            <span class="ds-jpr-atelier-sub">Graceful Indian silhouettes &amp; pure cotton home linen from the heart of Rajasthan.</span>
+                        </div>
                     </div>
 
-                    <!-- Social Media Links -->
-                    @php
-                        $footerSettings = $storeSettings ?? ($store ?? \App\Models\StoreSettings::current());
-                        $socialMediaLinks = array_filter([
-                            'instagram' => [
-                                'url' => $footerSettings->instagram_url,
-                                'label' => 'Instagram',
-                                'svg' => '<path d="M12 2.2c3.2 0 3.6 0 4.9.07 1.2.05 1.8.25 2.2.42.56.22.96.48 1.38.9.42.42.68.82.9 1.38.17.4.37 1 .42 2.2.06 1.3.07 1.7.07 4.9s0 3.6-.07 4.9c-.05 1.2-.25 1.8-.42 2.2a3.7 3.7 0 0 1-.9 1.38c-.42.42-.82.68-1.38.9-.4.17-1 .37-2.2.42-1.3.06-1.7.07-4.9.07s-3.6 0-4.9-.07c-1.2-.05-1.8-.25-2.2-.42a3.7 3.7 0 0 1-1.38-.9 3.7 3.7 0 0 1-.9-1.38c-.17-.4-.37-1-.42-2.2C2.2 15.6 2.2 15.2 2.2 12s0-3.6.07-4.9c.05-1.2.25-1.8.42-2.2.22-.56.48-.96.9-1.38.42-.42.82-.68 1.38-.9.4-.17 1-.37 2.2-.42C8.4 2.2 8.8 2.2 12 2.2Zm0 1.8c-3.14 0-3.5.01-4.74.07-.9.04-1.38.19-1.7.31-.43.17-.73.37-1.05.69-.32.32-.52.62-.69 1.05-.12.32-.27.8-.31 1.7C3.45 8.86 3.44 9.2 3.44 12s.01 3.14.07 4.38c.04.9.19 1.38.31 1.7.17.43.37.73.69 1.05.32.32.62.52 1.05.69.32.12.8.27 1.7.31 1.24.06 1.6.07 4.74.07s3.5-.01 4.74-.07c.9-.04 1.38-.19 1.7-.31.43-.17.73-.37 1.05-.69.32-.32.52-.62.69-1.05.12-.32.27-.8.31-1.7.06-1.24.07-1.58.07-4.38s-.01-3.14-.07-4.38c-.04-.9-.19-1.38-.31-1.7a2.8 2.8 0 0 0-.69-1.05 2.8 2.8 0 0 0-1.05-.69c-.32-.12-.8-.27-1.7-.31C15.5 4.01 15.14 4 12 4Zm0 3.06a4.94 4.94 0 1 1 0 9.88 4.94 4.94 0 0 1 0-9.88Zm0 1.8a3.14 3.14 0 1 0 0 6.28 3.14 3.14 0 0 0 0-6.28Zm5.14-.94a1.15 1.15 0 1 1 0-2.3 1.15 1.15 0 0 1 0 2.3Z"/>',
-                            ],
-                            'facebook' => [
-                                'url' => $footerSettings->facebook_url,
-                                'label' => 'Facebook',
-                                'svg' => '<path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.9h2.54V9.85c0-2.52 1.5-3.9 3.77-3.9 1.1 0 2.24.19 2.24.19v2.46h-1.26c-1.24 0-1.63.78-1.63 1.57v1.89h2.78l-.45 2.9h-2.33V22c4.78-.76 8.44-4.92 8.44-9.94Z"/>',
-                            ],
-                            'youtube' => [
-                                'url' => $footerSettings->youtube_url,
-                                'label' => 'YouTube',
-                                'svg' => '<path d="M21.58 7.19a2.5 2.5 0 0 0-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42A2.5 2.5 0 0 0 2.42 7.2C2 8.75 2 12 2 12s0 3.25.42 4.81a2.5 2.5 0 0 0 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42a2.5 2.5 0 0 0 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81ZM10 15.02V8.98L15.2 12 10 15.02Z"/>',
-                            ],
-                            'pinterest' => [
-                                'url' => $footerSettings->pinterest_url,
-                                'label' => 'Pinterest',
-                                'svg' => '<path d="M12 2a10 10 0 0 0-3.65 19.31c-.09-.78-.17-1.98.03-2.83.19-.78 1.2-4.97 1.2-4.97s-.3-.61-.3-1.52c0-1.42.82-2.48 1.85-2.48.87 0 1.3.66 1.3 1.45 0 .88-.57 2.2-.86 3.43-.24 1.02.52 1.86 1.53 1.86 1.84 0 3.25-1.94 3.25-4.73 0-2.47-1.78-4.2-4.31-4.2-2.94 0-4.66 2.2-4.66 4.48 0 .89.34 1.84.77 2.36.08.1.1.19.07.29-.08.32-.25.98-.28 1.12-.05.19-.15.23-.35.14-1.3-.6-2.11-2.5-2.11-4.03 0-3.28 2.38-6.29 6.87-6.29 3.6 0 6.41 2.57 6.41 6 0 3.58-2.26 6.47-5.4 6.47-1.05 0-2.04-.55-2.38-1.2l-.65 2.47c-.23.9-.86 2.04-1.29 2.73A10 10 0 1 0 12 2Z"/>',
-                            ],
-                            'x' => [
-                                'url' => $footerSettings->x_url,
-                                'label' => 'X (formerly Twitter)',
-                                'svg' => '<path d="M17.53 3h3.04l-6.64 7.59L21.75 21h-6.12l-4.79-6.27L5.26 21H2.22l7.1-8.12L2.25 3h6.27l4.33 5.73L17.53 3Zm-1.07 16.17h1.69L7.62 4.74H5.81l10.65 14.43Z"/>',
-                            ],
-                        ], fn($item) => !empty(trim((string)($item['url'] ?? ''))));
-                    @endphp
-                    @if(!empty($socialMediaLinks))
-                        <div class="pt-2">
-                            <p class="text-[0.6875rem] font-bold uppercase tracking-wider text-rich-black/60 mb-2">Follow Us</p>
-                            <ul class="flex items-center gap-2" aria-label="Dhansree social media links">
-                                @foreach($socialMediaLinks as $network => $social)
-                                    <li>
-                                        <a href="{{ $social['url'] }}" target="_blank" rel="noopener noreferrer" aria-label="Dhansree on {{ $social['label'] }}" class="inline-flex size-8 items-center justify-center rounded-full border border-light-gold bg-white text-rich-black/70 hover:border-maroon-800 hover:text-maroon-800 transition-colors">
-                                            <svg class="size-4" viewBox="0 0 24 24" fill="currentColor">{!! $social['svg'] !!}</svg>
-                                        </a>
-                                    </li>
-                                @endforeach
+                    <div class="ds-jpr-newsletter">
+                        <span class="ds-jpr-news-label">Join the Royal Jaipur Dispatch — New Prints &amp; Festive Previews</span>
+                        <template x-if="!footerNewsletterSuccess">
+                            <form @submit.prevent="submitFooterNewsletter()" class="ds-jpr-news-form">
+                                <input type="email"
+                                       x-model="footerNewsletterEmail"
+                                       class="ds-jpr-news-input"
+                                       placeholder="Enter your email for festive drops..."
+                                       aria-label="Email address for Royal Jaipur Dispatch"
+                                       required>
+                                <button type="submit" :disabled="footerNewsletterSubmitting" class="ds-jpr-news-btn">
+                                    <span x-show="!footerNewsletterSubmitting">Subscribe</span>
+                                    <span x-show="footerNewsletterSubmitting" x-cloak>Joining...</span>
+                                </button>
+                            </form>
+                        </template>
+                        <template x-if="footerNewsletterSuccess">
+                            <div class="rounded-full border border-gold-400/50 bg-black/35 px-4 py-2 text-xs text-gold-200 flex items-center justify-between gap-2">
+                                <span x-text="footerNewsletterMessage"></span>
+                                <span class="font-bold tracking-wider text-gold-300 shrink-0" x-text="footerNewsletterCode"></span>
+                            </div>
+                        </template>
+                        <template x-if="footerNewsletterError">
+                            <p class="text-xs text-amber-200 font-medium pl-2" x-text="footerNewsletterError"></p>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- 4-Column Desktop Grid -->
+                <div class="ds-jpr-columns">
+                    <!-- Col 1: Brand Provenance -->
+                    <div class="ds-jpr-col">
+                        <h3 class="ds-jpr-heading">Jaipur Provenance</h3>
+                        <p class="ds-jpr-story">
+                            Dhansree™ brings authenticity, quality, and direct-to-consumer value — celebrating timeless Rajasthani artistry, heritage Sanganeri florals, breathable Mulmul &amp; 60×60 pure cotton weaves from our <strong>Jaipur studio</strong> straight to your wardrobe &amp; home.
+                        </p>
+                        <div class="ds-jpr-atelier-box">
+                            <div class="ds-jpr-atelier-box-title">Craft Studio &amp; Dispatch Center</div>
+                            <div>Jaipur, Rajasthan — 302039, India</div>
+                            <div style="opacity:0.84; font-size:12px;">Every parcel is quality-checked &amp; folded with care in the Pink City.</div>
+                        </div>
+                    </div>
+
+                    <!-- Col 2: Collections -->
+                    <div class="ds-jpr-col">
+                        <h3 class="ds-jpr-heading">Collections</h3>
+                        <ul class="ds-jpr-links">
+                            <li><a href="{{ url('/kurta-set') }}" class="ds-jpr-link">Women Kurta Sets</a></li>
+                            <li><a href="{{ url('/women-two-piece-sets-co-ord') }}" class="ds-jpr-link">Co-ord Sets</a></li>
+                            <li><a href="{{ url('/women-suit-set') }}" class="ds-jpr-link">Suit Sets with Dupatta</a></li>
+                            <li><a href="{{ url('/anarkali-kurta-sets') }}" class="ds-jpr-link">Anarkali Sets</a></li>
+                            <li><a href="{{ url('/women-fashion') }}" class="ds-jpr-link">All Ethnic Wear</a></li>
+                            <li><a href="{{ url('/jaipuri-bedsheets') }}" class="ds-jpr-link">Jaipuri Bedsheets (100% Cotton)</a></li>
+                            <li><a href="{{ url('/catalogue') }}" class="ds-jpr-link">Digital Catalogue (Prices &amp; COD)</a></li>
+                        </ul>
+                    </div>
+
+                    <!-- Col 3: Help & Policies -->
+                    <div class="ds-jpr-col">
+                        <h3 class="ds-jpr-heading">Help &amp; Policies</h3>
+                        <ul class="ds-jpr-links">
+                            <li><a href="{{ url('/about') }}" class="ds-jpr-link">About Us</a></li>
+                            <li><a href="{{ url('/track-order') }}" class="ds-jpr-link">Track Your Order</a></li>
+                            <li><a href="{{ url('/faq') }}" class="ds-jpr-link">Frequently Asked Questions (FAQ)</a></li>
+                            <li><a href="{{ url('/contact') }}" class="ds-jpr-link">Contact Support</a></li>
+                            <li><a href="{{ url('/shipping-policy') }}" class="ds-jpr-link">Shipping &amp; Delivery</a></li>
+                            <li><a href="{{ url('/return-policy') }}" class="ds-jpr-link">Return &amp; Exchange</a></li>
+                            <li><a href="{{ url('/privacy-policy') }}" class="ds-jpr-link">Privacy Policy</a></li>
+                            <li><a href="{{ url('/terms') }}" class="ds-jpr-link">Terms of Service</a></li>
+                        </ul>
+                    </div>
+
+                    <!-- Col 4: Customer Support Concierge Card -->
+                    <div class="ds-jpr-col">
+                        <h3 class="ds-jpr-heading">Jaipur Concierge</h3>
+                        <div class="ds-jpr-concierge-card">
+                            <div class="ds-jpr-contact-item">
+                                <div class="ds-jpr-contact-label">WhatsApp Order &amp; Styling Help</div>
+                                <a href="https://wa.me/919887776777?text=Hi%20Dhansree%20Support" target="_blank" rel="noopener noreferrer" class="ds-jpr-contact-val">+91 9887776777</a>
+                            </div>
+                            <div class="ds-jpr-contact-item">
+                                <div class="ds-jpr-contact-label">Customer Care Email</div>
+                                <a href="mailto:info@dhansree.com" class="ds-jpr-contact-val">info@dhansree.com</a>
+                            </div>
+                            <div class="ds-jpr-contact-item">
+                                <div class="ds-jpr-contact-label">Atelier Support Hours</div>
+                                <div class="ds-jpr-contact-val">Monday – Saturday</div>
+                                <div class="ds-jpr-contact-sub">10:00 AM – 7:00 PM IST</div>
+                            </div>
+                            <a href="https://wa.me/919887776777?text=Hi%20Dhansree%20Support" target="_blank" rel="noopener noreferrer" class="ds-jpr-wa-btn">
+                                💬 Chat on WhatsApp Concierge
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Mobile Accordions (Visible only on <=989px) -->
+                <div class="ds-jpr-mobile-accordions" x-data="{ openAcc: 'collections' }">
+                    <div class="ds-jpr-acc-item">
+                        <button type="button"
+                                class="ds-jpr-acc-trigger"
+                                :aria-expanded="openAcc === 'collections' ? 'true' : 'false'"
+                                @click="openAcc = openAcc === 'collections' ? '' : 'collections'">
+                            <span>Collections</span>
+                            <svg class="ds-jpr-acc-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <div class="ds-jpr-acc-panel" x-show="openAcc === 'collections'">
+                            <ul class="ds-jpr-links">
+                                <li><a href="{{ url('/kurta-set') }}" class="ds-jpr-link">Women Kurta Sets</a></li>
+                                <li><a href="{{ url('/women-two-piece-sets-co-ord') }}" class="ds-jpr-link">Co-ord Sets</a></li>
+                                <li><a href="{{ url('/women-suit-set') }}" class="ds-jpr-link">Suit Sets with Dupatta</a></li>
+                                <li><a href="{{ url('/anarkali-kurta-sets') }}" class="ds-jpr-link">Anarkali Sets</a></li>
+                                <li><a href="{{ url('/women-fashion') }}" class="ds-jpr-link">All Ethnic Wear</a></li>
+                                <li><a href="{{ url('/jaipuri-bedsheets') }}" class="ds-jpr-link">Jaipuri Bedsheets (100% Cotton)</a></li>
+                                <li><a href="{{ url('/catalogue') }}" class="ds-jpr-link">Digital Catalogue (Prices &amp; COD)</a></li>
                             </ul>
                         </div>
-                    @endif
+                    </div>
+
+                    <div class="ds-jpr-acc-item">
+                        <button type="button"
+                                class="ds-jpr-acc-trigger"
+                                :aria-expanded="openAcc === 'policies' ? 'true' : 'false'"
+                                @click="openAcc = openAcc === 'policies' ? '' : 'policies'">
+                            <span>Help &amp; Policies</span>
+                            <svg class="ds-jpr-acc-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <div class="ds-jpr-acc-panel" x-show="openAcc === 'policies'" x-cloak>
+                            <ul class="ds-jpr-links">
+                                <li><a href="{{ url('/about') }}" class="ds-jpr-link">About Us</a></li>
+                                <li><a href="{{ url('/track-order') }}" class="ds-jpr-link">Track Your Order</a></li>
+                                <li><a href="{{ url('/faq') }}" class="ds-jpr-link">Frequently Asked Questions (FAQ)</a></li>
+                                <li><a href="{{ url('/contact') }}" class="ds-jpr-link">Contact Support</a></li>
+                                <li><a href="{{ url('/shipping-policy') }}" class="ds-jpr-link">Shipping &amp; Delivery</a></li>
+                                <li><a href="{{ url('/return-policy') }}" class="ds-jpr-link">Return &amp; Exchange</a></li>
+                                <li><a href="{{ url('/privacy-policy') }}" class="ds-jpr-link">Privacy Policy</a></li>
+                                <li><a href="{{ url('/terms') }}" class="ds-jpr-link">Terms of Service</a></li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="ds-jpr-acc-item">
+                        <button type="button"
+                                class="ds-jpr-acc-trigger"
+                                :aria-expanded="openAcc === 'atelier' ? 'true' : 'false'"
+                                @click="openAcc = openAcc === 'atelier' ? '' : 'atelier'">
+                            <span>Jaipur Atelier</span>
+                            <svg class="ds-jpr-acc-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <div class="ds-jpr-acc-panel" x-show="openAcc === 'atelier'" x-cloak>
+                            <p class="ds-jpr-story" style="font-size:12.5px; margin-bottom:6px;">
+                                Rooted in Jaipur, Rajasthan (302039) — authentic Sanganeri prints, breathable pure cotton, and direct-to-consumer value crafted with care.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="ds-jpr-concierge-mobile-wrap">
+                        <div class="ds-jpr-concierge-card">
+                            <div class="ds-jpr-contact-item">
+                                <div class="ds-jpr-contact-label">Jaipur Concierge • WhatsApp</div>
+                                <a href="https://wa.me/919887776777?text=Hi%20Dhansree%20Support" target="_blank" rel="noopener noreferrer" class="ds-jpr-contact-val">+91 9887776777</a>
+                            </div>
+                            <div class="ds-jpr-contact-item">
+                                <div class="ds-jpr-contact-label">Email &amp; Studio Hours</div>
+                                <a href="mailto:info@dhansree.com" class="ds-jpr-contact-val">info@dhansree.com</a>
+                                <div class="ds-jpr-contact-sub">Mon – Sat • 10:00 AM – 7:00 PM IST</div>
+                            </div>
+                            <a href="https://wa.me/919887776777?text=Hi%20Dhansree%20Support" target="_blank" rel="noopener noreferrer" class="ds-jpr-wa-btn">
+                                💬 Chat on WhatsApp
+                            </a>
+                        </div>
+                    </div>
                 </div>
 
-                <!-- Col 2: Women Fashion -->
-                <div class="space-y-3">
-                    <p class="text-xs font-bold uppercase tracking-widest text-maroon-800">Women Fashion</p>
-                    <ul class="space-y-2 text-xs text-rich-black/75">
-                        <li><a href="{{ url('/kurta-set') }}" class="hover:text-maroon-800 transition-colors">Women Kurta Sets</a></li>
-                        <li><a href="{{ url('/women-two-piece-sets-co-ord') }}" class="hover:text-maroon-800 transition-colors">Co-ord Sets</a></li>
-                        <li><a href="{{ url('/women-suit-set') }}" class="hover:text-maroon-800 transition-colors">Suit Sets with Dupatta</a></li>
-                        <li><a href="{{ url('/anarkali-kurta-sets') }}" class="hover:text-maroon-800 transition-colors">Anarkali Sets</a></li>
-                        <li><a href="{{ url('/women-fashion') }}" class="hover:text-maroon-800 transition-colors">All Ethnic Wear</a></li>
-                        <li><a href="{{ url('/jaipuri-bedsheets') }}" class="font-bold text-amber-900 hover:text-maroon-800 transition-colors flex items-center gap-1.5"><span>🛏️</span> <span>Jaipuri Bedsheets (100% Cotton)</span></a></li>
-                        <li><a href="{{ url('/catalogue') }}" class="font-bold text-amber-800 hover:text-maroon-800 transition-colors flex items-center gap-1.5"><span>📖</span> <span>Digital Catalogue (Prices &amp; COD)</span></a></li>
-                    </ul>
-                </div>
+                <!-- Bottom Copyright, Social Circles & Payment Badges -->
+                <div class="ds-jpr-bottom">
+                    <div class="ds-jpr-copy">
+                        © {{ date('Y') }} <strong>Dhansree™ Trends. All rights reserved.</strong> Crafted with Royal Heritage in <strong>Jaipur, Rajasthan</strong>.
+                    </div>
 
-                <!-- Col 3: Support & Policies -->
-                <div class="space-y-3">
-                    <p class="text-xs font-bold uppercase tracking-widest text-rich-black">Help &amp; Legal</p>
-                    <ul class="space-y-2 text-xs text-rich-black/75">
-                        <li><a href="{{ url('/faq') }}" class="hover:text-maroon-800 transition-colors font-semibold text-maroon-900">Frequently Asked Questions (FAQ)</a></li>
-                        <li><a href="{{ url('/about') }}" class="hover:text-maroon-800 transition-colors">About Us</a></li>
-                        <li><a href="{{ url('/contact') }}" class="hover:text-maroon-800 transition-colors">Contact Support</a></li>
-                        <li><a href="{{ url('/shipping-policy') }}" class="hover:text-maroon-800 transition-colors">Shipping &amp; Delivery</a></li>
-                        <li><a href="{{ url('/return-policy') }}" class="hover:text-maroon-800 transition-colors">Return &amp; Exchange</a></li>
-                        <li><a href="{{ url('/privacy-policy') }}" class="hover:text-maroon-800 transition-colors">Privacy Policy</a></li>
-                        <li><a href="{{ url('/terms') }}" class="hover:text-maroon-800 transition-colors">Terms of Service</a></li>
-                    </ul>
-                </div>
-            </div>
+                    <div class="ds-jpr-socials" aria-label="Dhansree social media and WhatsApp links">
+                        @foreach($socialMediaLinks as $network => $social)
+                            <a href="{{ $social['url'] }}" target="_blank" rel="noopener noreferrer" aria-label="Dhansree on {{ $social['label'] }}" class="ds-jpr-social-btn">
+                                <svg viewBox="0 0 24 24">{!! $social['svg'] !!}</svg>
+                            </a>
+                        @endforeach
+                        <a href="https://wa.me/919887776777?text=Hi%20Dhansree%20Support" target="_blank" rel="noopener noreferrer" aria-label="Dhansree on WhatsApp" class="ds-jpr-social-btn">
+                            <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.6 14.1c-.2.7-1.4 1.3-1.9 1.4-.5.1-1.1.1-1.8-.1-.4-.1-1-.3-1.7-.6-3-1.3-4.9-4.3-5.1-4.5-.1-.2-1.2-1.6-1.2-3 0-1.5.8-2.2 1-2.5.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5.2.5.8 1.9.9 2.1.1.2.1.4 0 .6-.1.2-.2.4-.3.5l-.5.6c-.1.2-.3.3-.1.6.2.3.7 1.2 1.6 2 1.1 1 2 1.3 2.3 1.5.3.1.5.1.7-.1.2-.2.8-.9 1-1.2.2-.3.4-.3.7-.2.3.1 1.8.8 2.1 1 .3.2.5.2.6.4.1.2.1.9-.1 1.6Z"/></svg>
+                        </a>
+                    </div>
 
-            <!-- Bottom Sub-footer -->
-            <div class="pt-8 flex flex-col md:flex-row items-center justify-between gap-6 text-[0.6875rem] text-rich-black/60">
-                <p>© {{ date('Y') }} Dhansree™ Trends. All rights reserved. Direct-to-Consumer Retail.</p>
-                <div class="flex flex-wrap items-center gap-3 sm:gap-5">
-                    <span class="px-2.5 py-1 bg-white rounded-full border border-light-gold text-[0.6875rem] font-semibold text-rich-black/70 shrink-0">100% Safe Payments</span>
-                    @php
-                        $storeSettings = $store ?? \App\Models\StoreSettings::current();
-                    @endphp
-                    @if(!empty($storeSettings->payment_strip_url))
+                    @if(!empty($footerSettings->payment_strip_url))
                         <div class="h-6 max-w-[20rem] shrink-0">
-                            <img src="{{ $storeSettings->payment_strip_url }}" alt="Secure Payments" class="h-full w-auto object-contain">
+                            <img src="{{ $footerSettings->payment_strip_url }}" alt="Secure Payments" class="h-full w-auto object-contain">
                         </div>
                     @else
-                        <ul aria-label="Ways to pay" class="flex flex-wrap items-center gap-x-4 gap-y-2" style="gap: 8px 14px;">
-                            <li class="flex items-center shrink-0"><img src="{{ asset('payments/visa.png') }}" alt="Visa" style="height: 15px; width: auto; max-height: 15px; display: block;" loading="lazy"></li>
-                            <li class="flex items-center shrink-0"><img src="{{ asset('payments/mastercard.png') }}" alt="Mastercard" style="height: 18px; width: auto; max-height: 18px; display: block;" loading="lazy"></li>
-                            <li class="flex items-center shrink-0"><img src="{{ asset('payments/rupay.png') }}" alt="RuPay" style="height: 15px; width: auto; max-height: 15px; display: block;" loading="lazy"></li>
-                            <li class="flex items-center shrink-0"><img src="{{ asset('payments/upi.png') }}" alt="UPI" style="height: 16px; width: auto; max-height: 16px; display: block;" loading="lazy"></li>
-                            <li class="flex items-center shrink-0"><img src="{{ asset('payments/google-pay.png') }}" alt="Google Pay" style="height: 18px; width: auto; max-height: 18px; display: block;" loading="lazy"></li>
-                            <li class="flex items-center shrink-0"><img src="{{ asset('payments/phonepe.png') }}" alt="PhonePe" style="height: 16px; width: auto; max-height: 16px; display: block;" loading="lazy"></li>
-                            <li class="flex items-center shrink-0"><img src="{{ asset('payments/paytm.png') }}" alt="Paytm" style="height: 15px; width: auto; max-height: 15px; display: block;" loading="lazy"></li>
-                            <li class="flex items-center shrink-0">
-                                <span class="rounded-full border border-light-gold bg-white px-2.5 py-0.5 text-[0.625rem] font-medium tracking-wide text-rich-black uppercase whitespace-nowrap">
-                                    Cash on delivery
-                                </span>
-                            </li>
-                        </ul>
+                        <div class="ds-jpr-payments" aria-label="Ways to pay">
+                            <span class="ds-pay-pill"><img src="{{ asset('payments/visa.png') }}" alt="Visa" loading="lazy"></span>
+                            <span class="ds-pay-pill"><img src="{{ asset('payments/mastercard.png') }}" alt="Mastercard" loading="lazy"></span>
+                            <span class="ds-pay-pill"><img src="{{ asset('payments/rupay.png') }}" alt="RuPay" loading="lazy"></span>
+                            <span class="ds-pay-pill"><img src="{{ asset('payments/upi.png') }}" alt="UPI" loading="lazy"></span>
+                            <span class="ds-pay-pill"><img src="{{ asset('payments/google-pay.png') }}" alt="Google Pay" loading="lazy"></span>
+                            <span class="ds-pay-pill"><img src="{{ asset('payments/phonepe.png') }}" alt="PhonePe" loading="lazy"></span>
+                            <span class="ds-pay-pill"><img src="{{ asset('payments/paytm.png') }}" alt="Paytm" loading="lazy"></span>
+                            <span class="ds-pay-cod">COD Available</span>
+                        </div>
                     @endif
                 </div>
             </div>
+        </div>
+
+        <!-- Bottom Carved Sandstone Arch Trim -->
+        <div class="ds-jpr-arch-border" aria-hidden="true">
+            <svg width="100%" height="18" preserveAspectRatio="none">
+                <defs>
+                    <pattern id="archTrimLive" width="26" height="18" patternUnits="userSpaceOnUse">
+                        <path d="M1,18 L1,9 Q13,1 25,9 L25,18" fill="none" stroke="rgba(232,207,136,0.45)" stroke-width="1.1"/>
+                    </pattern>
+                </defs>
+                <rect width="100%" height="18" fill="url(#archTrimLive)" />
+            </svg>
+        </div>
+        <div class="ds-photo-credit">
+            Hawa Mahal photograph by Prajeshdutta ·
+            <a href="https://commons.wikimedia.org/wiki/File:Hawa_Mahal_in_Jaipur,_India.jpg" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a> ·
+            <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> · Image darkened for this design.
         </div>
     </footer>
 
@@ -1320,6 +1470,12 @@
                 newsletterMessage: '',
                 newsletterCode: '',
                 newsletterError: null,
+                footerNewsletterEmail: '',
+                footerNewsletterSubmitting: false,
+                footerNewsletterSuccess: false,
+                footerNewsletterMessage: '',
+                footerNewsletterCode: '',
+                footerNewsletterError: null,
 
                 // Wishlist state
                 wishlist: [],
@@ -1551,25 +1707,27 @@
                     }
                 },
 
+                async _postNewsletter(email, consent, source) {
+                    const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+                    const res = await fetch('{{ url('/newsletter/subscribe') }}', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': token
+                        },
+                        body: JSON.stringify({ email, consent, source })
+                    });
+                    const data = await res.json();
+                    return { ok: res.ok && data.success, data };
+                },
+
                 async submitNewsletter() {
                     this.newsletterSubmitting = true;
                     this.newsletterError = null;
                     try {
-                        const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-                        const res = await fetch('{{ url('/newsletter/subscribe') }}', {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'Accept': 'application/json',
-                                'X-CSRF-TOKEN': token
-                            },
-                            body: JSON.stringify({
-                                email: this.newsletterEmail,
-                                consent: this.newsletterConsent
-                            })
-                        });
-                        const data = await res.json();
-                        if (res.ok && data.success) {
+                        const { ok, data } = await this._postNewsletter(this.newsletterEmail, this.newsletterConsent, 'POPUP');
+                        if (ok) {
                             this.newsletterSuccess = true;
                             this.newsletterMessage = data.message;
                             this.newsletterCode = data.code || 'WELCOME50';
@@ -1581,6 +1739,25 @@
                         this.newsletterError = 'An error occurred. Please try again.';
                     } finally {
                         this.newsletterSubmitting = false;
+                    }
+                },
+
+                async submitFooterNewsletter() {
+                    this.footerNewsletterSubmitting = true;
+                    this.footerNewsletterError = null;
+                    try {
+                        const { ok, data } = await this._postNewsletter(this.footerNewsletterEmail, true, 'FOOTER');
+                        if (ok) {
+                            this.footerNewsletterSuccess = true;
+                            this.footerNewsletterMessage = data.message;
+                            this.footerNewsletterCode = data.code || 'WELCOME50';
+                        } else {
+                            this.footerNewsletterError = data.message || 'Please enter a valid email address.';
+                        }
+                    } catch (e) {
+                        this.footerNewsletterError = 'Unable to subscribe right now. Please try again.';
+                    } finally {
+                        this.footerNewsletterSubmitting = false;
                     }
                 }
             };

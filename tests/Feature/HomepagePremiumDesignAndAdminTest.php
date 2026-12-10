@@ -221,4 +221,22 @@ class HomepagePremiumDesignAndAdminTest extends TestCase
             \Illuminate\Support\Facades\Storage::disk('public')->delete('media/' . $banner->mobile_storage_key);
         }
     }
+
+    public function test_jaipur_heritage_footer_uses_server_image_and_preserves_links_and_newsletter(): void
+    {
+        $this->assertFileExists(public_path('images/heritage/hawa-mahal-footer.webp'));
+
+        $res = $this->get('/');
+        $res->assertStatus(200);
+        $res->assertSee('ds-jpr-footer', false);
+        $res->assertSee('images/heritage/hawa-mahal-footer.webp', false);
+        $res->assertDontSee('upload.wikimedia.org', false);
+        $res->assertDontSee('thumb.wikimedia.org', false);
+        $res->assertSee('Handcrafted in Jaipur, Rajasthan', false);
+        $res->assertSee('Jaipur Provenance', false);
+        $res->assertSee('Jaipur Concierge', false);
+        $res->assertSee('ds-jpr-mobile-accordions', false);
+        $res->assertSee('CC BY-SA 4.0', false);
+    }
 }
+
