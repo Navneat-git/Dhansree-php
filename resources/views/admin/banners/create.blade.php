@@ -105,7 +105,7 @@
                 <!-- Desktop Image -->
                 <div class="space-y-2">
                     <label class="block text-xs font-semibold text-slate-700">
-                        Desktop Image (Recommended: 1920x600 px)
+                        Desktop Image (Recommended: 2172&times;724 px, 3:1 ratio &bull; PNG/JPG auto-converts to WebP)
                     </label>
                     <input type="file"
                            name="desktop_image"
@@ -124,7 +124,7 @@
                 <!-- Mobile Image -->
                 <div class="space-y-2">
                     <label class="block text-xs font-semibold text-slate-700">
-                        Mobile Image (Recommended: 750x750 or 750x900 px)
+                        Mobile Image (Recommended: 1122&times;1402 px, 4:5 portrait &bull; PNG/JPG auto-converts to WebP)
                     </label>
                     <input type="file"
                            name="mobile_image"

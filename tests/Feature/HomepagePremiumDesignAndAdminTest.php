@@ -171,4 +171,54 @@ class HomepagePremiumDesignAndAdminTest extends TestCase
             }
         }
     }
+
+    public function test_banner_upload_automatically_converts_png_and_jpg_to_webp(): void
+    {
+        $desktopTmp = tempnam(sys_get_temp_dir(), 'banner_d_') . '.png';
+        $imD = imagecreatetruecolor(2172, 724);
+        imagepng($imD, $desktopTmp);
+        imagedestroy($imD);
+
+        $mobileTmp = tempnam(sys_get_temp_dir(), 'banner_m_') . '.jpg';
+        $imM = imagecreatetruecolor(1122, 1402);
+        imagejpeg($imM, $mobileTmp, 90);
+        imagedestroy($imM);
+
+        $desktopFile = new \Illuminate\Http\UploadedFile($desktopTmp, 'hero-desktop.png', 'image/png', null, true);
+        $mobileFile = new \Illuminate\Http\UploadedFile($mobileTmp, 'hero-mobile.jpg', 'image/jpeg', null, true);
+
+        $res = $this->withUnencryptedCookie('dhansree_admin_session', $this->adminSessionToken)
+            ->post('/admin/banners', [
+                'title' => 'WebP Auto Banner Test',
+                'eyebrow' => 'New Season',
+                'link_path' => '/kurta-set',
+                'cta_label' => 'Shop Now',
+                'word_mode' => 'ON_PICTURE',
+                'desktop_image' => $desktopFile,
+                'mobile_image' => $mobileFile,
+                'is_active' => 1,
+                'position' => 99,
+            ]);
+
+        @unlink($desktopTmp);
+        @unlink($mobileTmp);
+
+        $res->assertRedirect(route('admin.banners.index'));
+
+        $banner = \App\Models\HomepageBanner::where('title', 'WebP Auto Banner Test')->latest('id')->first();
+        $this->assertNotNull($banner);
+        $this->assertStringEndsWith('.webp', (string) $banner->image_storage_key);
+        $this->assertStringEndsWith('.webp', (string) $banner->mobile_storage_key);
+        $this->assertSame(2172, $banner->image_width);
+        $this->assertSame(724, $banner->image_height);
+        $this->assertSame(1122, $banner->mobile_width);
+        $this->assertSame(1402, $banner->mobile_height);
+
+        if ($banner->image_storage_key) {
+            \Illuminate\Support\Facades\Storage::disk('public')->delete('media/' . $banner->image_storage_key);
+        }
+        if ($banner->mobile_storage_key) {
+            \Illuminate\Support\Facades\Storage::disk('public')->delete('media/' . $banner->mobile_storage_key);
+        }
+    }
 }

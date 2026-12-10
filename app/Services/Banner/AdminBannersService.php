@@ -193,6 +193,12 @@ class AdminBannersService
         );
     }
 
+    public function __construct(
+        protected ?\App\Services\Catalog\ImageProcessor $imageProcessor = null
+    ) {
+        $this->imageProcessor = $this->imageProcessor ?? new \App\Services\Catalog\ImageProcessor();
+    }
+
     /**
      * Validate data and process images according to check constraints.
      */
@@ -240,32 +246,19 @@ class AdminBannersService
         $position = isset($data['position']) ? max(0, (int) $data['position']) : 0;
         $isActive = isset($data['is_active']) ? (bool) $data['is_active'] : true;
 
-        // Process Desktop Image
+        // Process Desktop Image (auto-converted to WebP)
         $imageStorageKey = $existing?->image_storage_key;
         $imageAltText = !empty($data['image_alt_text']) ? trim((string) $data['image_alt_text']) : $existing?->image_alt_text;
         $imageWidth = $existing?->image_width;
         $imageHeight = $existing?->image_height;
 
         if ($desktopImage) {
-            $key = 'banners/' . Str::uuid() . '.' . ($desktopImage->getClientOriginalExtension() ?: 'webp');
-            Storage::disk('public')->putFileAs('media/banners', $desktopImage, basename($key));
-
-            $extraDir = config('store.media_local_directory') ?: (is_dir('/home/dhansree/files/ds-assets/ds-web') ? '/home/dhansree/files/ds-assets/ds-web' : null);
-            if ($extraDir) {
-                $targetFile = rtrim($extraDir, '/') . '/' . ltrim($key, '/');
-                $targetDir = dirname($targetFile);
-                if (!is_dir($targetDir)) {
-                    @mkdir($targetDir, 0775, true);
-                }
-                @file_put_contents($targetFile, file_get_contents($desktopImage->getRealPath()));
-            }
-            
-            $imageStorageKey = $key;
-            $dimensions = @getimagesize($desktopImage->getRealPath());
-            $imageWidth = $dimensions ? $dimensions[0] : 1920;
-            $imageHeight = $dimensions ? $dimensions[1] : 600;
+            $stored = $this->storeBannerImage($desktopImage, '');
+            $imageStorageKey = $stored['key'];
+            $imageWidth = $stored['width'] ?: 2172;
+            $imageHeight = $stored['height'] ?: 724;
             if (!$imageAltText) {
-                $imageAltText = $data['title'] ?? 'Dhansree Promotional Banner';
+                $imageAltText = $data['title'] ?? 'Dhansree™ Promotional Banner';
             }
         }
 
@@ -275,37 +268,24 @@ class AdminBannersService
             $imageWidth = null;
             $imageHeight = null;
         } elseif ($imageAltText === null || $imageWidth === null || $imageHeight === null) {
-            $imageAltText = $imageAltText ?: ($data['title'] ?? 'Dhansree Banner');
-            $imageWidth = $imageWidth ?: 1920;
-            $imageHeight = $imageHeight ?: 600;
+            $imageAltText = $imageAltText ?: ($data['title'] ?? 'Dhansree™ Banner');
+            $imageWidth = $imageWidth ?: 2172;
+            $imageHeight = $imageHeight ?: 724;
         }
 
-        // Process Mobile Image
+        // Process Mobile Image (auto-converted to WebP)
         $mobileStorageKey = $existing?->mobile_storage_key;
         $mobileAltText = !empty($data['mobile_alt_text']) ? trim((string) $data['mobile_alt_text']) : $existing?->mobile_alt_text;
         $mobileWidth = $existing?->mobile_width;
         $mobileHeight = $existing?->mobile_height;
 
         if ($mobileImage) {
-            $mKey = 'banners/mobile_' . Str::uuid() . '.' . ($mobileImage->getClientOriginalExtension() ?: 'webp');
-            Storage::disk('public')->putFileAs('media/banners', $mobileImage, basename($mKey));
-
-            $extraDir = config('store.media_local_directory') ?: (is_dir('/home/dhansree/files/ds-assets/ds-web') ? '/home/dhansree/files/ds-assets/ds-web' : null);
-            if ($extraDir) {
-                $targetFile = rtrim($extraDir, '/') . '/' . ltrim($mKey, '/');
-                $targetDir = dirname($targetFile);
-                if (!is_dir($targetDir)) {
-                    @mkdir($targetDir, 0775, true);
-                }
-                @file_put_contents($targetFile, file_get_contents($mobileImage->getRealPath()));
-            }
-
-            $mobileStorageKey = $mKey;
-            $mDimensions = @getimagesize($mobileImage->getRealPath());
-            $mobileWidth = $mDimensions ? $mDimensions[0] : 750;
-            $mobileHeight = $mDimensions ? $mDimensions[1] : 750;
+            $storedMobile = $this->storeBannerImage($mobileImage, 'mobile_');
+            $mobileStorageKey = $storedMobile['key'];
+            $mobileWidth = $storedMobile['width'] ?: 1122;
+            $mobileHeight = $storedMobile['height'] ?: 1402;
             if (!$mobileAltText) {
-                $mobileAltText = $data['title'] ?? 'Dhansree Mobile Banner';
+                $mobileAltText = $data['title'] ?? 'Dhansree™ Mobile Banner';
             }
         }
 
@@ -315,9 +295,9 @@ class AdminBannersService
             $mobileWidth = null;
             $mobileHeight = null;
         } elseif ($mobileAltText === null || $mobileWidth === null || $mobileHeight === null) {
-            $mobileAltText = $mobileAltText ?: ($data['title'] ?? 'Dhansree Mobile Banner');
-            $mobileWidth = $mobileWidth ?: 750;
-            $mobileHeight = $mobileHeight ?: 750;
+            $mobileAltText = $mobileAltText ?: ($data['title'] ?? 'Dhansree™ Mobile Banner');
+            $mobileWidth = $mobileWidth ?: 1122;
+            $mobileHeight = $mobileHeight ?: 1402;
         }
 
         return [
@@ -340,6 +320,50 @@ class AdminBannersService
             'ends_at' => $endsAt,
             'is_active' => $isActive,
             'position' => $position,
+        ];
+    }
+
+    /**
+     * Convert uploaded banner image to WebP (with fallback for exotic formats) and store locally + CDN mirror.
+     *
+     * @return array{key: string, width: ?int, height: ?int}
+     */
+    private function storeBannerImage(UploadedFile $file, string $prefix): array
+    {
+        $ext = 'webp';
+        $width = null;
+        $height = null;
+
+        try {
+            $processed = $this->imageProcessor->process($file, 88, 2400);
+            $bytes = $processed['data'];
+            $width = $processed['width'];
+            $height = $processed['height'];
+        } catch (\Throwable $e) {
+            $ext = $file->getClientOriginalExtension() ?: 'webp';
+            $bytes = file_get_contents($file->getRealPath());
+            $dims = @getimagesize($file->getRealPath());
+            $width = $dims ? $dims[0] : null;
+            $height = $dims ? $dims[1] : null;
+        }
+
+        $key = 'banners/' . $prefix . Str::uuid() . '.' . $ext;
+        Storage::disk('public')->put('media/' . $key, $bytes);
+
+        $extraDir = config('store.media_local_directory') ?: (is_dir('/home/dhansree/files/ds-assets/ds-web') ? '/home/dhansree/files/ds-assets/ds-web' : null);
+        if ($extraDir) {
+            $targetFile = rtrim($extraDir, '/') . '/' . ltrim($key, '/');
+            $targetDir = dirname($targetFile);
+            if (!is_dir($targetDir)) {
+                @mkdir($targetDir, 0775, true);
+            }
+            @file_put_contents($targetFile, $bytes);
+        }
+
+        return [
+            'key' => $key,
+            'width' => $width,
+            'height' => $height,
         ];
     }
 }

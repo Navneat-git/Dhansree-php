@@ -42,7 +42,7 @@ class ImageProcessor
      * @param UploadedFile|string $file
      * @return array{data: string, width: int, height: int, byteSize: int, contentType: string}
      */
-    public function process(UploadedFile|string $file): array
+    public function process(UploadedFile|string $file, int $quality = 85, int $maxSide = self::MAX_OUTPUT_SIDE): array
     {
         if ($file instanceof UploadedFile) {
             $bytes = file_get_contents($file->getRealPath());
@@ -81,8 +81,16 @@ class ImageProcessor
             );
         }
 
-        // Load image resource
+        // Load image resource (support AVIF via temp file if GD provides imagecreatefromavif)
         $source = @imagecreatefromstring($bytes);
+        if ($source === false && $type === 'avif' && function_exists('imagecreatefromavif')) {
+            $tmpAvif = tempnam(sys_get_temp_dir(), 'avif_');
+            if ($tmpAvif !== false) {
+                file_put_contents($tmpAvif, $bytes);
+                $source = @imagecreatefromavif($tmpAvif);
+                @unlink($tmpAvif);
+            }
+        }
         if ($source === false) {
             throw new RuntimeException('Failed to decode image.');
         }
@@ -92,8 +100,8 @@ class ImageProcessor
         $targetHeight = $origHeight;
 
         $longest = max($origWidth, $origHeight);
-        if ($longest > self::MAX_OUTPUT_SIDE) {
-            $ratio = self::MAX_OUTPUT_SIDE / $longest;
+        if ($longest > $maxSide) {
+            $ratio = $maxSide / $longest;
             $targetWidth = (int) round($origWidth * $ratio);
             $targetHeight = (int) round($origHeight * $ratio);
         }
@@ -123,9 +131,9 @@ class ImageProcessor
 
         imagedestroy($source);
 
-        // Encode as WebP with quality 85
+        // Encode as WebP
         ob_start();
-        $success = imagewebp($target, null, 85);
+        $success = imagewebp($target, null, $quality);
         $webpData = ob_get_clean();
         imagedestroy($target);
 

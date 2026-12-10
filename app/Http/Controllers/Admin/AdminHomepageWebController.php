@@ -326,10 +326,17 @@ class AdminHomepageWebController extends Controller
 
     private function storeUploadedMedia(\Illuminate\Http\UploadedFile $file, string $subDir): string
     {
-        $ext = $file->getClientOriginalExtension() ?: 'webp';
+        try {
+            $processed = app(\App\Services\Catalog\ImageProcessor::class)->process($file, 86, 2400);
+            $content = $processed['data'];
+            $ext = 'webp';
+        } catch (\Throwable $e) {
+            $content = file_get_contents($file->getRealPath());
+            $ext = $file->getClientOriginalExtension() ?: 'webp';
+        }
+
         $filename = (string) Str::uuid() . '.' . $ext;
         $storageKey = trim($subDir, '/') . '/' . $filename;
-        $content = file_get_contents($file->getRealPath());
 
         Storage::disk('public')->put('media/' . $storageKey, $content);
 

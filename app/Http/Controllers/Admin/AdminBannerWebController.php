@@ -233,12 +233,24 @@ class AdminBannerWebController extends Controller
         ]);
 
         $settings = StoreSettings::current();
+        $processor = app(\App\Services\Catalog\ImageProcessor::class);
+
+        $storePromoUpload = static function (\Illuminate\Http\UploadedFile $file, string $prefix) use ($processor): string {
+            try {
+                $processed = $processor->process($file, 88, 2400);
+                $bytes = $processed['data'];
+                $ext = 'webp';
+            } catch (\Throwable $e) {
+                $bytes = file_get_contents($file->getRealPath());
+                $ext = $file->getClientOriginalExtension() ?: 'webp';
+            }
+            $filename = $prefix . Str::random(10) . '.' . $ext;
+            Storage::disk('public')->put('media/promos/' . $filename, $bytes);
+            return asset('storage/media/promos/' . $filename);
+        };
 
         if ($request->hasFile('home_hero_image_file')) {
-            $file = $request->file('home_hero_image_file');
-            $filename = 'home_hero_' . Str::random(10) . '.' . $file->getClientOriginalExtension();
-            Storage::disk('public')->putFileAs('media/promos', $file, $filename);
-            $settings->home_hero_image_url = asset('storage/media/promos/' . $filename);
+            $settings->home_hero_image_url = $storePromoUpload($request->file('home_hero_image_file'), 'home_hero_');
         } elseif ($request->filled('home_hero_image_url')) {
             $settings->home_hero_image_url = trim((string) $request->input('home_hero_image_url'));
         } elseif ($request->boolean('home_hero_image_clear')) {
@@ -246,10 +258,7 @@ class AdminBannerWebController extends Controller
         }
 
         if ($request->hasFile('smart_living_promo_image_file')) {
-            $file = $request->file('smart_living_promo_image_file');
-            $filename = 'smart_living_promo_' . Str::random(10) . '.' . $file->getClientOriginalExtension();
-            Storage::disk('public')->putFileAs('media/promos', $file, $filename);
-            $settings->smart_living_promo_image_url = asset('storage/media/promos/' . $filename);
+            $settings->smart_living_promo_image_url = $storePromoUpload($request->file('smart_living_promo_image_file'), 'smart_living_promo_');
         } elseif ($request->filled('smart_living_promo_image_url')) {
             $settings->smart_living_promo_image_url = trim((string) $request->input('smart_living_promo_image_url'));
         } elseif ($request->boolean('smart_living_promo_clear')) {

@@ -157,11 +157,13 @@
         padding-bottom: clamp(36px, 4.5vw, 68px);
     }
     .ds-hero-stage {
-        height: clamp(440px, 70vh, 720px);
+        aspect-ratio: 4 / 5;
+        width: 100%;
     }
-    @media (max-width: 639px) {
+    @media (min-width: 640px) {
         .ds-hero-stage {
-            height: 490px;
+            aspect-ratio: 3 / 1;
+            max-height: 760px;
         }
     }
     .ds-story-ring {
@@ -244,8 +246,8 @@
                                         <source media="(max-width: 639px)" srcset="{{ $b->mobile_image_url }}">
                                     @endif
                                     <img src="{{ $b->image_url }}"
-                                         alt="{{ $b->image_alt_text ?? ($bTitle ?: 'Dhansree Festive Collection') }}"
-                                         class="w-full h-full object-cover object-[center_20%]"
+                                         alt="{{ $b->image_alt_text ?? ($bTitle ?: 'Dhansree™ Festive Collection') }}"
+                                         class="w-full h-full object-cover object-center"
                                          loading="{{ $idx === 0 ? 'eager' : 'lazy' }}"
                                          fetchpriority="{{ $idx === 0 ? 'high' : 'auto' }}">
                                 </picture>
@@ -260,10 +262,10 @@
                                     <div aria-hidden="true" class="absolute inset-0 bg-gradient-to-t sm:bg-gradient-to-r from-[#faf5ed]/85 via-[#faf5ed]/40 to-transparent pointer-events-none"></div>
                                 @endif
 
-                                <div class="relative z-10 h-full flex items-end sm:items-center px-5 pb-12 sm:pb-0 sm:px-[clamp(24px,6vw,96px)]">
-                                    <div class="max-w-xl {{ $light ? 'text-white' : 'text-[#240a0e]' }} text-center sm:text-left mx-auto sm:mx-0">
+                                <div class="relative z-10 h-full flex items-end sm:items-center px-5 pb-10 sm:pb-0 sm:px-[clamp(24px,5.5vw,92px)]">
+                                    <div class="max-w-lg lg:max-w-xl {{ $light ? 'text-white' : 'text-[#240a0e]' }} text-center sm:text-left mx-auto sm:mx-0">
                                         @if($bEyebrow)
-                                            <span class="inline-block text-[10px] sm:text-[11px] font-bold tracking-[0.22em] uppercase mb-2 sm:mb-3 {{ $light ? 'text-[#f0d095]' : 'text-maroon-800 bg-white/85 px-3 py-1 rounded-full border border-gold-400/50' }}">
+                                            <span class="inline-block text-[9.5px] sm:text-[10px] lg:text-[11px] font-bold tracking-[0.2em] uppercase mb-1.5 sm:mb-2.5 {{ $light ? 'text-[#f0d095]' : 'text-maroon-800 bg-white/85 px-3 py-0.5 rounded-full border border-gold-400/50' }}">
                                                 {{ $bEyebrow }}
                                             </span>
                                         @endif
@@ -274,13 +276,13 @@
                                                     ? preg_replace('/\*(.*?)\*/', '<em class="italic font-semibold ' . ($light ? 'text-[#f6dfb3]' : 'text-maroon-800') . '">$1</em>', e($bTitle))
                                                     : e($bTitle);
                                             @endphp
-                                            <{{ $bannerHeadingTag }} class="font-serif text-3xl sm:text-5xl lg:text-6xl font-medium leading-[1.06] mb-3 sm:mb-4">
+                                            <{{ $bannerHeadingTag }} class="font-serif text-3xl sm:text-2xl md:text-4xl lg:text-5xl xl:text-[54px] font-medium leading-[1.06] mb-2.5 sm:mb-3">
                                                 {!! $renderedTitle !!}
                                             </{{ $bannerHeadingTag }}>
                                         @endif
 
                                         @if($bSubtitle)
-                                            <p class="hidden sm:block text-sm lg:text-[15px] leading-relaxed mb-6 max-w-md {{ $light ? 'text-white/90' : 'text-[#2e0b10]/85' }}">
+                                            <p class="hidden md:block text-xs lg:text-sm xl:text-[15px] leading-relaxed mb-4 lg:mb-6 max-w-md {{ $light ? 'text-white/90' : 'text-[#2e0b10]/85' }}">
                                                 {{ $bSubtitle }}
                                             </p>
                                         @endif
