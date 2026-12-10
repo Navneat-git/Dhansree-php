@@ -17,6 +17,7 @@ use App\Models\Shipment;
 use App\Models\StoreSettings;
 use App\Services\Orders\OrderFulfillmentService;
 use App\Services\Shipping\DelhiveryService;
+use App\Services\Shipping\PdfLabelA4Imposer;
 use App\Services\Shipping\ShiprocketService;
 use App\Support\Commerce\IndianStates;
 use Illuminate\Http\RedirectResponse;
@@ -404,15 +405,19 @@ class AdminOrderWebController extends Controller
 
     /**
      * Download or view courier shipping label PDF.
+     * Supports ?slot=top-left (default), top-right, bottom-left, bottom-right, or 4r.
      */
-    public function downloadShippingLabel(Order $order, Shipment $shipment): \Symfony\Component\HttpFoundation\Response
+    public function downloadShippingLabel(Request $request, Order $order, Shipment $shipment): \Symfony\Component\HttpFoundation\Response
     {
         if ($shipment->provider === 'delhivery') {
-            $label = $this->delhiveryService->getShippingLabel($shipment->awb);
+            $slot = PdfLabelA4Imposer::normalizeSlot($request->query('slot'));
+            $label = $this->delhiveryService->getShippingLabel($shipment->awb, '4R');
             if (!empty($label['pdf'])) {
-                return response($label['pdf'], 200, [
+                $pdfBytes = PdfLabelA4Imposer::placeOnA4Slot($label['pdf'], $slot);
+
+                return response($pdfBytes, 200, [
                     'Content-Type' => 'application/pdf',
-                    'Content-Disposition' => "inline; filename=\"delhivery-label-{$shipment->awb}.pdf\"",
+                    'Content-Disposition' => "inline; filename=\"delhivery-label-{$shipment->awb}-{$slot}.pdf\"",
                 ]);
             }
 

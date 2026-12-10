@@ -506,11 +506,21 @@
                                             <svg class="size-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
                                         </a>
 
-                                        <a href="{{ route('admin.orders.shipment.label', ['order' => $order, 'shipment' => $activeShipment]) }}" target="_blank"
-                                           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs transition-colors">
-                                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-                                            Print Shipping Label (PDF)
-                                        </a>
+                                        <div class="inline-flex flex-wrap items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 p-0.5">
+                                            <a href="{{ route('admin.orders.shipment.label', ['order' => $order, 'shipment' => $activeShipment, 'slot' => 'top-left']) }}" target="_blank"
+                                               class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs transition-colors"
+                                               title="Print on A4 4-Label Sheet (Top-Left Quadrant)">
+                                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                                                Print Label (A4)
+                                            </a>
+                                            @foreach(['top-left' => 'TL', 'top-right' => 'TR', 'bottom-left' => 'BL', 'bottom-right' => 'BR', '4r' => '4×6'] as $slotKey => $slotLabel)
+                                                <a href="{{ route('admin.orders.shipment.label', ['order' => $order, 'shipment' => $activeShipment, 'slot' => $slotKey]) }}" target="_blank"
+                                                   class="px-2 py-1 rounded-md text-[11px] font-bold transition-colors {{ $slotKey === 'top-left' ? 'bg-blue-100 text-blue-800 hover:bg-blue-200' : 'bg-white text-slate-700 hover:bg-blue-100 hover:text-blue-800' }} border border-blue-200/70"
+                                                   title="Print on {{ $slotKey === '4r' ? '4×6 Thermal Label' : ucwords(str_replace('-', ' ', $slotKey)) . ' of A4 4-Label Sheet' }}">
+                                                    {{ $slotLabel }}
+                                                </a>
+                                            @endforeach
+                                        </div>
                                     @endif
 
                                     <button type="button" @click="delhiveryPickupModalOpen = true"

@@ -128,10 +128,19 @@
                             <td class="py-3.5 px-4 text-right">
                                 <div class="inline-flex items-center gap-1.5">
                                     @if($shipment->awb && $shipment->provider === 'delhivery' && $shipment->order)
-                                        <a href="{{ route('admin.orders.shipment.label', ['order' => $shipment->order, 'shipment' => $shipment]) }}" target="_blank"
-                                           class="px-2 py-1 rounded border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-[11px] shadow-2xs transition-colors" title="Print Shipping Label PDF">
-                                            PDF Label
-                                        </a>
+                                        <span class="inline-flex items-center gap-0.5 rounded border border-blue-200 bg-blue-50/80 p-0.5">
+                                            <a href="{{ route('admin.orders.shipment.label', ['order' => $shipment->order, 'shipment' => $shipment, 'slot' => 'top-left']) }}" target="_blank"
+                                               class="px-1.5 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] transition-colors" title="Print Shipping Label on A4 Top-Left">
+                                                Label
+                                            </a>
+                                            @foreach(['top-left' => 'TL', 'top-right' => 'TR', 'bottom-left' => 'BL', 'bottom-right' => 'BR'] as $slotKey => $slotLabel)
+                                                <a href="{{ route('admin.orders.shipment.label', ['order' => $shipment->order, 'shipment' => $shipment, 'slot' => $slotKey]) }}" target="_blank"
+                                                   class="px-1.5 py-0.5 rounded text-[10px] font-bold text-blue-700 hover:bg-blue-100 transition-colors"
+                                                   title="Print on {{ ucwords(str_replace('-', ' ', $slotKey)) }} quadrant of A4 sheet">
+                                                    {{ $slotLabel }}
+                                                </a>
+                                            @endforeach
+                                        </span>
                                     @endif
                                     @if($shipment->order)
                                         <a href="{{ route('admin.orders.show', $shipment->order) }}"

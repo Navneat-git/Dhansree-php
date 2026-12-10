@@ -427,6 +427,88 @@ class DelhiveryShippingTest extends TestCase
         $shipment->refresh();
         $this->assertNotNull($shipment->last_synced_at);
     }
+
+    public function test_pdf_label_a4_imposer_places_4r_label_in_requested_a4_quadrant(): void
+    {
+        $samplePdf = $this->buildMinimal4RPdf();
+
+        $topLeft = \App\Services\Shipping\PdfLabelA4Imposer::placeOnA4Slot($samplePdf, 'top-left');
+        $this->assertStringContainsString('/MediaBox [ 0 0 595.28 841.89 ]', $topLeft);
+        // Top-left: tx ~ 13.84, ty ~ 428.95 (upper-left A4 quadrant)
+        $this->assertMatchesRegularExpression('/q 0\.93\d+ 0 0 0\.93\d+ 13\.\d+ 428\.\d+ cm/', $topLeft);
+
+        $topRight = \App\Services\Shipping\PdfLabelA4Imposer::placeOnA4Slot($samplePdf, 'top-right');
+        // Top-right: tx ~ 311.48, ty ~ 428.95 (upper-right A4 quadrant)
+        $this->assertMatchesRegularExpression('/q 0\.93\d+ 0 0 0\.93\d+ 311\.\d+ 428\.\d+ cm/', $topRight);
+
+        $bottomLeft = \App\Services\Shipping\PdfLabelA4Imposer::placeOnA4Slot($samplePdf, 'bottom-left');
+        // Bottom-left: tx ~ 13.84, ty = 8.0000
+        $this->assertMatchesRegularExpression('/q 0\.93\d+ 0 0 0\.93\d+ 13\.\d+ 8\.\d+ cm/', $bottomLeft);
+
+        $bottomRight = \App\Services\Shipping\PdfLabelA4Imposer::placeOnA4Slot($samplePdf, 'bottom-right');
+        // Bottom-right: tx ~ 311.48, ty = 8.0000
+        $this->assertMatchesRegularExpression('/q 0\.93\d+ 0 0 0\.93\d+ 311\.\d+ 8\.\d+ cm/', $bottomRight);
+
+        $raw4r = \App\Services\Shipping\PdfLabelA4Imposer::placeOnA4Slot($samplePdf, '4r');
+        $this->assertSame($samplePdf, $raw4r);
+    }
+
+    public function test_admin_label_endpoint_defaults_to_a4_top_left_and_renders_slot_controls(): void
+    {
+        $order = $this->createOrder();
+        $shipment = $this->createTestShipment($order, ['status' => ShipmentStatus::AWB_ASSIGNED]);
+
+        $samplePdf = $this->buildMinimal4RPdf();
+        $mockService = \Mockery::mock(DelhiveryService::class)->makePartial();
+        $mockService->shouldReceive('getShippingLabel')
+            ->with($shipment->awb, '4R')
+            ->andReturn(['pdf' => $samplePdf, 'url' => null]);
+        $this->app->instance(DelhiveryService::class, $mockService);
+
+        $defaultRes = $this->asAdmin()->get("/admin/orders/{$order->id}/shipments/{$shipment->id}/label");
+        $defaultRes->assertStatus(200);
+        $defaultRes->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringContainsString("delhivery-label-{$shipment->awb}-top-left.pdf", (string) $defaultRes->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('/MediaBox [ 0 0 595.28 841.89 ]', $defaultRes->getContent());
+
+        $rightRes = $this->asAdmin()->get("/admin/orders/{$order->id}/shipments/{$shipment->id}/label?slot=top-right");
+        $rightRes->assertStatus(200);
+        $this->assertStringContainsString("delhivery-label-{$shipment->awb}-top-right.pdf", (string) $rightRes->headers->get('Content-Disposition'));
+        $this->assertMatchesRegularExpression('/q 0\.93\d+ 0 0 0\.93\d+ 311\.\d+ 428\.\d+ cm/', $rightRes->getContent());
+
+        $orderPage = $this->asAdmin()->get("/admin/orders/{$order->id}");
+        $orderPage->assertStatus(200);
+        $orderPage->assertSee('slot=top-left', false);
+        $orderPage->assertSee('slot=top-right', false);
+        $orderPage->assertSee('slot=bottom-left', false);
+        $orderPage->assertSee('slot=bottom-right', false);
+    }
+
+    private function buildMinimal4RPdf(): string
+    {
+        $objects = [
+            1 => "<< /Type /Catalog /Pages 2 0 R >>",
+            2 => "<< /Type /Pages /MediaBox [ 0 0 288.00 432.00 ] /Count 1 /Kids [ 3 0 R ] >>",
+            3 => "<< /Type /Page /Parent 2 0 R /Resources << >> /Contents 4 0 R >>",
+            4 => "<< /Length 12 >>\nstream\n0 0 10 10 re\nendstream",
+        ];
+
+        $pdf = "%PDF-1.4\n";
+        $offsets = [];
+        foreach ($objects as $id => $body) {
+            $offsets[$id] = strlen($pdf);
+            $pdf .= "{$id} 0 obj\n{$body}\nendobj\n";
+        }
+        $xrefPos = strlen($pdf);
+        $pdf .= "xref\n0 5\n0000000000 65535 f \n";
+        foreach ($offsets as $pos) {
+            $pdf .= sprintf("%010d 00000 n \n", $pos);
+        }
+        $pdf .= "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{$xrefPos}\n%%EOF\n";
+
+        return $pdf;
+    }
 }
+
 
 

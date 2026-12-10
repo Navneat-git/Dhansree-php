@@ -580,7 +580,7 @@ class DelhiveryService
      *
      * @return array{pdf: string|null, url: string|null}
      */
-    public function getShippingLabel(string $waybill): array
+    public function getShippingLabel(string $waybill, string $pdfSize = '4R'): array
     {
         if ($this->isMock()) {
             return [
@@ -590,15 +590,20 @@ class DelhiveryService
         }
 
         try {
+            $query = [
+                'wbns' => trim($waybill),
+                'pdf' => 'true',
+            ];
+            if ($pdfSize !== '') {
+                $query['pdf_size'] = $pdfSize;
+            }
+
             $response = Http::withHeaders([
                 'Authorization' => 'Token ' . $this->apiToken,
                 'Accept' => 'application/json, application/pdf',
             ])
             ->timeout(20)
-            ->get($this->apiBaseUrl . '/api/p/packing_slip', [
-                'wbns' => trim($waybill),
-                'pdf' => 'true',
-            ]);
+            ->get($this->apiBaseUrl . '/api/p/packing_slip', $query);
 
             if (!$response->successful()) {
                 Log::warning('Delhivery shipping label fetch failed', [
@@ -641,9 +646,9 @@ class DelhiveryService
     /**
      * Backward-compatible helper to get raw PDF bytes.
      */
-    public function getShippingLabelPdf(string $waybill): ?string
+    public function getShippingLabelPdf(string $waybill, string $pdfSize = '4R'): ?string
     {
-        $label = $this->getShippingLabel($waybill);
+        $label = $this->getShippingLabel($waybill, $pdfSize);
         return $label['pdf'];
     }
 
