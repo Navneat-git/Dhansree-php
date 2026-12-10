@@ -354,65 +354,152 @@
     </div>
     @endif
 
-    <!-- Main Navigation Header (Two distinct rows on wide screens) -->
+    <!-- Main Navigation Header (Left Prominent Logo™, Centered Mega Menu, Right Utilities) -->
     <header class="sticky top-0 z-40 bg-ivory/95 backdrop-blur-md border-b border-light-gold/60 transition-shadow duration-300"
-            :class="{ 'shadow-sm': scrolled }">
-        
-        <!-- Top Row: Brand Logo Lockup, Centered Search Bar, Account & Cart -->
-        <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 w-full max-w-full">
-            <div class="flex h-16 sm:h-20 items-center justify-between gap-1.5 sm:gap-3 lg:grid lg:grid-cols-[1fr_auto_1fr] w-full">
+            :class="{ 'shadow-sm': scrolled }"
+            x-data="{ activeMega: null }">
 
-                <!-- Column 1: Mobile Hamburger + Official Brand Logo Lockup -->
-                <div class="flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0">
-                    <!-- Mobile hamburger -->
+        <div class="w-full px-3 sm:px-6 lg:px-8 xl:px-12 relative">
+            <div class="flex h-16 sm:h-[74px] items-center justify-between gap-2 lg:grid lg:grid-cols-[auto_1fr_auto] lg:gap-4 xl:gap-8 w-full">
+
+                <!-- Column 1 (Left): Mobile Hamburger + Prominent Brand Logo with ™ -->
+                <div class="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
                     <button type="button"
                             @click="mobileNavOpen = true"
-                            class="lg:hidden p-1.5 sm:p-2 -ml-1 text-rich-black hover:text-maroon-800 focus:outline-none shrink-0"
+                            class="lg:hidden p-1.5 -ml-1 text-rich-black hover:text-maroon-800 focus:outline-none shrink-0"
                             aria-label="Open mobile menu">
                         <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/>
                         </svg>
                     </button>
 
-                    <!-- Professional Brand Lockup -->
-                    <a href="{{ url('/') }}" class="flex items-center gap-1.5 sm:gap-3 group py-1 min-w-0" aria-label="Dhansree Home">
-                        <!-- High-res Monogram Emblem -->
-                        <div class="relative size-8 sm:size-10 rounded-full bg-gradient-to-br from-maroon-800 to-maroon-950 p-0.5 shadow-xs ring-1 ring-gold-400/50 group-hover:ring-gold-400 transition-all flex items-center justify-center shrink-0">
-                            <span class="font-serif text-lg sm:text-2xl font-bold text-gold-300 select-none tracking-tighter">d</span>
-                        </div>
-                        <div class="flex flex-col min-w-0">
-                            <span class="font-serif text-lg sm:text-2xl lg:text-[1.65rem] font-bold tracking-[0.12em] sm:tracking-[0.18em] text-maroon-900 group-hover:text-maroon-800 transition-colors uppercase leading-none truncate">
-                                DHANSREE
-                            </span>
-                            <span class="text-[0.5rem] sm:text-[0.625rem] tracking-[0.18em] sm:tracking-[0.25em] font-sans font-semibold text-gold-600 uppercase mt-0.5 leading-none truncate">
-                                ETHNIC ELEGANCE
-                            </span>
-                        </div>
+                    <a href="{{ url('/') }}" class="inline-flex items-start group py-1 shrink-0" aria-label="DHANSREE Home">
+                        <span class="sr-only">DHANSREE — Ethnic Elegance</span>
+                        <img src="{{ asset('brand/logo-header.png') }}"
+                             alt="Dhansree — Ethnic Elegance"
+                             class="h-9 sm:h-11 lg:h-12 xl:h-[54px] w-auto object-contain transition-transform duration-300 group-hover:scale-[1.02]">
+                        <sup class="text-[9px] sm:text-[10px] font-bold tracking-wider text-maroon-800 ml-0.5 mt-0.5 select-none" title="Registered Trademark">™</sup>
                     </a>
                 </div>
 
-                <!-- Column 2: Centered Search Bar (Desktop) -->
-                <form action="{{ url('/search') }}" method="GET" class="hidden lg:flex items-center w-[25rem] xl:w-[28rem] relative">
-                    <input type="text"
-                           name="q"
-                           value="{{ request('q') }}"
-                           placeholder="Search kurties, suit sets, smart gadgets..."
-                           class="w-full pl-10 pr-4 py-2.5 rounded-full border border-light-gold/80 bg-white/95 text-xs text-rich-black placeholder-rich-black/45 focus:border-maroon-800 focus:ring-1 focus:ring-maroon-800 outline-none shadow-2xs transition-all">
-                    <svg class="w-4 h-4 text-rich-black/45 absolute left-3.5 top-3 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/>
-                    </svg>
-                </form>
+                <!-- Column 2 (Center): Centered Desktop Mega Menu -->
+                <nav class="hidden lg:flex items-center justify-center gap-4 xl:gap-7 h-full" aria-label="Main navigation">
+                    <!-- Mega Menu Trigger 1: Ethnic Wear -->
+                    <div class="relative h-full flex items-center"
+                         @mouseenter="activeMega = 'ethnic'"
+                         @mouseleave="activeMega = null">
+                        <a href="{{ url('/women-fashion') }}"
+                           class="inline-flex items-center gap-1 text-[11px] xl:text-xs uppercase tracking-[0.09em] font-semibold py-2 border-b-2 whitespace-nowrap transition-colors {{ request()->is('women-fashion*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/85 hover:text-maroon-800 hover:border-maroon-800/40' }}">
+                            <span>Ethnic Wear</span>
+                            <svg class="w-3 h-3 opacity-60 transition-transform" :class="activeMega === 'ethnic' ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>
+                        </a>
 
-                <!-- Column 3: Utility Actions (Mobile search trigger, Account, Cart Drawer) -->
-                <div class="flex items-center justify-end gap-1 sm:gap-2.5 shrink-0">
-                    <!-- Search Trigger (Mobile only) -->
+                        <!-- Mega Menu Dropdown Panel -->
+                        <div x-show="activeMega === 'ethnic'"
+                             x-cloak
+                             x-transition:enter="transition ease-out duration-150"
+                             x-transition:enter-start="opacity-0 translate-y-1"
+                             x-transition:enter-end="opacity-100 translate-y-0"
+                             class="fixed left-1/2 -translate-x-1/2 top-[73px] w-[min(860px,92vw)] bg-ivory border border-light-gold rounded-b-2xl shadow-2xl p-6 z-50">
+                            <div class="grid grid-cols-4 gap-6 text-left">
+                                <div>
+                                    <p class="text-[10px] font-bold uppercase tracking-[0.16em] text-gold-600 mb-3">By Silhouette</p>
+                                    <ul class="space-y-2 text-xs font-medium text-rich-black/80">
+                                        <li><a href="{{ url('/women-suit-set') }}" class="hover:text-maroon-800 block py-0.5">3-Piece Suit Sets</a></li>
+                                        <li><a href="{{ url('/anarkali-kurta-sets') }}" class="hover:text-maroon-800 block py-0.5">Anarkali Sets</a></li>
+                                        <li><a href="{{ url('/kurta-set') }}" class="hover:text-maroon-800 block py-0.5">Cotton Kurta Sets</a></li>
+                                        <li><a href="{{ url('/women-two-piece-sets-co-ord') }}" class="hover:text-maroon-800 block py-0.5">Modern Co-ord Sets</a></li>
+                                        <li><a href="{{ url('/women-fashion') }}" class="text-maroon-800 font-bold hover:underline block pt-1">Shop All Ethnic Wear &rarr;</a></li>
+                                    </ul>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] font-bold uppercase tracking-[0.16em] text-gold-600 mb-3">Shop By Craft</p>
+                                    <ul class="space-y-2 text-xs font-medium text-rich-black/80">
+                                        <li><a href="{{ url('/search?q=60%2F60') }}" class="hover:text-maroon-800 block py-0.5">Pure 60&times;60 Cotton</a></li>
+                                        <li><a href="{{ url('/search?q=farshi') }}" class="hover:text-maroon-800 block py-0.5">Farshi Salwar Suits</a></li>
+                                        <li><a href="{{ url('/search?q=ajrakh') }}" class="hover:text-maroon-800 block py-0.5">Ajrakh &amp; Mirror Work</a></li>
+                                        <li><a href="{{ url('/search?q=mulmul') }}" class="hover:text-maroon-800 block py-0.5">Mulmul Dupatta Sets</a></li>
+                                    </ul>
+                                </div>
+                                <div>
+                                    <p class="text-[10px] font-bold uppercase tracking-[0.16em] text-gold-600 mb-3">By Occasion</p>
+                                    <ul class="space-y-2 text-xs font-medium text-rich-black/80">
+                                        <li><a href="{{ url('/anarkali-kurta-sets') }}" class="hover:text-maroon-800 block py-0.5">Festive &amp; Wedding Edit</a></li>
+                                        <li><a href="{{ url('/kurta-set') }}" class="hover:text-maroon-800 block py-0.5">Office &amp; Everyday Comfort</a></li>
+                                        <li><a href="{{ url('/women-two-piece-sets-co-ord') }}" class="hover:text-maroon-800 block py-0.5">Brunch &amp; Resort Co-ords</a></li>
+                                        <li><a href="{{ url('/instragram') }}" class="hover:text-maroon-800 block py-0.5">Watch Video Reels 🎬</a></li>
+                                    </ul>
+                                </div>
+                                <div class="rounded-xl overflow-hidden bg-warm-beige border border-light-gold p-4 flex flex-col justify-between">
+                                    <div>
+                                        <span class="text-[10px] uppercase tracking-widest font-bold text-maroon-800">Jaipur Atelier</span>
+                                        <p class="font-serif text-xl font-semibold text-rich-black mt-1 leading-snug">Extra {{ $topBarDiscount }}</p>
+                                        <p class="text-[11px] text-rich-black/70 mt-1">Code <strong class="text-maroon-800">{{ $topBarCouponCode }}</strong> applied at checkout.</p>
+                                    </div>
+                                    <a href="{{ url('/women-fashion') }}" class="mt-3 inline-flex items-center justify-center px-3 py-2 rounded-lg bg-maroon-800 text-white text-[11px] font-bold uppercase tracking-wider hover:bg-maroon-900">
+                                        Explore Edit &rarr;
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <a href="{{ url('/kurta-set') }}" class="text-[11px] xl:text-xs uppercase tracking-[0.09em] font-semibold whitespace-nowrap py-2 border-b-2 transition-colors {{ request()->is('kurta-set*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/85 hover:text-maroon-800 hover:border-maroon-800/40' }}">
+                        Kurta Sets
+                    </a>
+                    <a href="{{ url('/women-suit-set') }}" class="text-[11px] xl:text-xs uppercase tracking-[0.09em] font-semibold whitespace-nowrap py-2 border-b-2 transition-colors {{ request()->is('women-suit-set*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/85 hover:text-maroon-800 hover:border-maroon-800/40' }}">
+                        Suit Sets
+                    </a>
+                    <a href="{{ url('/anarkali-kurta-sets') }}" class="text-[11px] xl:text-xs uppercase tracking-[0.09em] font-semibold whitespace-nowrap py-2 border-b-2 transition-colors {{ request()->is('anarkali-kurta-sets*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/85 hover:text-maroon-800 hover:border-maroon-800/40' }}">
+                        Anarkali
+                    </a>
+                    <a href="{{ url('/women-two-piece-sets-co-ord') }}" class="text-[11px] xl:text-xs uppercase tracking-[0.09em] font-semibold whitespace-nowrap py-2 border-b-2 transition-colors {{ request()->is('women-two-piece-sets-co-ord*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/85 hover:text-maroon-800 hover:border-maroon-800/40' }}">
+                        Co-ords
+                    </a>
+
+                    <!-- Mega Menu Trigger 2: Jaipuri Bedsheets -->
+                    <div class="relative h-full flex items-center"
+                         @mouseenter="activeMega = 'bedsheets'"
+                         @mouseleave="activeMega = null">
+                        <a href="{{ url('/jaipuri-bedsheets') }}"
+                           class="inline-flex items-center gap-1 text-[11px] xl:text-xs uppercase tracking-[0.09em] font-bold whitespace-nowrap py-2 border-b-2 transition-colors {{ request()->is('jaipuri-bedsheets*') || request()->is('bedsheets*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/85 hover:text-maroon-800 hover:border-maroon-800/40' }}">
+                            <span>Jaipuri Bedsheets</span>
+                            <span class="text-[9px] uppercase tracking-wider font-extrabold bg-amber-600 text-white px-1.5 py-0.5 rounded-full">New</span>
+                        </a>
+
+                        <div x-show="activeMega === 'bedsheets'"
+                             x-cloak
+                             x-transition:enter="transition ease-out duration-150"
+                             x-transition:enter-start="opacity-0 translate-y-1"
+                             x-transition:enter-end="opacity-100 translate-y-0"
+                             class="absolute left-1/2 -translate-x-1/2 top-full w-72 bg-ivory border border-light-gold rounded-b-xl shadow-xl p-4 z-50 text-left">
+                            <p class="text-[10px] font-bold uppercase tracking-[0.16em] text-gold-600 mb-2">Pure Cotton Bedding</p>
+                            <ul class="space-y-1.5 text-xs font-medium text-rich-black/85">
+                                <li><a href="{{ url('/jaipuri-bedsheets') }}" class="hover:text-maroon-800 block py-1">All Jaipuri Bedsheets</a></li>
+                                <li><a href="{{ url('/super-jumbo-bedsheets') }}" class="hover:text-maroon-800 block py-1">Super Jumbo (120" &times; 120")</a></li>
+                                <li><a href="{{ url('/king-size-bedsheets') }}" class="hover:text-maroon-800 block py-1">King Size (100" &times; 108")</a></li>
+                                <li><a href="{{ url('/sanganeri-bedsheets') }}" class="hover:text-maroon-800 block py-1">Sanganeri Handblock Prints</a></li>
+                                <li><a href="{{ url('/bagru-bedsheets') }}" class="hover:text-maroon-800 block py-1">Bagru Natural Dyes</a></li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <a href="{{ url('/catalogue') }}" class="text-[11px] xl:text-xs uppercase tracking-[0.09em] font-bold whitespace-nowrap py-2 border-b-2 transition-colors {{ request()->is('catalogue*') || request()->is('catalog*') ? 'border-amber-600 text-amber-700' : 'border-transparent text-amber-700 hover:border-amber-700/60' }}">
+                        Catalogue
+                    </a>
+                </nav>
+
+                <!-- Column 3 (Right): Utility Actions (Search Overlay Trigger, Account, Wishlist, Bag) -->
+                <div class="flex items-center justify-end gap-1 sm:gap-2 shrink-0">
+                    <!-- Universal Search Modal Trigger (Clean on all viewports) -->
                     <button type="button"
                             @click="searchOpen = true; $nextTick(() => $refs.searchInput.focus())"
-                            class="lg:hidden p-1.5 sm:p-2 text-rich-black/80 hover:text-maroon-800 rounded-full hover:bg-gold-200/40 transition-colors"
+                            class="inline-flex items-center gap-1.5 p-2 xl:px-3 xl:py-1.5 text-rich-black/80 hover:text-maroon-800 rounded-full xl:border xl:border-light-gold/80 xl:bg-white/80 hover:bg-gold-200/40 transition-colors cursor-pointer"
                             aria-label="Search catalog">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg class="w-4 h-4 sm:w-5 sm:h-5 xl:w-4 xl:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/>
                         </svg>
+                        <span class="hidden xl:inline text-[11px] font-medium text-rich-black/60">Search</span>
                     </button>
 
                     <!-- Customer Account Link -->
@@ -436,14 +523,14 @@
                         <span x-show="wishlistCount > 0"
                               x-cloak
                               x-text="wishlistCount"
-                              class="absolute -top-1 -right-1 w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-rose-600 text-white text-[0.5625rem] sm:text-[0.625rem] font-bold flex items-center justify-center ring-2 ring-ivory">
+                              class="absolute -top-0.5 -right-0.5 w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-rose-600 text-white text-[0.5625rem] sm:text-[0.625rem] font-bold flex items-center justify-center ring-2 ring-ivory">
                         </span>
                     </a>
 
                     <!-- Cart Drawer Trigger with Dynamic Badge -->
                     <button type="button"
                             @click="cartDrawerOpen = true"
-                            class="relative p-1.5 sm:p-2 text-rich-black/80 hover:text-maroon-800 rounded-full hover:bg-gold-200/40 transition-colors flex items-center"
+                            class="relative p-1.5 sm:p-2 text-rich-black/80 hover:text-maroon-800 rounded-full hover:bg-gold-200/40 transition-colors flex items-center cursor-pointer"
                             aria-label="Shopping bag">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993 1.263 12c.07.665-.45 1.243-1.119 1.243H4.25c-.669 0-1.189-.578-1.119-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z"/>
@@ -451,45 +538,12 @@
                         <span x-show="cart.total_quantity > 0"
                               x-cloak
                               x-text="cart.total_quantity"
-                              class="absolute -top-1 -right-1 w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-maroon-800 text-white text-[0.5625rem] sm:text-[0.625rem] font-bold flex items-center justify-center ring-2 ring-ivory">
+                              class="absolute -top-0.5 -right-0.5 w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-maroon-800 text-white text-[0.5625rem] sm:text-[0.625rem] font-bold flex items-center justify-center ring-2 ring-ivory">
                         </span>
                     </button>
                 </div>
             </div>
         </div>
-
-        <!-- Bottom Row: Dedicated Desktop Category Navigation Bar -->
-        <nav class="hidden lg:block border-t border-light-gold/50 bg-ivory/80">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div class="flex items-center justify-center gap-8 xl:gap-12 h-12">
-                    <!-- Women Fashion Nav Links -->
-                    <a href="{{ url('/kurta-set') }}" class="text-xs uppercase tracking-wider font-semibold hover:text-maroon-800 transition-colors py-2 border-b-2 {{ request()->is('kurta-set*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/80 hover:border-maroon-800/40' }}">
-                        Kurta Sets
-                    </a>
-                    <a href="{{ url('/women-two-piece-sets-co-ord') }}" class="text-xs uppercase tracking-wider font-semibold hover:text-maroon-800 transition-colors py-2 border-b-2 {{ request()->is('women-two-piece-sets-co-ord*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/80 hover:border-maroon-800/40' }}">
-                        Co-ord Sets
-                    </a>
-                    <a href="{{ url('/women-suit-set') }}" class="text-xs uppercase tracking-wider font-semibold hover:text-maroon-800 transition-colors py-2 border-b-2 {{ request()->is('women-suit-set*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/80 hover:border-maroon-800/40' }}">
-                        Suit Sets
-                    </a>
-                    <a href="{{ url('/anarkali-kurta-sets') }}" class="text-xs uppercase tracking-wider font-semibold hover:text-maroon-800 transition-colors py-2 border-b-2 {{ request()->is('anarkali-kurta-sets*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/80 hover:border-maroon-800/40' }}">
-                        Anarkali Sets
-                    </a>
-                    <a href="{{ url('/women-fashion') }}" class="text-xs uppercase tracking-wider font-semibold hover:text-maroon-800 transition-colors py-2 border-b-2 {{ request()->is('women-fashion*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/80 hover:border-maroon-800/40' }}">
-                        All Ethnic Wear
-                    </a>
-                    <a href="{{ url('/jaipuri-bedsheets') }}" class="text-xs uppercase tracking-wider font-bold hover:text-maroon-800 transition-colors py-2 border-b-2 flex items-center gap-1.5 {{ request()->is('jaipuri-bedsheets*') || request()->is('bedsheets*') ? 'border-maroon-800 text-maroon-800' : 'border-transparent text-rich-black/80 hover:border-maroon-800/40' }}">
-                        <span>🛏️</span>
-                        <span>Jaipuri Bedsheets</span>
-                        <span class="text-[9px] uppercase tracking-wider font-extrabold bg-amber-600 text-white px-1.5 py-0.5 rounded-full">New</span>
-                    </a>
-                    <a href="{{ url('/catalogue') }}" class="text-xs uppercase tracking-wider font-bold hover:text-maroon-800 transition-colors py-2 border-b-2 flex items-center gap-1.5 {{ request()->is('catalogue*') || request()->is('catalog*') ? 'border-amber-600 text-amber-700' : 'border-transparent text-amber-700 hover:border-amber-700/60' }}">
-                        <span>📖</span>
-                        <span>Digital Catalogue</span>
-                    </a>
-                </div>
-            </div>
-        </nav>
     </header>
 
     <!-- Mobile Drawer Navigation -->
@@ -520,7 +574,10 @@
              class="relative flex flex-col w-full max-w-xs h-full bg-ivory shadow-xl overflow-y-auto">
             
             <div class="flex items-center justify-between p-4 border-b border-light-gold/60">
-                <span class="font-serif text-xl font-semibold text-maroon-800">DHANSREE</span>
+                <span class="inline-flex items-start">
+                    <img src="{{ asset('brand/logo-header.png') }}" alt="Dhansree" class="h-8 w-auto object-contain">
+                    <sup class="text-[9px] font-bold text-maroon-800 ml-0.5 select-none">™</sup>
+                </span>
                 <button type="button"
                         @click="mobileNavOpen = false"
                         class="p-1 text-rich-black/60 hover:text-rich-black"
@@ -1097,10 +1154,11 @@
                 
                 <!-- Col 1: Brand Info -->
                 <div class="lg:col-span-2 space-y-4">
-                    <a href="{{ url('/') }}" class="inline-block" aria-label="Dhansree Home">
+                    <a href="{{ url('/') }}" class="inline-flex items-start" aria-label="Dhansree Home">
                         <img src="{{ asset('brand/logo-header.png') }}"
                              alt="Dhansree - Ethnic Elegance"
-                             class="h-8 sm:h-9 w-auto object-contain">
+                             class="h-9 sm:h-10 w-auto object-contain">
+                        <sup class="text-[9px] font-bold text-maroon-800 ml-0.5 select-none">™</sup>
                     </a>
                     <p class="text-xs text-rich-black/70 leading-relaxed max-w-sm">
                         Curating timeless ethnic elegance for women across India. From handcrafted cotton kurties and festive suit sets to chic co-ord sets, Dhansree brings authenticity, quality, and direct-to-consumer value.

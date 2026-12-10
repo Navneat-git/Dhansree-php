@@ -260,7 +260,7 @@ class CatalogBrowsingService
         $cardLimit = $featuredBlock?->rail_size ?: 16;
 
         $featuredQuery = Product::with([
-            'category',
+            'category.parent',
             'variants.inventoryLevels',
             'variants.optionValues.option',
             'primaryImage',
@@ -362,15 +362,14 @@ class CatalogBrowsingService
             $instagramBlock = \App\Models\HomeBlock::where('type', \App\Enums\HomeBlockType::INSTAGRAM)->first();
             if (!$instagramBlock && \Illuminate\Support\Facades\Schema::hasTable('home_blocks')) {
                 try {
-                    \Illuminate\Support\Facades\DB::statement("ALTER TABLE home_blocks MODIFY COLUMN type ENUM('PROMO_CAROUSEL','HERO','TILE_GRID','PRODUCT_RAIL','PROMO_BANNER','FEATURES','INSTAGRAM') NOT NULL");
                     $maxPos = (int) (\App\Models\HomeBlock::max('position') ?? 6);
                     $instagramBlock = \App\Models\HomeBlock::create([
                         'type' => \App\Enums\HomeBlockType::INSTAGRAM,
                         'position' => $maxPos + 1,
                         'is_visible' => true,
-                        'heading' => 'Shop Our Instagram Reels & Styles',
-                        'eyebrow' => 'As Seen On Instagram • @dhansreetrends',
-                        'body' => 'Tap any reel to explore trending Jaipur fits, festive styling & shop the exact looks.',
+                        'heading' => 'Watch in Motion',
+                        'eyebrow' => 'See The Drape & Flow Live',
+                        'body' => 'Tap any reel to see real fabric movement, intricate motifs & shop the exact look.',
                         'primary_label' => 'View All Reels',
                         'primary_path' => '/instragram',
                     ]);
@@ -381,11 +380,11 @@ class CatalogBrowsingService
         if (!$instagramBlock) {
             $instagramBlock = new \App\Models\HomeBlock([
                 'type' => \App\Enums\HomeBlockType::INSTAGRAM,
-                'position' => 7,
+                'position' => 6,
                 'is_visible' => true,
-                'heading' => 'Shop Our Instagram Reels & Styles',
-                'eyebrow' => 'As Seen On Instagram • @dhansreetrends',
-                'body' => 'Tap any reel to explore trending Jaipur fits, festive styling & shop the exact looks.',
+                'heading' => 'Watch in Motion',
+                'eyebrow' => 'See The Drape & Flow Live',
+                'body' => 'Tap any reel to see real fabric movement, intricate motifs & shop the exact look.',
                 'primary_label' => 'View All Reels',
                 'primary_path' => '/instragram',
             ]);
@@ -393,18 +392,7 @@ class CatalogBrowsingService
 
         $instagramFeed = collect();
         try {
-            if (!\Illuminate\Support\Facades\Schema::hasTable('instagram_posts')) {
-                \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
-            }
-
             if (\Illuminate\Support\Facades\Schema::hasTable('instagram_posts')) {
-                if (\App\Models\InstagramPost::count() === 0) {
-                    \Illuminate\Support\Facades\Artisan::call('db:seed', [
-                        '--class' => 'Database\\Seeders\\InstagramFeedSeeder',
-                        '--force' => true,
-                    ]);
-                }
-
                 $instagramFeed = \App\Models\InstagramPost::query()
                     ->visible()
                     ->with(['taggedProduct.defaultVariant', 'taggedProduct.videos'])
@@ -421,7 +409,7 @@ class CatalogBrowsingService
         $homeBlocks = collect();
         try {
             if (\Illuminate\Support\Facades\Schema::hasTable('home_blocks')) {
-                $homeBlocks = \App\Models\HomeBlock::with(['railCategory', 'homeBlockItems'])
+                $homeBlocks = \App\Models\HomeBlock::with(['railCategory', 'homeBlockItems' => fn($q) => $q->orderBy('position')->orderBy('id')])
                     ->where('is_visible', true)
                     ->orderBy('position')
                     ->orderBy('id')
@@ -431,11 +419,118 @@ class CatalogBrowsingService
             $homeBlocks = collect();
         }
 
+        // Bedsheet spotlight products (for BEDSHEETS_SPOTLIGHT & Jaipuri Bedsheets tab)
+        $bedsheetProducts = collect();
+        try {
+            $bedsheetQuery = Product::with([
+                'category',
+                'variants.inventoryLevels',
+                'variants.optionValues.option',
+                'primaryImage',
+                'images.productImageOptionValues',
+                'images.productImageVariants',
+                'options.values',
+                'videos',
+            ])
+                ->where('status', ProductStatus::ACTIVE)
+                ->where(function (Builder $q) {
+                    $q->whereHas('category', fn(Builder $cq) => $cq->whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->orWhere('slug', 'like', '%bedsheet%'))
+                      ->orWhere('slug', 'like', '%bedsheet%');
+                })
+                ->whereDoesntHave('category', function (Builder $q) {
+                    $q->whereIn('slug', ['home-essentials', 'smart-gadgets', 'mobile-accessories', 'car-accessories', 'kitchen-essentials', 'home-and-lifestyle'])
+                      ->where('slug', 'not like', '%bedsheet%');
+                });
+            $bedsheetProducts = $this->applyRankingOrder($bedsheetQuery, true)->take(12)->get();
+        } catch (\Throwable $e) {
+            $bedsheetProducts = collect();
+        }
+
+        $bedsheetCards = $this->expandProductsForListing($bedsheetProducts)->take(10);
+
+        // Build per-tab product collections for interactive New Arrivals tabs
+        $tabDefs = [
+            'ALL' => 'All New Arrivals',
+            'women-suit-set' => '3-Piece Suit Sets',
+            'anarkali-kurta-sets' => 'Anarkali Sets',
+            'kurta-set' => 'Kurta Sets',
+            'women-two-piece-sets-co-ord' => 'Co-ord Sets',
+            'jaipuri-bedsheets' => 'Jaipuri Bedsheets',
+        ];
+
+        $tabLimit = min(15, max(10, (int) ($cardLimit ?: 15)));
+        $homeTabCollections = [];
+        $homeTabCollections['ALL'] = $featuredCards->take($tabLimit)->values();
+
+        foreach (['women-suit-set', 'anarkali-kurta-sets', 'kurta-set', 'women-two-piece-sets-co-ord'] as $slugKey) {
+            $matching = $featuredProducts->filter(function ($p) use ($slugKey) {
+                $catSlug = strtolower((string) ($p->category?->slug ?? ''));
+                $parentSlug = strtolower((string) ($p->category?->parent?->slug ?? ''));
+                return $catSlug === $slugKey || $parentSlug === $slugKey;
+            });
+
+            if ($matching->count() < 5) {
+                $catRecord = Category::where('slug', $slugKey)->first();
+                if ($catRecord) {
+                    $extraQuery = Product::with([
+                        'category',
+                        'variants.inventoryLevels',
+                        'variants.optionValues.option',
+                        'primaryImage',
+                        'images.productImageOptionValues',
+                        'images.productImageVariants',
+                        'options.values',
+                        'videos',
+                    ])
+                        ->where('status', ProductStatus::ACTIVE)
+                        ->where(function (Builder $q) use ($catRecord) {
+                            $q->where('category_id', $catRecord->id)
+                              ->orWhereHas('category', fn(Builder $cq) => $cq->where('parent_id', $catRecord->id));
+                        });
+                    $matching = $this->applyRankingOrder($extraQuery, true)->take(12)->get();
+                }
+            }
+
+            $homeTabCollections[$slugKey] = $this->expandProductsForListing($matching)->take($tabLimit)->values();
+        }
+        $homeTabCollections['jaipuri-bedsheets'] = $bedsheetCards->take($tabLimit)->values();
+
+        // Category image fallback map for story rail / occasion cards
+        $categoryImageMap = [
+            '/women-fashion' => $featuredCards->first()?->primaryImageUrl,
+            '/women-suit-set' => $homeTabCollections['women-suit-set']->first()?->primaryImageUrl ?? $featuredCards->first()?->primaryImageUrl,
+            '/anarkali-kurta-sets' => $homeTabCollections['anarkali-kurta-sets']->first()?->primaryImageUrl ?? $featuredCards->first()?->primaryImageUrl,
+            '/kurta-set' => $homeTabCollections['kurta-set']->first()?->primaryImageUrl ?? $featuredCards->first()?->primaryImageUrl,
+            '/women-two-piece-sets-co-ord' => $homeTabCollections['women-two-piece-sets-co-ord']->first()?->primaryImageUrl ?? $featuredCards->first()?->primaryImageUrl,
+            '/jaipuri-bedsheets' => $bedsheetCards->first()?->primaryImageUrl ?? asset('images/bedsheets/sanganeri_indigo.webp'),
+            '/instragram' => $featuredCards->last()?->primaryImageUrl ?? $featuredCards->first()?->primaryImageUrl,
+        ];
+
+        // Approved customer reviews for Voices of Dhansree Women
+        $homeReviews = collect();
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('reviews')) {
+                $homeReviews = \App\Models\Review::approved()
+                    ->with(['product', 'customer'])
+                    ->orderByDesc('published_at')
+                    ->orderByDesc('id')
+                    ->take(4)
+                    ->get();
+            }
+        } catch (\Throwable $e) {
+            $homeReviews = collect();
+        }
+
         return [
             'homeBlocks' => $homeBlocks,
             'categories' => $womenCategories,
             'featuredProducts' => $featuredCards,
             'featuredBlock' => $featuredBlock,
+            'homeTabDefs' => $tabDefs,
+            'homeTabCollections' => $homeTabCollections,
+            'bedsheetSpotlightProducts' => $bedsheetProducts->take(4),
+            'categoryImageMap' => $categoryImageMap,
+            'homeReviews' => $homeReviews,
             'smartLivingCategories' => $smartLivingCategories,
             'banners' => $banners,
             'store' => $store,

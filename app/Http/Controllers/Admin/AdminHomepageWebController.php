@@ -34,30 +34,18 @@ class AdminHomepageWebController extends Controller
 
         try {
             if (\Illuminate\Support\Facades\Schema::hasTable('home_blocks')) {
-                try {
-                    DB::statement("ALTER TABLE home_blocks MODIFY COLUMN type ENUM('PROMO_CAROUSEL','HERO','TILE_GRID','PRODUCT_RAIL','PROMO_BANNER','FEATURES','INSTAGRAM') NOT NULL");
-                } catch (\Throwable $e) {}
-
-                if (!HomeBlock::where('type', HomeBlockType::INSTAGRAM)->exists()) {
-                    $maxPos = (int) (HomeBlock::max('position') ?? 6);
-                    HomeBlock::create([
-                        'type' => HomeBlockType::INSTAGRAM,
-                        'position' => $maxPos + 1,
-                        'is_visible' => true,
-                        'heading' => 'Shop Our Instagram Reels & Styles',
-                        'eyebrow' => 'As Seen On Instagram • @dhansreetrends',
-                        'body' => 'Tap any reel to explore trending Jaipur fits, festive styling & shop the exact looks.',
-                        'primary_label' => 'View All Reels',
-                        'primary_path' => '/instragram',
-                    ]);
-                }
+                $this->ensureMissingStandardBlocks();
             }
         } catch (\Throwable $e) {
             // Graceful fallback
         }
 
-        $blocks = HomeBlock::with(['railCategory', 'homeBlockItems'])
+        $blocks = HomeBlock::with([
+            'railCategory',
+            'homeBlockItems' => fn($q) => $q->orderBy('position')->orderBy('id'),
+        ])
             ->orderBy('position')
+            ->orderBy('id')
             ->get();
 
         $categories = Category::whereNull('archived_at')
@@ -79,20 +67,14 @@ class AdminHomepageWebController extends Controller
      */
     public function toggle(int $id): RedirectResponse
     {
-        /** @var AdminUser $admin */
-        $admin = Auth::guard('admin')->user();
-        if (!$admin->hasPermission(Permissions::BANNER_UPDATE)) {
-            abort(403, 'You do not have permission to update homepage sections.');
-        }
+        $this->authorizeUpdate();
 
         $block = HomeBlock::findOrFail($id);
         $block->is_visible = !$block->is_visible;
         $block->version = ($block->version ?? 0) + 1;
         $block->save();
 
-        try {
-            \Illuminate\Support\Facades\Artisan::call('view:clear');
-        } catch (\Throwable $e) {}
+        $this->clearViewCache();
 
         $statusText = $block->is_visible ? 'visible on storefront' : 'hidden from storefront';
         return back()->with('success', "Section '{$block->type->value}' is now {$statusText}.");
@@ -103,11 +85,7 @@ class AdminHomepageWebController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
-        /** @var AdminUser $admin */
-        $admin = Auth::guard('admin')->user();
-        if (!$admin->hasPermission(Permissions::BANNER_UPDATE)) {
-            abort(403, 'You do not have permission to update homepage sections.');
-        }
+        $this->authorizeUpdate();
 
         $block = HomeBlock::findOrFail($id);
 
@@ -126,34 +104,28 @@ class AdminHomepageWebController extends Controller
             'text_mode' => 'nullable|string|max:20',
             'theme' => 'nullable|string|max:30',
             'image' => 'nullable|image|max:10240',
+            'mobile_image' => 'nullable|image|max:10240',
             'image_url_direct' => 'nullable|string|max:500',
+            'mobile_image_url_direct' => 'nullable|string|max:500',
+            'clear_image' => 'nullable|boolean',
         ]);
 
-        if ($request->hasFile('image')) {
-            $file = $request->file('image');
-            $ext = $file->getClientOriginalExtension() ?: 'webp';
-            $filename = (string) Str::uuid() . '.' . $ext;
-            $storageKey = "homepage/{$block->id}/{$filename}";
-            $content = file_get_contents($file->getRealPath());
-            Storage::disk('public')->put('media/' . $storageKey, $content);
-
-            // Also copy to ds-assets directory if present so CDN can serve it immediately
-            $extraDir = config('store.media_local_directory') ?: (is_dir('/home/dhansree/files/ds-assets/ds-web') ? '/home/dhansree/files/ds-assets/ds-web' : null);
-            if ($extraDir) {
-                $targetFile = rtrim($extraDir, '/') . '/' . ltrim($storageKey, '/');
-                $targetDir = dirname($targetFile);
-                if (!is_dir($targetDir)) {
-                    @mkdir($targetDir, 0775, true);
-                }
-                @file_put_contents($targetFile, $content);
-            }
-
-            $block->image_storage_key = $storageKey;
-            $block->image_alt_text = $validated['heading'] ?? 'Homepage banner';
+        if ($request->boolean('clear_image')) {
+            $block->image_storage_key = null;
+        } elseif ($request->hasFile('image')) {
+            $block->image_storage_key = $this->storeUploadedMedia($request->file('image'), "homepage/{$block->id}");
+            $block->image_alt_text = $validated['heading'] ?? $block->heading ?? 'Homepage visual';
         } elseif ($request->filled('image_url_direct')) {
-            $directUrl = trim((string) $request->input('image_url_direct'));
-            $block->image_storage_key = $directUrl;
-            $block->image_alt_text = $validated['heading'] ?? 'Homepage banner';
+            $block->image_storage_key = trim((string) $request->input('image_url_direct'));
+            $block->image_alt_text = $validated['heading'] ?? $block->heading ?? 'Homepage visual';
+        }
+
+        if ($request->hasFile('mobile_image')) {
+            $block->mobile_image_storage_key = $this->storeUploadedMedia($request->file('mobile_image'), "homepage/{$block->id}/mobile");
+            $block->mobile_alt_text = $validated['heading'] ?? $block->heading ?? 'Homepage mobile visual';
+        } elseif ($request->filled('mobile_image_url_direct')) {
+            $block->mobile_image_storage_key = trim((string) $request->input('mobile_image_url_direct'));
+            $block->mobile_alt_text = $validated['heading'] ?? $block->heading ?? 'Homepage mobile visual';
         }
 
         $block->heading = $validated['heading'] ?? $block->heading;
@@ -172,7 +144,7 @@ class AdminHomepageWebController extends Controller
         $block->version = ($block->version ?? 0) + 1;
         $block->save();
 
-        // If this is the HERO Festive Signature block, safely sync with StoreSettings if columns exist
+        // Sync HERO block with StoreSettings if columns exist
         if ($block->type === HomeBlockType::HERO) {
             try {
                 if (\Illuminate\Support\Facades\Schema::hasColumn('store_settings', 'home_hero_image_url')) {
@@ -189,13 +161,10 @@ class AdminHomepageWebController extends Controller
                     $settings->save();
                 }
             } catch (\Throwable $e) {
-                // Ignore sync error so homepage block update never fails
             }
         }
 
-        try {
-            \Illuminate\Support\Facades\Artisan::call('view:clear');
-        } catch (\Throwable $e) {}
+        $this->clearViewCache();
 
         return back()->with('success', "Section #{$block->id} ({$block->type->value}) updated successfully.");
     }
@@ -205,11 +174,7 @@ class AdminHomepageWebController extends Controller
      */
     public function move(int $id, string $direction): RedirectResponse
     {
-        /** @var AdminUser $admin */
-        $admin = Auth::guard('admin')->user();
-        if (!$admin->hasPermission(Permissions::BANNER_UPDATE)) {
-            abort(403, 'You do not have permission to update homepage sections.');
-        }
+        $this->authorizeUpdate();
 
         $block = HomeBlock::findOrFail($id);
         $blocksList = HomeBlock::orderBy('position')->orderBy('id')->get()->all();
@@ -231,7 +196,6 @@ class AdminHomepageWebController extends Controller
             return back();
         }
 
-        // Swap the two items in the array
         $temp = $blocksList[$index];
         $blocksList[$index] = $blocksList[$targetIndex];
         $blocksList[$targetIndex] = $temp;
@@ -245,10 +209,175 @@ class AdminHomepageWebController extends Controller
             }
         });
 
-        try {
-            \Illuminate\Support\Facades\Artisan::call('view:clear');
-        } catch (\Throwable $e) {}
+        $this->clearViewCache();
 
         return back()->with('success', 'Homepage sections reordered successfully.');
+    }
+
+    /**
+     * Add a card / item inside a homepage section (Story Rail, Craft Grid, Occasion Grid, Features, Tiles).
+     */
+    public function storeItem(Request $request, int $id): RedirectResponse
+    {
+        $this->authorizeUpdate();
+
+        $block = HomeBlock::findOrFail($id);
+        $validated = $request->validate([
+            'label' => 'required|string|max:160',
+            'icon' => 'nullable|string|max:120',
+            'body' => 'nullable|string|max:500',
+            'link_path' => 'nullable|string|max:255',
+            'position' => 'nullable|integer|min:0|max:500',
+            'image' => 'nullable|image|max:10240',
+            'image_url_direct' => 'nullable|string|max:500',
+        ]);
+
+        $imageKey = null;
+        if ($request->hasFile('image')) {
+            $imageKey = $this->storeUploadedMedia($request->file('image'), "homepage/items/{$block->id}");
+        } elseif ($request->filled('image_url_direct')) {
+            $imageKey = trim((string) $request->input('image_url_direct'));
+        }
+
+        $nextPos = isset($validated['position'])
+            ? (int) $validated['position']
+            : ((int) ($block->homeBlockItems()->max('position') ?? -1) + 1);
+
+        \App\Models\HomeBlockItem::create([
+            'block_id' => $block->id,
+            'position' => $nextPos,
+            'label' => $validated['label'],
+            'icon' => $validated['icon'] ?? null,
+            'body' => $validated['body'] ?? null,
+            'link_path' => $validated['link_path'] ?? null,
+            'image_storage_key' => $imageKey,
+            'image_alt_text' => $validated['label'],
+        ]);
+
+        $this->clearViewCache();
+
+        return back()->with('success', "Added card '{$validated['label']}' to {$block->type->value}.");
+    }
+
+    /**
+     * Update a card / item inside a homepage section.
+     */
+    public function updateItem(Request $request, int $itemId): RedirectResponse
+    {
+        $this->authorizeUpdate();
+
+        $item = \App\Models\HomeBlockItem::findOrFail($itemId);
+        $validated = $request->validate([
+            'label' => 'required|string|max:160',
+            'icon' => 'nullable|string|max:120',
+            'body' => 'nullable|string|max:500',
+            'link_path' => 'nullable|string|max:255',
+            'position' => 'nullable|integer|min:0|max:500',
+            'image' => 'nullable|image|max:10240',
+            'image_url_direct' => 'nullable|string|max:500',
+        ]);
+
+        if ($request->hasFile('image')) {
+            $item->image_storage_key = $this->storeUploadedMedia($request->file('image'), "homepage/items/{$item->block_id}");
+            $item->image_alt_text = $validated['label'];
+        } elseif ($request->filled('image_url_direct')) {
+            $item->image_storage_key = trim((string) $request->input('image_url_direct'));
+            $item->image_alt_text = $validated['label'];
+        }
+
+        $item->label = $validated['label'];
+        $item->icon = $validated['icon'] ?? null;
+        $item->body = $validated['body'] ?? null;
+        $item->link_path = $validated['link_path'] ?? null;
+        if (isset($validated['position'])) {
+            $item->position = (int) $validated['position'];
+        }
+        $item->save();
+
+        $this->clearViewCache();
+
+        return back()->with('success', "Updated card '{$item->label}'.");
+    }
+
+    /**
+     * Delete a card / item inside a homepage section.
+     */
+    public function destroyItem(int $itemId): RedirectResponse
+    {
+        $this->authorizeUpdate();
+
+        $item = \App\Models\HomeBlockItem::findOrFail($itemId);
+        $label = $item->label;
+        $item->delete();
+
+        $this->clearViewCache();
+
+        return back()->with('success', "Removed card '{$label}'.");
+    }
+
+    private function authorizeUpdate(): void
+    {
+        /** @var AdminUser $admin */
+        $admin = Auth::guard('admin')->user();
+        if (!$admin->hasPermission(Permissions::BANNER_UPDATE)) {
+            abort(403, 'You do not have permission to update homepage sections.');
+        }
+    }
+
+    private function storeUploadedMedia(\Illuminate\Http\UploadedFile $file, string $subDir): string
+    {
+        $ext = $file->getClientOriginalExtension() ?: 'webp';
+        $filename = (string) Str::uuid() . '.' . $ext;
+        $storageKey = trim($subDir, '/') . '/' . $filename;
+        $content = file_get_contents($file->getRealPath());
+
+        Storage::disk('public')->put('media/' . $storageKey, $content);
+
+        $extraDir = config('store.media_local_directory') ?: (is_dir('/home/dhansree/files/ds-assets/ds-web') ? '/home/dhansree/files/ds-assets/ds-web' : null);
+        if ($extraDir) {
+            $targetFile = rtrim($extraDir, '/') . '/' . ltrim($storageKey, '/');
+            $targetDir = dirname($targetFile);
+            if (!is_dir($targetDir)) {
+                @mkdir($targetDir, 0775, true);
+            }
+            @file_put_contents($targetFile, $content);
+        }
+
+        return $storageKey;
+    }
+
+    private function clearViewCache(): void
+    {
+        try {
+            \Illuminate\Support\Facades\Artisan::call('view:clear');
+        } catch (\Throwable $e) {
+        }
+    }
+
+    private function ensureMissingStandardBlocks(): void
+    {
+        $defaults = [
+            HomeBlockType::PROMO_CAROUSEL->value => ['eyebrow' => 'Hero Slides', 'heading' => 'Hero Banner Carousel', 'is_visible' => true],
+            HomeBlockType::STORY_RAIL->value => ['eyebrow' => 'Browse By Collection', 'heading' => 'Trending Silhouettes', 'is_visible' => true],
+            HomeBlockType::FEATURES->value => ['heading' => 'Why Shop With Dhansree', 'is_visible' => true],
+            HomeBlockType::PRODUCT_RAIL->value => ['eyebrow' => 'Fresh From Our Jaipur Atelier', 'heading' => 'Curated New Arrivals', 'primary_label' => 'View All Collections', 'primary_path' => '/women-fashion', 'rail_size' => 15, 'is_visible' => true],
+            HomeBlockType::CRAFT_GRID->value => ['eyebrow' => 'Rajasthani Heritage Craftsmanship', 'heading' => 'Shop By Iconic Print', 'primary_label' => 'Explore Heritage Prints', 'primary_path' => '/jaipuri-bedsheets', 'is_visible' => true],
+            HomeBlockType::BEDSHEETS_SPOTLIGHT->value => ['eyebrow' => 'Home & Living Atelier', 'heading' => 'Jaipuri Handcrafted Cotton Bedsheets', 'primary_label' => 'Shop All Bedsheets', 'primary_path' => '/jaipuri-bedsheets', 'image_storage_key' => '/images/bedsheets/banner.webp', 'is_visible' => true],
+            HomeBlockType::INSTAGRAM->value => ['eyebrow' => 'See The Drape & Flow Live', 'heading' => 'Watch in Motion', 'primary_label' => 'View All Reels', 'primary_path' => '/instragram', 'is_visible' => true],
+            HomeBlockType::OCCASION_GRID->value => ['eyebrow' => 'Styled For Every Moment', 'heading' => 'Shop By Occasion', 'is_visible' => true],
+            HomeBlockType::REVIEWS_GRID->value => ['eyebrow' => '4.8 ★ Loved Across India', 'heading' => 'Voices of Dhansree Women', 'is_visible' => true],
+            HomeBlockType::NEWSLETTER->value => ['eyebrow' => 'Join the Dhansree Family', 'heading' => 'Unlock Early Access & Festive Previews', 'primary_label' => 'Subscribe & Claim', 'is_visible' => true],
+        ];
+
+        $maxPos = (int) (HomeBlock::max('position') ?? 0);
+        foreach ($defaults as $type => $attrs) {
+            if (!HomeBlock::where('type', $type)->exists()) {
+                HomeBlock::create(array_merge([
+                    'type' => $type,
+                    'position' => ++$maxPos,
+                    'layout_width' => 'FULL',
+                ], $attrs));
+            }
+        }
     }
 }

@@ -19,6 +19,10 @@ class HomeBlockItem extends Model
         'position' => 'integer',
     ];
 
+    protected $appends = [
+        'image_url',
+    ];
+
     public function block(): BelongsTo
     {
         return $this->belongsTo(HomeBlock::class, 'block_id', 'id');
@@ -32,5 +36,10 @@ class HomeBlockItem extends Model
     public function homeBlockItemCategories(): HasMany
     {
         return $this->hasMany(HomeBlockItemCategory::class, 'item_id', 'id');
+    }
+
+    public function getImageUrlAttribute(): ?string
+    {
+        return HomeBlock::resolveStorageUrl($this->image_storage_key);
     }
 }

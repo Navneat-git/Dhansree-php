@@ -38,21 +38,26 @@
     $instagramBlock = $instagramBlock ?? null;
     $feedItems = $instagramFeed ?? collect();
 
-    // Check for approved real ProductVideos generated in Video Studio
+    // Prepend approved real ProductVideos generated in Video Studio
     $realVideoItems = collect();
     try {
         $approvedVideos = \App\Models\ProductVideo::where('status', 'completed')
             ->approved()
-            ->with(['product.defaultVariant'])
+            ->with(['product.defaultVariant', 'product.category'])
+            ->whereHas('product', fn($q) => $q->where('status', \App\Enums\ProductStatus::ACTIVE))
             ->latest('id')
             ->take(10)
-            ->get();
+            ->get()
+            ->filter(function ($v) {
+                $slug = strtolower((string) ($v->product?->category?->slug ?? ''));
+                return !in_array($slug, \App\Services\Storefront\CatalogBrowsingService::SMART_LIVING_SLUGS, true);
+            });
 
         $realVideoItems = $approvedVideos->map(function ($v, $idx) {
             $item = new \App\Models\InstagramPost();
             $item->id = 'pv-' . $v->id;
             $item->type = 'reel';
-            $item->caption = ($v->product?->name ?? $v->title) . ' • Exclusive Jaipur Motion Reel ✨ #dhansreetrends';
+            $item->caption = ($v->product?->name ?? $v->title) . ' • Exclusive Jaipur Motion Reel ✨';
             $item->media_url = $v->thumbnail_url ?: $v->product?->primary_image_url;
             $item->likes_count = 1850 + ($idx * 340);
             $item->views_count = (21 + ($idx * 4)) . '.6K';
@@ -75,7 +80,7 @@
                     ->with(['taggedProduct.defaultVariant'])
                     ->orderBy('position')
                     ->orderByDesc('id')
-                    ->take(12)
+                    ->take(10)
                     ->get();
             }
         } catch (\Throwable $e) {
@@ -83,22 +88,21 @@
         }
     }
 
-    // Prepend real video reels at the front so users immediately see live model motion
     if ($realVideoItems->isNotEmpty()) {
-        $feedItems = $realVideoItems->concat($feedItems)->unique('id')->take(12);
+        $feedItems = $realVideoItems->concat($feedItems)->unique('id')->take(10);
     }
 
     if ($feedItems->isEmpty()) {
         try {
             $fallbackProducts = \App\Models\Product::with(['defaultVariant', 'primaryImage'])
                 ->where('status', \App\Enums\ProductStatus::ACTIVE)
-                ->take(8)
+                ->take(5)
                 ->get();
             $feedItems = $fallbackProducts->map(function ($p, $idx) {
                 $item = new \App\Models\InstagramPost();
                 $item->id = $p->id;
                 $item->type = 'reel';
-                $item->caption = $p->name . ' • Trending Festive Jaipur Look ✨ #dhansreetrends';
+                $item->caption = $p->name . ' • Trending Jaipur Look ✨';
                 $item->media_url = $p->primary_image_url;
                 $item->likes_count = 1450 + ($idx * 310);
                 $item->views_count = (18 + ($idx * 3)) . '.5K';
@@ -115,15 +119,17 @@
         ? $homeBlocks
         : collect([
             (object)['type' => 'PROMO_CAROUSEL', 'is_visible' => true],
+            (object)['type' => 'STORY_RAIL', 'is_visible' => true, 'homeBlockItems' => collect()],
+            (object)['type' => 'FEATURES', 'is_visible' => true, 'homeBlockItems' => collect()],
             (object)['type' => 'PRODUCT_RAIL', 'is_visible' => true, 'heading' => $featuredBlock?->heading, 'eyebrow' => $featuredBlock?->eyebrow, 'primary_path' => $featuredBlock?->primary_path, 'primary_label' => $featuredBlock?->primary_label],
-            (object)['type' => 'HERO', 'is_visible' => true, 'heading' => $heroBlock?->heading, 'eyebrow' => $heroBlock?->eyebrow, 'body' => $heroBlock?->body, 'primary_label' => $heroBlock?->primary_label, 'primary_path' => $heroBlock?->primary_path, 'secondary_label' => $heroBlock?->secondary_label, 'secondary_path' => $heroBlock?->secondary_path, 'image_url' => $heroBlock?->image_url],
-            (object)['type' => 'TILE_GRID', 'is_visible' => true, 'tile_source' => 'CATEGORIES', 'heading' => 'Shop By Category', 'eyebrow' => 'Handpicked Collections', 'featured_per_view' => 3, 'homeBlockItems' => collect()],
-            (object)['type' => 'PROMO_BANNER', 'is_visible' => false, 'image_url' => null, 'heading' => null, 'eyebrow' => null, 'body' => null, 'primary_path' => '/women-fashion', 'primary_label' => null, 'secondary_label' => null],
-            (object)['type' => 'FEATURES', 'is_visible' => true],
-            (object)['type' => 'INSTAGRAM', 'is_visible' => (bool) ($instagramBlock ? $instagramBlock->is_visible : true), 'heading' => $instagramBlock?->heading, 'eyebrow' => $instagramBlock?->eyebrow, 'body' => $instagramBlock?->body, 'primary_label' => $instagramBlock?->primary_label, 'primary_path' => $instagramBlock?->primary_path],
+            (object)['type' => 'CRAFT_GRID', 'is_visible' => true, 'homeBlockItems' => collect()],
+            (object)['type' => 'BEDSHEETS_SPOTLIGHT', 'is_visible' => true],
+            (object)['type' => 'INSTAGRAM', 'is_visible' => true, 'heading' => $instagramBlock?->heading, 'eyebrow' => $instagramBlock?->eyebrow, 'body' => $instagramBlock?->body, 'primary_label' => $instagramBlock?->primary_label, 'primary_path' => $instagramBlock?->primary_path],
+            (object)['type' => 'OCCASION_GRID', 'is_visible' => true, 'homeBlockItems' => collect()],
+            (object)['type' => 'REVIEWS_GRID', 'is_visible' => true, 'homeBlockItems' => collect()],
+            (object)['type' => 'NEWSLETTER', 'is_visible' => true],
         ]);
 
-    $quickLinksRendered = false;
     $firstVisibleBlock = $orderedBlocks->first(fn($b) => (bool) ($b->is_visible ?? false));
     $firstBlockType = $firstVisibleBlock
         ? (is_string($firstVisibleBlock->type) ? $firstVisibleBlock->type : ($firstVisibleBlock->type->value ?? (string) $firstVisibleBlock->type))
@@ -131,6 +137,10 @@
     $carouselHasTitle = !empty($banners) && $banners->contains(fn($b) => trim((string) ($b->title ?? '')) !== '');
     $topBlockProvidesH1 = ($firstBlockType === 'HERO') || ($firstBlockType === 'PROMO_CAROUSEL' && $carouselHasTitle);
     $primaryH1Rendered = !$topBlockProvidesH1;
+
+    $catFallbackMap = $categoryImageMap ?? [];
+    $tabDefs = !empty($homeTabDefs) ? $homeTabDefs : ['ALL' => 'All New Arrivals'];
+    $tabCollections = !empty($homeTabCollections) ? $homeTabCollections : ['ALL' => collect($featuredProducts ?? [])];
 @endphp
 
 @if(!$topBlockProvidesH1)
@@ -138,208 +148,148 @@
 @endif
 
 <style>
-.insta-slider-card {
-    width: 170px !important;
-    min-width: 170px !important;
-    max-width: 170px !important;
-    height: 300px !important;
-    flex: 0 0 170px !important;
-}
-@media (min-width: 640px) {
-    .insta-slider-card {
-        width: 205px !important;
-        min-width: 205px !important;
-        max-width: 205px !important;
-        height: 360px !important;
-        flex: 0 0 205px !important;
+    .ds-gutter {
+        padding-left: clamp(16px, 2.8vw, 48px);
+        padding-right: clamp(16px, 2.8vw, 48px);
     }
-}
-@media (min-width: 1024px) {
-    .insta-slider-card {
-        width: 220px !important;
-        min-width: 220px !important;
-        max-width: 220px !important;
-        height: 380px !important;
-        flex: 0 0 220px !important;
+    .ds-section-pad {
+        padding-top: clamp(36px, 4.5vw, 68px);
+        padding-bottom: clamp(36px, 4.5vw, 68px);
     }
-}
+    .ds-hero-stage {
+        height: clamp(440px, 70vh, 720px);
+    }
+    @media (max-width: 639px) {
+        .ds-hero-stage {
+            height: 490px;
+        }
+    }
+    .ds-story-ring {
+        background: linear-gradient(135deg, #c99c58, #7b2230);
+        padding: 3px;
+    }
+    .ds-product-quick {
+        transform: translateY(115%);
+        transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .ds-product-card:hover .ds-product-quick {
+        transform: translateY(0);
+    }
+    .scrollbar-none {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+    .scrollbar-none::-webkit-scrollbar {
+        display: none;
+    }
 </style>
 
-{{-- Dynamic Home Sections Sorted by Admin Sequence --}}
 @foreach($orderedBlocks as $block)
     @php
-        $blockType = is_string($block->type) ? $block->type : ($block->type->value ?? (string)$block->type);
+        $blockType = is_string($block->type) ? $block->type : ($block->type->value ?? (string) $block->type);
     @endphp
 
-    @if(!$block->is_visible)
+    @if(!($block->is_visible ?? false))
         @continue
     @endif
 
-    {{-- SECTION: PROMO_CAROUSEL --}}
+    {{-- ================================================================= --}}
+    {{-- 1. PROMO_CAROUSEL — Full-Bleed Editorial Hero Banner Carousel      --}}
+    {{-- ================================================================= --}}
     @if($blockType === 'PROMO_CAROUSEL')
-        <!-- Hero Section (Dynamic Banners or Brand Fallback) -->
-        <style>
-            .ds-hero-wrap{position:absolute;inset:0;z-index:10;display:flex;align-items:center}
-            .ds-hero-copy{box-sizing:border-box;width:40%;padding:0 2.5% 0 5.5%;display:flex;flex-direction:column;align-items:flex-start;text-align:left}
-            .ds-hero--light .ds-hero-copy{color:#fff8ec}
-            .ds-hero--dark .ds-hero-copy{color:#3a0b12}
-            
-            /* Anti-aliasing & crisp rendering for desktop typography */
-            .ds-hero-title, .ds-hero-text, .ds-gold-italic, .ds-hero-btn, .ds-hero-badge {
-                -webkit-font-smoothing: antialiased;
-                -moz-osx-font-smoothing: grayscale;
-                text-rendering: optimizeLegibility;
-            }
-
-            /* High-End Festive Badge */
-            .ds-hero-badge{display:inline-flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border:1.5px solid #d4af37;border-radius:999px;background:rgba(54,7,15,.92);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#fde68a;box-shadow:0 4px 14px rgba(54,7,15,.25)}
-            .ds-hero-badge b{background:linear-gradient(135deg,#fbbf24 0%,#f59e0b 50%,#d97706 100%);color:#1a0408;padding:3px 9px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:.06em;box-shadow:0 2px 6px rgba(217,119,6,.4)}
-            
-            /* Razor-Sharp Royal Title */
-            .ds-hero-title{font-family:'Cormorant Garamond',Georgia,serif;font-weight:700;font-size:clamp(30px,3.1vw,56px);line-height:1.1;letter-spacing:-.01em;margin:16px 0 0;color:#3a070f;text-shadow:0 1px 0 rgba(255,255,255,.6)}
-            .ds-hero--light .ds-hero-title{color:#ffffff;text-shadow:0 1px 3px rgba(0,0,0,.5)}
-            .ds-gold-italic{font-style:italic;color:#b86c07;font-family:'Cormorant Garamond',Georgia,serif;font-weight:700;display:inline-block;text-shadow:0 1px 0 rgba(255,255,255,.6)}
-            .ds-hero--light .ds-gold-italic{color:#fde047;text-shadow:0 1px 3px rgba(0,0,0,.5)}
-            
-            /* Crystal Clear Subtitle */
-            .ds-hero-text{margin:14px 0 0;max-width:440px;font-size:clamp(13px,.95vw,16px);line-height:1.65;color:#2e080f;font-weight:500;opacity:1;text-shadow:none}
-            .ds-hero--light .ds-hero-text{color:#f8fafc;text-shadow:0 1px 3px rgba(0,0,0,.5)}
-            
-            /* Radiant Festive Gold Button */
-            .ds-hero-ctas{margin-top:26px}
-            .ds-hero-btn{display:inline-flex;align-items:center;gap:12px;padding:14px 34px;border-radius:6px;background:linear-gradient(135deg,#fbbf24 0%,#f59e0b 50%,#d97706 100%);color:#1c0407 !important;font-size:12px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;text-decoration:none;white-space:nowrap;border:1px solid #fde68a;box-shadow:0 8px 24px -4px rgba(217,119,6,.6),0 2px 6px rgba(0,0,0,.15);transition:transform .25s,box-shadow .25s,background .25s}
-            .ds-hero-btn span{transition:transform .25s}
-            .ds-hero-btn:hover{transform:translateY(-2px);background:linear-gradient(135deg,#fde047 0%,#fbbf24 50%,#d97706 100%);box-shadow:0 12px 28px -4px rgba(217,119,6,.75)}
-            .ds-hero-btn:hover span{transform:translateX(4px)}
-            .ds-hero--dark .ds-hero-btn{background:linear-gradient(135deg,#fbbf24 0%,#f59e0b 50%,#d97706 100%);color:#1c0407;border:1px solid #fde68a}
-
-            @media (max-width:640px){
-                .ds-hero-wrap{align-items:flex-start}
-                .ds-hero-copy{width:100%;height:100%;padding:18px 20px 48px;align-items:center;justify-content:flex-start;text-align:center}
-                .ds-hero-badge{font-size:9.5px;letter-spacing:.14em;padding:4px 6px 4px 11px;gap:6px;box-shadow:0 4px 14px rgba(54,7,15,.3)}
-                .ds-hero-badge b{font-size:9px;padding:2px 7px}
-                .ds-hero-title{font-size:28px;margin-top:10px;line-height:1.15}
-                .ds-hero-text{display:none}
-                .ds-hero-ctas{margin-top:auto;padding-bottom:6px}
-                .ds-hero-btn{padding:12px 28px;font-size:11.5px;letter-spacing:.16em;gap:8px;border-radius:6px;box-shadow:0 8px 24px -4px rgba(217,119,6,.65)}
-            }
-        </style>
         @if(!empty($banners) && $banners->isNotEmpty())
-            <section class="relative bg-warm-beige/40 border-b border-light-gold overflow-hidden"
+            <section class="relative w-full overflow-hidden bg-[#231d19] border-b border-light-gold/50"
                      x-data="{
                          active: 0,
                          total: {{ $banners->count() }},
                          timer: null,
-                         start() {
-                             this.timer = setInterval(() => { this.next() }, 6000);
-                         },
-                         stop() {
-                             clearInterval(this.timer);
-                         },
-                         next() {
-                             this.active = (this.active + 1) % this.total;
-                         },
-                         prev() {
-                             this.active = (this.active - 1 + this.total) % this.total;
-                         }
+                         start() { if (this.total > 1) { this.stop(); this.timer = setInterval(() => this.next(), 6500); } },
+                         stop() { if (this.timer) { clearInterval(this.timer); this.timer = null; } },
+                         next() { this.active = (this.active + 1) % this.total; },
+                         prev() { this.active = (this.active - 1 + this.total) % this.total; }
                      }"
                      x-init="start()"
                      @mouseenter="stop()"
                      @mouseleave="start()">
-                
-                <div class="relative w-full aspect-[4/5] sm:aspect-[16/5] overflow-hidden bg-warm-beige flex items-center">
+
+                <div class="relative w-full ds-hero-stage overflow-hidden">
                     @php
                         $storeSettings = $store ?? \App\Models\StoreSettings::current();
                     @endphp
                     @foreach($banners as $idx => $b)
                         @php
-                            $veiled = ($b->word_mode === 'ON_LIGHTENED');
                             $light = ($b->word_mode === 'LIGHT_ON_PICTURE');
+                            $veiled = ($b->word_mode === 'ON_LIGHTENED');
                             $bTitle = $storeSettings ? $storeSettings->formatAnnouncementMessage($b->title) : $b->title;
                             $bEyebrow = $storeSettings ? $storeSettings->formatAnnouncementMessage($b->eyebrow) : $b->eyebrow;
                             $bSubtitle = $storeSettings ? $storeSettings->formatAnnouncementMessage($b->subtitle) : $b->subtitle;
                             $hasWords = !empty($bTitle) || !empty($bEyebrow) || !empty($bSubtitle);
-                            $isFestive = ($idx === 0 || str_contains(strtolower(($b->title ?? '') . ' ' . ($b->eyebrow ?? '')), 'diwali') || str_contains(strtolower(($b->title ?? '') . ' ' . ($b->eyebrow ?? '')), 'festive'));
+                            $bannerHeadingTag = !$primaryH1Rendered ? 'h1' : 'h2';
+                            if ($hasWords && !empty($bTitle)) {
+                                $primaryH1Rendered = true;
+                            }
                         @endphp
                         <div x-show="active === {{ $idx }}"
-                             x-transition:enter="transition ease-out duration-500"
-                             x-transition:enter-start="opacity-0 translate-x-4"
-                             x-transition:enter-end="opacity-100 translate-x-0"
-                             x-transition:leave="transition ease-in duration-300"
-                             x-transition:leave-start="opacity-100 translate-x-0"
-                             x-transition:leave-end="opacity-0 -translate-x-4"
-                             class="absolute inset-0 w-full h-full flex items-center">
-                            
-                            <!-- Background Image (Crisp & High Priority for First Slide) -->
+                             x-transition:enter="transition ease-out duration-700"
+                             x-transition:enter-start="opacity-0"
+                             x-transition:enter-end="opacity-100"
+                             x-transition:leave="transition ease-in duration-400"
+                             x-transition:leave-start="opacity-100"
+                             x-transition:leave-end="opacity-0"
+                             class="absolute inset-0 w-full h-full">
+
                             @if($b->image_url)
                                 <picture class="absolute inset-0 w-full h-full">
                                     @if($b->mobile_image_url)
-                                        <source media="(max-width: 640px)" srcset="{{ $b->mobile_image_url }}">
+                                        <source media="(max-width: 639px)" srcset="{{ $b->mobile_image_url }}">
                                     @endif
                                     <img src="{{ $b->image_url }}"
-                                         alt="{{ $b->image_alt_text ?? $bTitle }}"
-                                         class="w-full h-full object-cover"
+                                         alt="{{ $b->image_alt_text ?? ($bTitle ?: 'Dhansree Festive Collection') }}"
+                                         class="w-full h-full object-cover object-[center_20%]"
                                          loading="{{ $idx === 0 ? 'eager' : 'lazy' }}"
                                          fetchpriority="{{ $idx === 0 ? 'high' : 'auto' }}">
                                 </picture>
                             @endif
 
-                            <!-- Readability Overlays -->
                             @if($hasWords)
-                                @if($light)
-                                    <div aria-hidden class="absolute inset-0 bg-gradient-to-b from-black/60 via-black/20 to-transparent sm:hidden pointer-events-none"></div>
-                                    <div aria-hidden class="absolute inset-y-0 left-0 hidden sm:block w-3/5 bg-gradient-to-r from-black/65 via-black/30 to-transparent pointer-events-none"></div>
-                                @else
-                                    <div aria-hidden class="absolute inset-x-0 top-0 h-[38%] bg-gradient-to-b from-amber-50/90 via-amber-50/50 to-transparent sm:hidden pointer-events-none"></div>
-                                    <div aria-hidden class="absolute inset-y-0 left-0 hidden sm:block w-1/2 bg-gradient-to-r from-[#faf6ee]/80 via-[#faf6ee]/35 to-transparent pointer-events-none"></div>
-                                @endif
-
                                 @if($veiled)
-                                    <div aria-hidden class="absolute inset-0 hidden sm:block bg-gradient-to-r from-ivory/90 via-ivory/60 to-transparent w-2/3 pointer-events-none"></div>
+                                    <div aria-hidden="true" class="absolute inset-0 bg-gradient-to-t sm:bg-gradient-to-r from-[#faf5ed]/92 via-[#faf5ed]/60 to-transparent pointer-events-none"></div>
+                                @elseif($light)
+                                    <div aria-hidden="true" class="absolute inset-0 bg-gradient-to-t sm:bg-gradient-to-r from-[#16100d]/78 via-[#16100d]/35 to-transparent pointer-events-none"></div>
+                                @else
+                                    <div aria-hidden="true" class="absolute inset-0 bg-gradient-to-t sm:bg-gradient-to-r from-[#faf5ed]/85 via-[#faf5ed]/40 to-transparent pointer-events-none"></div>
                                 @endif
 
-                                <div class="ds-hero-wrap {{ $light ? 'ds-hero--light' : 'ds-hero--dark' }}">
-                                    <div class="ds-hero-copy">
+                                <div class="relative z-10 h-full flex items-end sm:items-center px-5 pb-12 sm:pb-0 sm:px-[clamp(24px,6vw,96px)]">
+                                    <div class="max-w-xl {{ $light ? 'text-white' : 'text-[#240a0e]' }} text-center sm:text-left mx-auto sm:mx-0">
                                         @if($bEyebrow)
-                                            <div class="ds-hero-badge">
-                                                <span>{{ $bEyebrow }}</span>
-                                                @if($storeSettings && $isFestive)
-                                                    <b>{{ $storeSettings->getActiveDiscountText(false) }}</b>
-                                                @endif
-                                            </div>
+                                            <span class="inline-block text-[10px] sm:text-[11px] font-bold tracking-[0.22em] uppercase mb-2 sm:mb-3 {{ $light ? 'text-[#f0d095]' : 'text-maroon-800 bg-white/85 px-3 py-1 rounded-full border border-gold-400/50' }}">
+                                                {{ $bEyebrow }}
+                                            </span>
                                         @endif
 
-                                        @php
-                                            $rawTitle = $bTitle ?: '';
-                                            if (preg_match('/\*(.*?)\*/', $rawTitle)) {
-                                                $renderedTitle = preg_replace(
-                                                    '/\*(.*?)\*/',
-                                                    '<span class="ds-gold-italic">$1</span>',
-                                                    e($rawTitle)
-                                                );
-                                            } else {
-                                                $renderedTitle = preg_replace(
-                                                    '/\b(diwali)\b/i',
-                                                    '<span class="ds-gold-italic">$1</span>',
-                                                    e($rawTitle)
-                                                );
-                                            }
-                                        @endphp
-
-                                        @php
-                                            $bannerHeadingTag = !$primaryH1Rendered ? 'h1' : 'h2';
-                                            $primaryH1Rendered = true;
-                                        @endphp
-                                        <{{ $bannerHeadingTag }} class="ds-hero-title">{!! $renderedTitle !!}</{{ $bannerHeadingTag }}>
+                                        @if($bTitle)
+                                            @php
+                                                $renderedTitle = preg_match('/\*(.*?)\*/', $bTitle)
+                                                    ? preg_replace('/\*(.*?)\*/', '<em class="italic font-semibold ' . ($light ? 'text-[#f6dfb3]' : 'text-maroon-800') . '">$1</em>', e($bTitle))
+                                                    : e($bTitle);
+                                            @endphp
+                                            <{{ $bannerHeadingTag }} class="font-serif text-3xl sm:text-5xl lg:text-6xl font-medium leading-[1.06] mb-3 sm:mb-4">
+                                                {!! $renderedTitle !!}
+                                            </{{ $bannerHeadingTag }}>
+                                        @endif
 
                                         @if($bSubtitle)
-                                            <p class="ds-hero-text">{{ $bSubtitle }}</p>
+                                            <p class="hidden sm:block text-sm lg:text-[15px] leading-relaxed mb-6 max-w-md {{ $light ? 'text-white/90' : 'text-[#2e0b10]/85' }}">
+                                                {{ $bSubtitle }}
+                                            </p>
                                         @endif
 
                                         @if($b->link_path)
-                                            <div class="ds-hero-ctas">
-                                                <a href="{{ url($b->link_path) }}" class="ds-hero-btn">
-                                                    {{ $b->cta_label ?: 'Shop Now' }}
+                                            <div class="flex flex-wrap items-center justify-center sm:justify-start gap-3">
+                                                <a href="{{ url($b->link_path) }}"
+                                                   class="inline-flex items-center gap-2 px-6 sm:px-7 py-3 sm:py-3.5 text-[11px] sm:text-xs font-bold tracking-[0.14em] uppercase transition-all shadow-lg {{ $light ? 'bg-white text-ink hover:bg-[#e9c785]' : 'bg-maroon-800 text-white hover:bg-maroon-900' }}">
+                                                    <span>{{ $b->cta_label ?: 'Shop New Arrivals' }}</span>
                                                     <span aria-hidden="true">&rarr;</span>
                                                 </a>
                                             </div>
@@ -347,89 +297,175 @@
                                     </div>
                                 </div>
                             @elseif($b->link_path)
-                                <a href="{{ url($b->link_path) }}" class="absolute inset-0 z-10" aria-label="{{ $b->image_alt_text ?? 'Promotion' }}"></a>
+                                <a href="{{ url($b->link_path) }}" class="absolute inset-0 z-10" aria-label="{{ $b->image_alt_text ?? 'Explore Collection' }}"></a>
                             @endif
                         </div>
                     @endforeach
                 </div>
 
-                <!-- Navigation Dots & Arrows -->
                 @if($banners->count() > 1)
-                    <div class="absolute bottom-6 left-0 right-0 z-20 flex items-center justify-center gap-2">
+                    <button type="button" @click="prev()" aria-label="Previous banner"
+                            class="hidden sm:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-20 size-11 rounded-full bg-white/88 hover:bg-white text-ink items-center justify-center shadow-lg transition-transform hover:scale-105 cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/></svg>
+                    </button>
+                    <button type="button" @click="next()" aria-label="Next banner"
+                            class="hidden sm:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-20 size-11 rounded-full bg-white/88 hover:bg-white text-ink items-center justify-center shadow-lg transition-transform hover:scale-105 cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/></svg>
+                    </button>
+                    <div class="absolute bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
                         @foreach($banners as $idx => $b)
-                            <button type="button"
-                                    @click="active = {{ $idx }}"
-                                    class="size-2.5 rounded-full transition-all cursor-pointer"
-                                    :class="active === {{ $idx }} ? 'bg-amber-500 w-8' : 'bg-slate-400/60 hover:bg-slate-500'">
-                            </button>
+                            <button type="button" @click="active = {{ $idx }}" aria-label="Slide {{ $idx + 1 }}"
+                                    class="h-[3px] rounded-full transition-all cursor-pointer"
+                                    :class="active === {{ $idx }} ? 'w-10 bg-white' : 'w-6 bg-white/45 hover:bg-white/75'"></button>
                         @endforeach
                     </div>
-                    <button type="button"
-                            @click="prev()"
-                            class="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-white/80 hover:bg-white text-slate-800 items-center justify-center shadow-md backdrop-blur-xs transition-colors cursor-pointer"
-                            title="Previous">
-                        ‹
-                    </button>
-                    <button type="button"
-                            @click="next()"
-                            class="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 z-20 size-10 rounded-full bg-white/80 hover:bg-white text-slate-800 items-center justify-center shadow-md backdrop-blur-xs transition-colors cursor-pointer"
-                            title="Next">
-                        ›
-                    </button>
                 @endif
             </section>
         @endif
 
+    {{-- ================================================================= --}}
+    {{-- 2. STORY_RAIL — Circular Category Stories (Aachho Style)           --}}
+    {{-- ================================================================= --}}
+    @elseif($blockType === 'STORY_RAIL')
+        @php
+            $storyItems = isset($block->homeBlockItems) && $block->homeBlockItems->isNotEmpty()
+                ? $block->homeBlockItems->sortBy('position')
+                : collect([
+                    (object)['label' => 'New Arrivals', 'link_path' => '/women-fashion', 'image_url' => $catFallbackMap['/women-fashion'] ?? null],
+                    (object)['label' => 'Anarkali Suits', 'link_path' => '/anarkali-kurta-sets', 'image_url' => $catFallbackMap['/anarkali-kurta-sets'] ?? null],
+                    (object)['label' => 'Farshi Suit Sets', 'link_path' => '/women-suit-set', 'image_url' => $catFallbackMap['/women-suit-set'] ?? null],
+                    (object)['label' => 'Kurta Sets', 'link_path' => '/kurta-set', 'image_url' => $catFallbackMap['/kurta-set'] ?? null],
+                    (object)['label' => 'Co-ord Sets', 'link_path' => '/women-two-piece-sets-co-ord', 'image_url' => $catFallbackMap['/women-two-piece-sets-co-ord'] ?? null],
+                    (object)['label' => 'Jaipuri Bedsheets', 'link_path' => '/jaipuri-bedsheets', 'image_url' => asset('images/bedsheets/sanganeri_indigo.webp')],
+                    (object)['label' => 'Watch Reels ✨', 'link_path' => '/instragram', 'image_url' => $catFallbackMap['/instragram'] ?? null],
+                ]);
+        @endphp
+        <section class="w-full ds-gutter pt-7 sm:pt-10 pb-6 sm:pb-8 bg-[#fdfbf8]">
+            @if(!empty($block->heading))
+                <h2 class="sr-only">{{ $block->heading }}</h2>
+            @endif
+            <div class="flex items-start justify-start xl:justify-between gap-4 sm:gap-6 lg:gap-7 overflow-x-auto scrollbar-none py-1">
+                @foreach($storyItems as $st)
+                    @php
+                        $stLink = $st->link_path ?: '/women-fashion';
+                        $stImg = $st->image_url ?: ($catFallbackMap[$stLink] ?? ($featuredProducts->first()?->primary_image_url ?: asset('images/bedsheets/sanganeri_indigo.webp')));
+                    @endphp
+                    <a href="{{ url($stLink) }}" class="group flex-none w-[84px] sm:w-[106px] lg:w-[122px] flex flex-col items-center text-center gap-2.5">
+                        <div class="w-[78px] h-[78px] sm:w-[98px] sm:h-[98px] lg:w-[114px] lg:h-[114px] rounded-full ds-story-ring transition-transform duration-300 group-hover:scale-105 shadow-xs">
+                            <img src="{{ $stImg }}"
+                                 alt="{{ $st->label }}"
+                                 loading="lazy"
+                                 class="w-full h-full rounded-full object-cover object-top border-[3px] border-[#fdfbf8]">
+                        </div>
+                        <span class="text-[11.5px] sm:text-[12.5px] font-medium text-[#191614] leading-tight group-hover:text-maroon-800 transition-colors">
+                            {{ $st->label }}
+                        </span>
+                    </a>
+                @endforeach
+            </div>
+        </section>
 
-    {{-- SECTION: PRODUCT_RAIL (Featured Ethnic Styles / New Arrivals) --}}
+    {{-- ================================================================= --}}
+    {{-- 3. FEATURES — Luxury Brand Promise Strip                           --}}
+    {{-- ================================================================= --}}
+    @elseif($blockType === 'FEATURES')
+        @php
+            $uspItems = isset($block->homeBlockItems) && $block->homeBlockItems->isNotEmpty()
+                ? $block->homeBlockItems->sortBy('position')->take(4)
+                : collect([
+                    (object)['icon' => '🪡', 'label' => 'Pure 60×60 Jaipur Cotton', 'body' => 'Breathable skin-friendly handloom fabrics'],
+                    (object)['icon' => '🚚', 'label' => 'Free Pan-India Shipping', 'body' => 'Express dispatch from Jaipur atelier'],
+                    (object)['icon' => '💵', 'label' => 'COD & Secure Razorpay', 'body' => 'Pay via Cash on Delivery, UPI, or Card'],
+                    (object)['icon' => '✨', 'label' => 'Easy 7-Day Exchanges', 'body' => 'Hassle-free sizing & dedicated WhatsApp help'],
+                ]);
+        @endphp
+        <section class="w-full bg-white border-y border-[#ebe3d8] ds-gutter py-5">
+            <h2 class="sr-only">{{ $block->heading ?: 'Why Shop With Dhansree' }}</h2>
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+                @foreach($uspItems as $u)
+                    <div class="flex items-center sm:justify-center gap-3 sm:gap-3.5 text-left">
+                        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#f6f1ea] text-maroon-800 flex items-center justify-center text-base sm:text-lg shrink-0">
+                            {{ $u->icon ?: '✨' }}
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-xs sm:text-[13px] font-semibold text-[#191614] leading-snug">{{ $u->label }}</p>
+                            @if(!empty($u->body))
+                                <p class="text-[11px] text-[#655d56] leading-tight mt-0.5 line-clamp-2">{{ $u->body }}</p>
+                            @endif
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </section>
+
+    {{-- ================================================================= --}}
+    {{-- 4. PRODUCT_RAIL — Curated New Arrivals with Category Filter Tabs   --}}
+    {{-- ================================================================= --}}
     @elseif($blockType === 'PRODUCT_RAIL')
         <!-- Featured Products Section -->
-        @if(!empty($featuredProducts) && count($featuredProducts) > 0)
-            <section class="py-12 md:py-16 bg-warm-beige/20 border-t border-b border-light-gold/60">
-                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    
-                    <div class="flex flex-col md:flex-row items-center justify-between gap-4 mb-10">
-                        <div>
-                            <p class="text-xs uppercase tracking-widest text-gold-600 font-semibold">{{ $block->eyebrow ?: 'Festive Radiance' }}</p>
-                            <h2 class="font-serif text-3xl sm:text-4xl text-maroon-800">{{ $block->heading ?: 'Featured Ethnic Styles' }}</h2>
-                        </div>
-                        <a href="{{ $block->primary_path ?: url('/kurta-set') }}"
-                           class="text-xs font-semibold uppercase tracking-wider text-maroon-800 hover:text-maroon-900 flex items-center gap-1 group">
-                            <span>{{ $block->primary_label ?: 'View All Products' }}</span>
-                            <span class="group-hover:translate-x-1 transition-transform">➔</span>
-                        </a>
-                    </div>
+        <section id="new-arrivals"
+                 class="w-full ds-gutter ds-section-pad bg-[#fdfbf8]"
+                 x-data="{ activeTab: 'ALL' }">
+            <div class="text-center mb-6 sm:mb-8">
+                <span class="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#b68846] mb-1.5">
+                    {{ $block->eyebrow ?: 'Fresh From Our Jaipur Atelier' }}
+                </span>
+                <h2 class="font-serif text-3xl sm:text-4xl lg:text-[42px] font-medium text-[#191614] leading-tight">
+                    {{ $block->heading ?: 'Curated New Arrivals' }}
+                </h2>
+            </div>
 
-                    <!-- 4-Column Product Grid -->
-                    @php
-                        $displayProducts = collect($featuredProducts)->filter(function($p) {
-                            if (method_exists($p, 'isBedsheet') && $p->isBedsheet()) return false;
-                            $slug = strtolower($p->slug ?? '');
-                            $name = strtolower($p->name ?? '');
-                            $catSlug = strtolower($p->category?->slug ?? '');
-                            return !str_contains($slug, 'bedsheet') && !str_contains($name, 'bedsheet') && !str_contains($catSlug, 'bedsheet');
-                        });
-                    @endphp
-                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-                        @foreach($displayProducts as $product)
+            <!-- Interactive Category Tabs -->
+            <div class="flex items-center justify-start sm:justify-center gap-2 sm:gap-2.5 overflow-x-auto scrollbar-none pb-2 mb-6 sm:mb-8">
+                @foreach($tabDefs as $tabKey => $tabLabel)
+                    @if(isset($tabCollections[$tabKey]) && $tabCollections[$tabKey]->isNotEmpty())
+                        <button type="button"
+                                @click="activeTab = '{{ $tabKey }}'"
+                                class="flex-none px-4 sm:px-5 py-2 rounded-full text-[11px] sm:text-xs font-semibold tracking-[0.06em] uppercase border transition-all cursor-pointer whitespace-nowrap"
+                                :class="activeTab === '{{ $tabKey }}' ? 'bg-[#191614] text-white border-[#191614] shadow-xs' : 'bg-white text-[#655d56] border-[#ddd3c5] hover:border-[#191614] hover:text-[#191614]'">
+                            {{ $tabLabel }}
+                        </button>
+                    @endif
+                @endforeach
+            </div>
+
+            <!-- Product Grid per Tab -->
+            @foreach($tabCollections as $tabKey => $cards)
+                @if($cards->isNotEmpty())
+                    <div x-show="activeTab === '{{ $tabKey }}'"
+                         x-transition:enter="transition ease-out duration-200"
+                         x-transition:enter-start="opacity-0"
+                         x-transition:enter-end="opacity-100"
+                         class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-5 xl:gap-6">
+                        @foreach($cards as $product)
                             @php
                                 $firstVariant = $product->firstVariant ?? $product->variants->whereNull('archived_at')->first();
                                 $hasMultipleVariants = $product->hasMultipleVariants ?? ($product->variants->whereNull('archived_at')->count() > 1);
                                 $prodVideo = $product->approved_video;
+                                $secondImgUrl = $product->product->images
+                                    ->first(fn($im) => $im->url && $im->url !== $product->primary_image_url)?->url;
+                                $prodUrl = $product->url ?? url('/product/' . $product->slug);
                             @endphp
-                            <div class="group bg-white rounded-xl p-3 border border-light-gold/80 shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
-                                 x-data="{ selectedVariantId: {{ $firstVariant?->id ?? 'null' }}, isHovered: false }"
-                                 @mouseenter="isHovered = true; if ($refs.cardVideo) { $refs.cardVideo.play().catch(() => {}); }"
-                                 @mouseleave="isHovered = false; if ($refs.cardVideo) { $refs.cardVideo.pause(); $refs.cardVideo.currentTime = 0; }">
-                                
+                            <article class="ds-product-card group flex flex-col justify-between bg-transparent"
+                                     x-data="{ selectedVariantId: {{ $firstVariant?->id ?? 'null' }}, isHovered: false }"
+                                     @mouseenter="isHovered = true; if ($refs.cardVideo) { $refs.cardVideo.play().catch(() => {}); }"
+                                     @mouseleave="isHovered = false; if ($refs.cardVideo) { $refs.cardVideo.pause(); $refs.cardVideo.currentTime = 0; }">
+
                                 <div>
-                                    <!-- Image Container (Dynamic 4:5 portrait or 1:1 square) with video play on hover -->
-                                    <div class="relative {{ $product->isSquareCard() ? 'aspect-square' : 'aspect-[4/5]' }} rounded-lg overflow-hidden bg-warm-beige mb-3">
-                                        <a href="{{ $product->url ?? url('/product/' . $product->slug) }}" class="block w-full h-full relative">
+                                    <!-- Product Image / Hover Swap / Hover Reel -->
+                                    <div class="relative aspect-[3/4] rounded-[5px] overflow-hidden bg-[#efe9df]">
+                                        <a href="{{ $prodUrl }}" class="block w-full h-full relative">
                                             <img src="{{ $product->primary_image_url }}"
                                                  alt="{{ $product->name }}"
-                                                 class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                                                 loading="lazy">
+                                                 loading="lazy"
+                                                 class="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-[1.03]">
+
+                                            @if($secondImgUrl)
+                                                <img src="{{ $secondImgUrl }}"
+                                                     alt="{{ $product->name }} alternate view"
+                                                     loading="lazy"
+                                                     class="absolute inset-0 w-full h-full object-cover object-top opacity-0 group-hover:opacity-100 transition-all duration-500 group-hover:scale-[1.03]">
+                                            @endif
 
                                             @if($prodVideo)
                                                 <video x-ref="cardVideo"
@@ -438,7 +474,7 @@
                                                        loop
                                                        muted
                                                        preload="none"
-                                                       class="absolute inset-0 w-full h-full object-cover">
+                                                       class="absolute inset-0 w-full h-full object-cover z-10">
                                                     @if($prodVideo->webm_url)
                                                         <source src="{{ $prodVideo->webm_url }}" type="video/webm">
                                                     @endif
@@ -447,814 +483,554 @@
                                             @endif
                                         </a>
 
-                                        <!-- Top Left: Reel Video Button -->
-                                        @if($prodVideo)
-                                            <button type="button"
-                                                    @click.stop.prevent="window.dhansreeOpenReel({
-                                                        videoUrl: '{{ addslashes($prodVideo->video_url) }}',
-                                                        webmUrl: '{{ addslashes($prodVideo->webm_url ?? '') }}',
-                                                        poster: '{{ addslashes($prodVideo->thumbnail_url ?? $product->primary_image_url) }}',
-                                                        productName: '{{ addslashes($product->name) }}',
-                                                        productUrl: '{{ addslashes($product->url ?? url('/product/' . $product->slug)) }}',
-                                                        price: '{{ addslashes($product->formatted_price) }}',
-                                                        mrp: '{{ addslashes($product->formatted_mrp ?? '') }}',
-                                                        discount: '{{ $product->discount_percentage ? $product->discount_percentage . '% OFF' : '' }}',
-                                                        isAi: {{ $prodVideo->isAiGenerated() ? 'true' : 'false' }},
-                                                        variantId: {{ $firstVariant?->id ?? 'null' }}
-                                                    })"
-                                                    class="absolute top-2 left-2 z-20 pointer-events-auto h-5 sm:h-6 px-1.5 sm:px-2 rounded-full bg-white/90 hover:bg-white text-maroon-800 text-[10px] font-bold tracking-wide flex items-center justify-center gap-1 border border-light-gold/80 shadow-xs hover:scale-105 active:scale-95 transition-all cursor-pointer backdrop-blur-xs"
-                                                    title="Watch video reel in motion"
-                                                    aria-label="Play product video"
-                                                    style="line-height: 1;">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse shrink-0"></span>
-                                                <svg class="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-maroon-800 shrink-0 translate-x-[0.5px]" viewBox="0 0 24 24" style="width: 10px; height: 10px;"><path d="M8 5v14l11-7z"/></svg>
-                                                <span class="hidden sm:inline text-[9.5px] font-bold text-rich-black uppercase tracking-tight">Reel</span>
-                                            </button>
-                                        @endif
+                                        <!-- Top-Left Badge / Reel Trigger -->
+                                        <div class="absolute top-2.5 left-2.5 z-20 flex flex-col gap-1.5 items-start">
+                                            @if($product->discount_percentage)
+                                                <span class="px-2 py-0.5 text-[10px] font-bold tracking-[0.06em] uppercase bg-white/92 text-maroon-800 rounded-[2px] shadow-2xs">
+                                                    {{ $product->discount_percentage }}% OFF
+                                                </span>
+                                            @endif
+                                            @if($prodVideo)
+                                                <button type="button"
+                                                        @click.stop.prevent="window.dhansreeOpenReel({
+                                                            videoUrl: @js($prodVideo->video_url),
+                                                            webmUrl: @js($prodVideo->webm_url ?? ''),
+                                                            poster: @js($prodVideo->thumbnail_url ?? $product->primary_image_url),
+                                                            productName: @js($product->name),
+                                                            productUrl: @js($prodUrl),
+                                                            price: @js($product->formatted_price),
+                                                            mrp: @js($product->formatted_mrp ?? ''),
+                                                            discount: @js($product->discount_percentage ? $product->discount_percentage . '% OFF' : ''),
+                                                            isAi: {{ $prodVideo->isAiGenerated() ? 'true' : 'false' }},
+                                                            variantId: {{ $firstVariant?->id ?? 'null' }}
+                                                        })"
+                                                        class="h-6 px-2 rounded-full bg-white/92 hover:bg-white text-maroon-800 text-[10px] font-bold flex items-center gap-1 shadow-xs border border-light-gold/70 cursor-pointer">
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
+                                                    <span>▶ Reel</span>
+                                                </button>
+                                            @endif
+                                        </div>
 
-                                        <!-- Top Right: Wishlist Heart Button -->
+                                        <!-- Top-Right Wishlist Button -->
                                         <button type="button"
                                                 @click.stop.prevent="toggleWishlist({{ $product->id }})"
-                                                class="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/90 backdrop-blur-xs flex items-center justify-center shadow-xs hover:scale-110 transition-transform z-10"
-                                                :title="isInWishlist({{ $product->id }}) ? 'Remove from wishlist' : 'Add to wishlist'"
+                                                class="absolute top-2.5 right-2.5 z-20 w-8 h-8 rounded-full bg-white/90 hover:bg-white flex items-center justify-center shadow-xs transition-transform hover:scale-105 cursor-pointer"
                                                 :aria-label="isInWishlist({{ $product->id }}) ? 'Remove from wishlist' : 'Add to wishlist'">
                                             <svg class="w-4 h-4 transition-colors"
-                                                 :class="isInWishlist({{ $product->id }}) ? 'fill-rose-500 text-rose-500' : 'text-slate-400 hover:text-rose-500'"
-                                                 viewBox="0 0 24 24"
-                                                 fill="none"
-                                                 stroke="currentColor"
-                                                 stroke-width="2">
+                                                 :class="isInWishlist({{ $product->id }}) ? 'fill-rose-600 text-rose-600' : 'text-[#191614]'"
+                                                 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z"/>
                                             </svg>
                                         </button>
 
-                                        <!-- Bottom Left: Color Badge -->
-                                        @if(!empty($product->color_name))
-                                            <div class="absolute bottom-2 left-2 z-10 pointer-events-none max-w-[calc(100%-80px)]">
-                                                <span class="px-1.5 py-0.5 rounded-full bg-white/95 backdrop-blur-xs font-bold text-rich-black shadow-xs flex items-center gap-1 border border-light-gold/60 shrink-0"
-                                                      style="font-size: 9px; line-height: 1.2;">
-                                                    <span class="w-1.5 h-1.5 rounded-full border border-black/10 inline-block shrink-0" style="background-color: {{ $product->color_hex ?? '#8b4513' }};"></span>
-                                                    <span class="truncate max-w-[50px]">{{ $product->color_name }}</span>
-                                                </span>
-                                            </div>
-                                        @endif
-
-                                        <!-- Bottom Right: % OFF Badge -->
-                                        @if($product->discount_percentage)
-                                            <div class="absolute bottom-2 right-2 z-10 pointer-events-none">
-                                                <span class="px-3 py-0.9 rounded-full bg-maroon-800 text-white font-bold tracking-tight uppercase shadow-xs shrink-0 inline-block"
-                                                      style="font-size: 8.5px; line-height: 1.2; padding-top: 2px; padding-bottom: 2px;">
-                                                    {{ $product->discount_percentage }}% OFF
-                                                </span>
+                                        <!-- Desktop Hover Quick-Add Bar with Sizes -->
+                                        @if($firstVariant)
+                                            <div class="hidden sm:block ds-product-quick absolute left-2 right-2 bottom-2 z-20 bg-white/95 backdrop-blur-md p-2 rounded-[4px] shadow-xl">
+                                                @if($hasMultipleVariants)
+                                                    <div class="flex flex-wrap justify-center gap-1 mb-1.5">
+                                                        @foreach($product->variants->whereNull('archived_at')->take(5) as $v)
+                                                            @php
+                                                                $sizeOpt = $v->optionValues?->first(fn($ov) => strtolower($ov->option?->name ?? '') === 'size')
+                                                                    ?? $v->optionValues?->first(fn($ov) => !in_array(strtolower($ov->option?->name ?? ''), ['color', 'colour']))
+                                                                    ?? $v->optionValues?->first();
+                                                                $sLabel = $sizeOpt?->value ?? $v->display_option_label ?? $v->title ?? 'Std';
+                                                            @endphp
+                                                            <button type="button"
+                                                                    @click.stop.prevent="selectedVariantId = {{ $v->id }}"
+                                                                    class="px-1.5 py-0.5 text-[10px] font-semibold border rounded-[2px] cursor-pointer transition-colors"
+                                                                    :class="selectedVariantId === {{ $v->id }} ? 'bg-[#191614] text-white border-[#191614]' : 'border-[#dfd7cc] text-[#191614] hover:border-[#191614]'">
+                                                                {{ $sLabel }}
+                                                            </button>
+                                                        @endforeach
+                                                    </div>
+                                                @endif
+                                                <button type="button"
+                                                        @click.stop.prevent="addToCart(selectedVariantId, 1)"
+                                                        class="w-full py-1.5 bg-maroon-800 hover:bg-maroon-900 text-white text-[10.5px] font-bold tracking-[0.1em] uppercase rounded-[2px] transition-colors cursor-pointer">
+                                                    + Quick Add to Bag
+                                                </button>
                                             </div>
                                         @endif
                                     </div>
 
                                     <!-- Product Info -->
-                                    <div class="space-y-1">
-                                        <div class="flex items-center justify-between gap-1">
-                                            <p class="text-[0.625rem] uppercase tracking-wider text-rich-black/50 font-semibold truncate">
-                                                {{ $product->brand ?? 'DHANSREE TRENDS' }}
-                                            </p>
-                                        </div>
-                                        <h3 class="text-xs sm:text-sm font-medium text-rich-black leading-snug line-clamp-2 min-h-[2.5rem]"
-                                            style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;"
-                                            title="{{ $product->name }}">
-                                            <a href="{{ $product->url ?? url('/product/' . $product->slug) }}" class="hover:text-maroon-800 transition-colors">
-                                                {{ $product->name }}
-                                            </a>
+                                    <div class="pt-3 px-0.5">
+                                        <p class="text-[10px] uppercase tracking-[0.08em] text-[#948a81] font-medium truncate mb-0.5">
+                                            {{ $product->product->category?->name ?? ($product->brand ?? 'DHANSREE') }}
+                                        </p>
+                                        <h3 class="text-[13px] sm:text-[13.5px] font-medium text-[#191614] leading-snug line-clamp-2 min-h-[36px]">
+                                            <a href="{{ $prodUrl }}" class="hover:text-maroon-800 transition-colors">{{ $product->name }}</a>
                                         </h3>
-
-                                        <!-- Price Display -->
-                                        <div class="flex items-baseline gap-2 pt-1">
-                                            <span class="text-sm sm:text-base font-bold text-maroon-800">
-                                                {{ $product->formatted_price }}
-                                            </span>
+                                        <div class="flex items-baseline gap-2 mt-1.5 flex-wrap">
+                                            <span class="text-sm font-bold text-[#191614]">{{ $product->formatted_price }}</span>
                                             @if($product->formatted_mrp)
-                                                <del class="text-xs text-rich-black/40">
-                                                    {{ $product->formatted_mrp }}
-                                                </del>
+                                                <del class="text-xs text-[#948a81]">{{ $product->formatted_mrp }}</del>
                                             @endif
                                             @if($product->discount_percentage)
-                                                <span class="font-bold text-emerald-700" style="font-size: 11px;">
-                                                    {{ $product->discount_percentage }}% OFF
-                                                </span>
+                                                <span class="text-[11px] font-bold text-emerald-700">{{ $product->discount_percentage }}% OFF</span>
                                             @endif
                                         </div>
                                     </div>
-
-                                    <!-- Variant Selector (Sizes) -->
-                                    @if($hasMultipleVariants)
-                                        <div class="mt-2.5 flex flex-wrap gap-1">
-                                            @foreach($product->variants->take(6) as $v)
-                                                @php
-                                                    $sizeOption = $v->optionValues?->first(function($ov) {
-                                                        return strtolower($ov->option?->name ?? '') === 'size';
-                                                    }) ?? $v->optionValues?->first(function($ov) {
-                                                        return !in_array(strtolower($ov->option?->name ?? ''), ['color', 'colour']);
-                                                    }) ?? $v->optionValues?->first();
-                                                    $label = $sizeOption?->value ?? $v->display_option_label ?? $v->title ?? 'Std';
-                                                @endphp
-                                                <button type="button"
-                                                        @click="selectedVariantId = {{ $v->id }}"
-                                                        :class="selectedVariantId === {{ $v->id }} ? 'border-maroon-800 bg-maroon-50 text-maroon-800 font-bold' : 'border-light-gold text-rich-black/70'"
-                                                        class="px-2 py-0.5 text-[0.625rem] rounded border transition-colors font-medium">
-                                                    {{ $label }}
-                                                </button>
-                                            @endforeach
-                                        </div>
-                                    @endif
                                 </div>
 
-                                <!-- Quick Add CTA Button -->
-                                <div class="mt-3 pt-2 border-t border-light-gold/50">
-                                    @if($firstVariant)
+                                <!-- Mobile Compact Quick Add -->
+                                @if($firstVariant)
+                                    <div class="sm:hidden mt-2">
                                         <button type="button"
                                                 @click="addToCart(selectedVariantId, 1)"
-                                                class="w-full py-2.5 rounded-lg border border-maroon-800 text-maroon-800 text-xs font-semibold hover:bg-maroon-800 hover:text-white transition-all flex items-center justify-center gap-1.5 shadow-xs">
-                                            <span>+</span>
-                                            <span>Quick Add</span>
+                                                class="w-full py-2 rounded-[4px] border border-maroon-800 text-maroon-800 text-[11px] font-bold uppercase tracking-wider hover:bg-maroon-800 hover:text-white transition-colors">
+                                            + Quick Add
                                         </button>
-                                    @else
-                                        <a href="{{ $product->url ?? url('/product/' . $product->slug) }}"
-                                           class="w-full py-2.5 rounded-lg border border-light-gold text-rich-black/60 text-xs font-semibold text-center block hover:border-maroon-800 hover:text-maroon-800 transition-colors">
-                                            View Details
-                                        </a>
-                                    @endif
-                                </div>
-                            </div>
+                                    </div>
+                                @endif
+                            </article>
                         @endforeach
                     </div>
-                </div>
-            </section>
-        @endif
-
-    {{-- SECTION: HERO (Festive Signature Edit / Hero Showcase) --}}
-    @elseif($blockType === 'HERO')
-        <!-- Festive Signature Edit / Hero Showcase Section -->
-        <section class="relative bg-gradient-to-b from-warm-beige/60 via-ivory to-ivory py-12 md:py-20 border-b border-light-gold/60 overflow-hidden">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-                    
-                    <!-- Left Copy -->
-                    <div class="lg:col-span-7 space-y-6 text-center lg:text-left">
-                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gold-200/70 border border-gold-400 text-maroon-900 text-xs font-semibold uppercase tracking-wider">
-                            <span>✨</span>
-                            <span>{{ $block->eyebrow ?: 'New Season Festive Collection' }}</span>
-                        </div>
-
-                        @php
-                            $heroHeadingTag = !$primaryH1Rendered ? 'h1' : 'h2';
-                            $primaryH1Rendered = true;
-                        @endphp
-                        <{{ $heroHeadingTag }} class="font-serif text-4xl sm:text-5xl lg:text-6xl font-normal text-maroon-800 leading-[1.15] tracking-tight">
-                            @if(!empty($block->heading))
-                                @php
-                                    $parts = explode('.', $block->heading, 2);
-                                @endphp
-                                @if(count($parts) === 2 && trim($parts[1]) !== '')
-                                    {{ trim($parts[0]) }}.<br>
-                                    <span class="italic font-medium text-rich-black">{{ trim($parts[1]) }}</span>
-                                @else
-                                    {!! nl2br(e($block->heading)) !!}
-                                @endif
-                            @else
-                                Ethnic Elegance.<br>
-                                <span class="italic font-medium text-rich-black">Timeless You.</span>
-                            @endif
-                        </{{ $heroHeadingTag }}>
-
-                        <p class="text-sm sm:text-base text-rich-black/75 max-w-xl mx-auto lg:mx-0 leading-relaxed">
-                            {{ $block->body ?: 'Immerse yourself in handcrafted pure cotton kurta sets, contemporary two-piece co-ords, and regal salwar suits. Designed for graceful everyday comfort and festive radiance.' }}
-                        </p>
-
-                        <div class="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-2">
-                            <a href="{{ url($block->primary_path ?: '/kurta-set') }}"
-                               class="w-full sm:w-auto px-8 py-3.5 rounded-lg bg-maroon-800 text-white text-xs font-bold uppercase tracking-wider hover:bg-maroon-900 transition-all shadow-md text-center">
-                                {{ $block->primary_label ?: 'Shop Kurta Sets' }}
-                            </a>
-                            @if($block->secondary_label || empty($block->primary_label))
-                            <a href="{{ url($block->secondary_path ?: '/women-two-piece-sets-co-ord') }}"
-                               class="w-full sm:w-auto px-8 py-3.5 rounded-lg border border-maroon-800 text-maroon-800 text-xs font-bold uppercase tracking-wider hover:bg-maroon-50 transition-all text-center">
-                                {{ $block->secondary_label ?: 'Explore Co-ords' }}
-                            </a>
-                            @endif
-                        </div>
-
-                        <!-- Trust badges under hero -->
-                        <div class="pt-4 flex flex-wrap items-center justify-center lg:justify-start gap-6 text-xs text-rich-black/60 font-medium">
-                            <div class="flex items-center gap-1.5">
-                                <span class="text-gold-600 font-bold">✓</span>
-                                <span>100% Pure Breathable Cotton</span>
-                            </div>
-                            <div class="flex items-center gap-1.5">
-                                <span class="text-gold-600 font-bold">✓</span>
-                                <span>Authentic Handblock &amp; Motifs</span>
-                            </div>
-                            <div class="flex items-center gap-1.5">
-                                <span class="text-gold-600 font-bold">✓</span>
-                                <span>Sizes S to XXL</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Right Visual Collage / Featured Banner -->
-                    <div class="lg:col-span-5 relative">
-                        <div class="relative mx-auto max-w-md lg:max-w-none">
-                            @php
-                                $heroProd = $store->homeHeroProduct ?? $featuredProducts->first();
-                                $heroImg = $block->image_url ?: ($store->home_hero_image_url ?: ($heroProd?->primary_image_url ?: 'https://assets.dhansree.com/ds-web/products/1/d875fada-3006-41f8-91ed-257d4d47077e.webp'));
-                                $heroTag = $store->home_hero_subtitle ?: ($block->eyebrow ?: 'Festive Signature Edit');
-                                $heroTitle = $store->home_hero_title ?: ($block->heading ?: ($heroProd?->name ?: 'DHANSREE Mustard Yellow Embroidered Kurta Pant Set for Women'));
-                                $heroPrice = $heroProd ? 'From ' . $heroProd->formatted_price : 'From ₹1,199';
-                                $heroLink = $block->primary_path ? url($block->primary_path) : ($heroProd ? url('/product/' . $heroProd->slug) : url('/kurta-set'));
-                            @endphp
-                            <a href="{{ $heroLink }}" class="block group">
-                                <div class="aspect-[4/5] rounded-2xl overflow-hidden shadow-2xl border-2 border-gold-300 bg-warm-beige relative">
-                                    <img src="{{ $heroImg }}"
-                                         alt="{{ $heroTitle }}"
-                                         class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105">
-                                    <div class="absolute inset-0 bg-gradient-to-t from-rich-black/75 via-transparent to-transparent"></div>
-                                    <div class="absolute bottom-6 left-6 right-6 text-white space-y-1">
-                                        <span class="text-[0.625rem] uppercase tracking-widest text-gold-300 font-semibold">{{ $heroTag }}</span>
-                                        <{{ $heroHeadingTag === 'h1' ? 'h2' : 'h3' }} class="font-serif text-xl sm:text-2xl font-normal leading-snug group-hover:text-gold-200 transition-colors">{{ $heroTitle }}</{{ $heroHeadingTag === 'h1' ? 'h2' : 'h3' }}>
-                                        <p class="text-xs text-gold-200">{{ $heroPrice }} • Inclusive of all taxes</p>
-                                    </div>
-                                </div>
-                            </a>
-                            <!-- Decorative badge -->
-                            <div class="absolute -bottom-4 -left-4 bg-ivory rounded-xl p-3 shadow-lg border border-light-gold flex items-center gap-2 pointer-events-none">
-                                <span class="text-xl">🌸</span>
-                                <div>
-                                    <p class="text-[0.6875rem] font-bold text-maroon-800">Direct From Artisans</p>
-                                    <p class="text-[0.625rem] text-rich-black/60">No Middlemen Markup</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-    {{-- SECTION: TILE_GRID (Curated Categories Row / Custom Tiles) --}}
-    @elseif($blockType === 'TILE_GRID')
-        <!-- Curated Categories Row -->
-        <section class="py-12 md:py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center space-y-2 mb-10">
-                <p class="text-xs uppercase tracking-widest text-gold-600 font-semibold">{{ $block->eyebrow ?: 'Handpicked Collections' }}</p>
-                <h2 class="font-serif text-3xl sm:text-4xl text-maroon-800">{{ $block->heading ?: 'Shop By Category' }}</h2>
-                <div class="w-16 h-0.5 bg-gold-400 mx-auto mt-2"></div>
-            </div>
-
-            <div class="grid grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
-                @if($block->tile_source === 'CUSTOM' && isset($block->homeBlockItems) && $block->homeBlockItems->isNotEmpty())
-                    @foreach($block->homeBlockItems->sortBy('position')->take(6) as $item)
-                        @php
-                            $itemImg = $item->image_storage_key ? url('/media/' . ltrim($item->image_storage_key, '/')) : null;
-                            $itemLink = $item->link_path ? url($item->link_path) : url('/shop');
-                        @endphp
-                        <a href="{{ $itemLink }}"
-                           class="group relative aspect-[3/4] sm:aspect-[4/5] rounded-xl overflow-hidden bg-warm-beige border border-light-gold shadow-sm flex flex-col justify-end p-4 sm:p-6 transition-all duration-300 hover:shadow-lg">
-                            @if($itemImg)
-                                <img src="{{ $itemImg }}" alt="{{ $item->label }}" class="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" loading="lazy">
-                            @endif
-                            <div class="absolute inset-0 bg-gradient-to-t from-rich-black/85 via-rich-black/30 to-transparent"></div>
-
-                            <div class="relative z-10 text-white space-y-1">
-                                <h3 class="font-serif text-xl sm:text-2xl font-normal group-hover:text-gold-300 transition-colors">
-                                    {{ $item->label }}
-                                </h3>
-                                @if($item->body)
-                                    <p class="text-xs text-gold-200/90 line-clamp-1">{{ $item->body }}</p>
-                                @endif
-                                <span class="inline-flex items-center text-[0.6875rem] uppercase font-semibold text-white group-hover:translate-x-1 transition-transform pt-1">
-                                    Explore ➔
-                                </span>
-                            </div>
-                        </a>
-                    @endforeach
-                @else
-                    @foreach($categories->take($block->featured_per_view ?: 3) as $cat)
-                        @php
-                            $catImg = $cat->image_url
-                                ?? $cat->products->first()?->primary_image_url
-                                ?? \App\Models\Product::whereHas('category', function ($q) use ($cat) {
-                                    $q->where('id', $cat->id)->orWhere('parent_id', $cat->id);
-                                })->where('status', \App\Enums\ProductStatus::ACTIVE)->first()?->primary_image_url;
-                        @endphp
-                        <a href="{{ url('/' . $cat->slug) }}"
-                           class="group relative aspect-[3/4] sm:aspect-[4/5] rounded-xl overflow-hidden bg-warm-beige border border-light-gold shadow-sm flex flex-col justify-end p-4 sm:p-6 transition-all duration-300 hover:shadow-lg">
-                            @if($catImg)
-                                <img src="{{ $catImg }}"
-                                     alt="{{ $cat->name }}"
-                                     class="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                                     loading="lazy">
-                            @endif
-                            <div class="absolute inset-0 bg-gradient-to-t from-rich-black/85 via-rich-black/30 to-transparent"></div>
-
-                            <div class="relative z-10 text-white space-y-1">
-                                <h3 class="font-serif text-xl sm:text-2xl font-normal group-hover:text-gold-300 transition-colors">
-                                    {{ $cat->name }}
-                                </h3>
-                                <p class="text-xs text-gold-200/90 line-clamp-1">Explore latest designs</p>
-                                <span class="inline-flex items-center text-[0.6875rem] uppercase font-semibold text-white group-hover:translate-x-1 transition-transform pt-1">
-                                    View Collection ➔
-                                </span>
-                            </div>
-                        </a>
-                    @endforeach
                 @endif
-            </div>
-        </section>
+            @endforeach
 
-    {{-- SECTION: PROMO_BANNER (Spotlight / Promo Banner) --}}
-    @elseif($blockType === 'PROMO_BANNER')
-        <!-- Cross-Hub Spotlight Banner: Smart Living & Tech Essentials -->
-        <section class="py-12 md:py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            @if(!empty($block->image_url))
-                <a href="{{ url($block->primary_path ?: '/shop') }}" class="block rounded-2xl overflow-hidden shadow-xl border border-light-gold/60 group">
-                    <picture class="w-full">
-                        @if($block->mobile_image_url)
-                            <source media="(max-width: 640px)" srcset="{{ $block->mobile_image_url }}">
-                        @endif
-                        <img src="{{ $block->image_url }}" alt="{{ $block->heading ?: 'Promotion' }}" class="w-full h-auto object-cover transition-transform duration-700 group-hover:scale-[1.02]" loading="lazy">
-                    </picture>
-                </a>
-            @else
-                <div class="rounded-2xl bg-gradient-to-r from-maroon-900 to-maroon-800 text-white p-8 sm:p-12 border border-gold-400/30 relative overflow-hidden shadow-xl">
-                    <div class="absolute -right-20 -bottom-20 w-80 h-80 rounded-full bg-gold-500/10 blur-3xl pointer-events-none"></div>
-                    <div class="absolute -left-20 -top-20 w-80 h-80 rounded-full bg-maroon-700/20 blur-3xl pointer-events-none"></div>
-
-                    <div class="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                        <div class="lg:col-span-8 space-y-4">
-                            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gold-400/20 text-gold-300 text-xs font-semibold tracking-wider uppercase border border-gold-400/30">
-                                <span>🌸</span>
-                                <span>{{ $block->eyebrow ?: 'Jaipur Handcrafted Fashion' }}</span>
-                            </div>
-
-                            <h2 class="font-serif text-3xl sm:text-4xl lg:text-5xl font-normal leading-tight text-white">
-                                @if($block->heading)
-                                    {{ $block->heading }}
-                                @else
-                                    Artisanal Grace.<br>
-                                    <span class="text-gold-300 italic font-medium">Pure Cotton Kurties &amp; Suit Sets.</span>
-                                @endif
-                            </h2>
-
-                            <p class="text-sm text-white/80 max-w-xl leading-relaxed">
-                                {{ $block->body ?: 'Immerse yourself in authentic Jaipur craftsmanship with breathable cotton fabrics, intricate hand-block prints, and flattering silhouettes tailored for festive moments and everyday comfort.' }}
-                            </p>
-
-                            <div class="pt-2 flex flex-wrap gap-4">
-                                <a href="{{ url($block->primary_path ?: '/women-fashion') }}"
-                                   class="px-8 py-3.5 rounded-lg bg-gold-500 text-rich-black text-xs font-bold uppercase tracking-wider hover:bg-gold-400 transition-all shadow-md">
-                                    {{ $block->primary_label ?: 'Explore Ethnic Collection ➔' }}
-                                </a>
-                                @if($block->secondary_label)
-                                <a href="{{ url($block->secondary_path ?: '/kurta-set') }}"
-                                   class="px-6 py-3.5 rounded-lg border border-white/30 text-white text-xs font-semibold uppercase tracking-wider hover:bg-white/10 transition-all">
-                                    {{ $block->secondary_label }}
-                                </a>
-                                @endif
-                            </div>
-                        </div>
-
-                        <div class="lg:col-span-4 flex justify-center">
-                            <div class="grid grid-cols-2 gap-3 max-w-xs w-full">
-                                <div class="bg-maroon-950/60 rounded-xl p-4 border border-gold-400/20 text-center space-y-1">
-                                    <span class="text-2xl">🌸</span>
-                                    <h3 class="text-xs font-bold text-white">Pure Cotton</h3>
-                                    <p class="text-[0.625rem] text-white/70">Breathable weaves</p>
-                                </div>
-                                <div class="bg-maroon-950/60 rounded-xl p-4 border border-gold-400/20 text-center space-y-1">
-                                    <span class="text-2xl">✨</span>
-                                    <h3 class="text-xs font-bold text-white">Festive Suits</h3>
-                                    <p class="text-[0.625rem] text-white/70">With mulmul dupatta</p>
-                                </div>
-                                <div class="bg-maroon-950/60 rounded-xl p-4 border border-gold-400/20 text-center space-y-1">
-                                    <span class="text-2xl">👗</span>
-                                    <h3 class="text-xs font-bold text-white">Chic Co-ords</h3>
-                                    <p class="text-[0.625rem] text-white/70">Sizes S to XXL</p>
-                                </div>
-                                <div class="bg-maroon-950/60 rounded-xl p-4 border border-gold-400/20 text-center space-y-1">
-                                    <span class="text-2xl">🚚</span>
-                                    <h3 class="text-xs font-bold text-white">Direct Value</h3>
-                                    <p class="text-[0.625rem] text-white/70">Jaipur to you</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+            @if($block->primary_label || $block->primary_path)
+                <div class="text-center mt-8 sm:mt-10">
+                    <a href="{{ url($block->primary_path ?: '/women-fashion') }}"
+                       class="inline-flex items-center gap-2 px-7 py-3 border border-[#191614] text-[#191614] hover:bg-[#191614] hover:text-white text-xs font-bold uppercase tracking-[0.14em] transition-colors">
+                        <span>{{ $block->primary_label ?: 'View All Collections' }}</span>
+                        <span>&rarr;</span>
+                    </a>
                 </div>
             @endif
         </section>
 
-    {{-- SECTION: FEATURES (Trust & Quality Strip) --}}
-    @elseif($blockType === 'FEATURES')
-        <!-- Trust & Quality Strip (Positioned immediately below Hero Banner) -->
-        <section class="border-b border-light-gold/60 bg-warm-beige/35 py-6 sm:py-7">
-            <h2 class="sr-only">{{ $block->heading ?: 'Why Shop With Dhansree Trends' }}</h2>
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 text-center">
-                    <div class="p-3 rounded-xl bg-ivory/50 border border-light-gold/40 shadow-xs hover:border-gold-400 transition-colors">
-                        <div class="text-xl sm:text-2xl text-maroon-800 mb-1">✨</div>
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">100% Authentic Quality</h3>
-                        <p class="text-[0.6875rem] text-rich-black/65 mt-0.5">Finest pure cotton &amp; certified fabrics</p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-ivory/50 border border-light-gold/40 shadow-xs hover:border-gold-400 transition-colors">
-                        <div class="text-xl sm:text-2xl text-maroon-800 mb-1">🚚</div>
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">Free Express Delivery</h3>
-                        <p class="text-[0.6875rem] text-rich-black/65 mt-0.5">On all prepaid orders over ₹999</p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-ivory/50 border border-light-gold/40 shadow-xs hover:border-gold-400 transition-colors">
-                        <div class="text-xl sm:text-2xl text-maroon-800 mb-1">🔄</div>
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">Easy 7-Day Returns</h3>
-                        <p class="text-[0.6875rem] text-rich-black/65 mt-0.5">Hassle-free replacement &amp; return</p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-ivory/50 border border-light-gold/40 shadow-xs hover:border-gold-400 transition-colors">
-                        <div class="text-xl sm:text-2xl text-maroon-800 mb-1">🛡️</div>
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-rich-black">Secure Checkout</h3>
-                        <p class="text-[0.6875rem] text-rich-black/65 mt-0.5">UPI, Cards, NetBanking &amp; COD</p>
-                    </div>
+    {{-- ================================================================= --}}
+    {{-- 5. CRAFT_GRID — Shop By Iconic Print (4 Tall Editorial Portraits)  --}}
+    {{-- ================================================================= --}}
+    @elseif($blockType === 'CRAFT_GRID')
+        @php
+            $craftItems = isset($block->homeBlockItems) && $block->homeBlockItems->isNotEmpty()
+                ? $block->homeBlockItems->sortBy('position')
+                : collect([
+                    (object)['icon' => 'Handblock Heritage', 'label' => 'Sanganeri Indigo', 'body' => 'Explore Print', 'link_path' => '/jaipuri-bedsheets', 'image_url' => asset('images/bedsheets/sanganeri_indigo.webp')],
+                    (object)['icon' => 'Earthy Dabu Craft', 'label' => 'Bagru Maroon', 'body' => 'Explore Print', 'link_path' => '/jaipuri-bedsheets', 'image_url' => asset('images/bedsheets/bagru_maroon.webp')],
+                    (object)['icon' => 'Pink City Motifs', 'label' => 'Jaipur Floral Pink', 'body' => 'Explore Print', 'link_path' => '/jaipuri-bedsheets', 'image_url' => asset('images/bedsheets/jaipur_pink.webp')],
+                    (object)['icon' => 'Royal Architecture', 'label' => 'Mughal Gold Boota', 'body' => 'Explore Print', 'link_path' => '/jaipuri-bedsheets', 'image_url' => asset('images/bedsheets/mughal_gold.webp')],
+                ]);
+        @endphp
+        <section class="w-full bg-[#f6f1ea] ds-gutter ds-section-pad">
+            <div class="flex flex-wrap items-end justify-between gap-4 mb-6 sm:mb-9">
+                <div>
+                    <span class="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#b68846] mb-1.5">
+                        {{ $block->eyebrow ?: 'Rajasthani Heritage Craftsmanship' }}
+                    </span>
+                    <h2 class="font-serif text-3xl sm:text-4xl lg:text-[42px] font-medium text-[#191614] leading-tight">
+                        {{ $block->heading ?: 'Shop By Iconic Print' }}
+                    </h2>
                 </div>
+                <a href="{{ url($block->primary_path ?: '/jaipuri-bedsheets') }}"
+                   class="text-xs font-semibold tracking-[0.12em] uppercase border-b border-[#191614] pb-0.5 hover:text-maroon-800 hover:border-maroon-800 transition-colors">
+                    {{ $block->primary_label ?: 'Explore Heritage Prints' }} &rarr;
+                </a>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+                @foreach($craftItems as $craft)
+                    <a href="{{ url($craft->link_path ?: '/jaipuri-bedsheets') }}"
+                       class="group relative aspect-[3/4] rounded-[6px] overflow-hidden bg-[#2b221e] shadow-sm">
+                        @if($craft->image_url)
+                            <img src="{{ $craft->image_url }}"
+                                 alt="{{ $craft->label }}"
+                                 loading="lazy"
+                                 class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105">
+                        @endif
+                        <div class="absolute inset-0 bg-gradient-to-t from-[#140e0b]/85 via-[#140e0b]/20 to-transparent flex flex-col justify-end p-4 sm:p-6 text-white">
+                            @if(!empty($craft->icon))
+                                <span class="text-[10px] font-semibold tracking-[0.16em] uppercase text-[#f0d095] mb-1">{{ $craft->icon }}</span>
+                            @endif
+                            <h3 class="font-serif text-xl sm:text-2xl lg:text-[27px] font-medium leading-tight mb-1.5">{{ $craft->label }}</h3>
+                            <span class="text-[11px] font-semibold tracking-[0.12em] uppercase inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
+                                {{ $craft->body ?: 'Explore Print' }} &rarr;
+                            </span>
+                        </div>
+                    </a>
+                @endforeach
             </div>
         </section>
 
-    {{-- SECTION: INSTAGRAM (Reels & Styles Slider) --}}
-    @elseif($blockType === 'INSTAGRAM')
-        <!-- Instagram Reels & Styles Single-Row Slider -->
-        @if(!empty($feedItems) && $feedItems->isNotEmpty())
-            <section class="py-12 md:py-16 bg-white border-t border-b border-light-gold/60 overflow-hidden"
-                     x-data="{
-                         scrollLeft() {
-                             this.$refs.instaSlider.scrollBy({ left: -240, behavior: 'smooth' });
-                         },
-                         scrollRight() {
-                             this.$refs.instaSlider.scrollBy({ left: 240, behavior: 'smooth' });
-                         }
-                     }">
-                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    
-                    <!-- Section Header -->
-                    <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
-                        <div class="space-y-1">
-                            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-200/70 text-rose-700 text-xs font-semibold uppercase tracking-wider">
-                                <span class="inline-block size-2 rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-purple-600"></span>
-                                <span>{{ $block->eyebrow ?: 'As Seen On Instagram • @dhansreetrends' }}</span>
-                            </div>
-                            <h2 class="font-serif text-3xl sm:text-4xl text-maroon-800 tracking-tight">
-                                {{ $block->heading ?: 'Shop Our Instagram Reels & Styles' }}
-                            </h2>
-                            <p class="text-xs sm:text-sm text-rich-black/70 max-w-xl">
-                                {{ $block->body ?: 'Tap any reel to explore trending Jaipur fits, festive styling & shop the exact looks.' }}
-                            </p>
-                        </div>
+    {{-- ================================================================= --}}
+    {{-- 6. BEDSHEETS_SPOTLIGHT — Full-Bleed 50/50 Bedsheets Spotlight     --}}
+    {{-- ================================================================= --}}
+    @elseif($blockType === 'BEDSHEETS_SPOTLIGHT')
+        @php
+            $spotImg = $block->image_url ?: asset('images/bedsheets/banner.webp');
+            $spotMobImg = $block->mobile_image_url;
+            $spotProducts = collect($bedsheetSpotlightProducts ?? [])->take(2);
+            $spotStore = $store ?? \App\Models\StoreSettings::current();
+        @endphp
+        <section id="bedsheets-spotlight" class="w-full grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] bg-[#f3ece2]">
+            <div class="relative min-h-[280px] sm:min-h-[400px] lg:min-h-[520px] overflow-hidden">
+                <picture class="block w-full h-full">
+                    @if($spotMobImg)
+                        <source media="(max-width: 639px)" srcset="{{ $spotMobImg }}">
+                    @endif
+                    <img src="{{ $spotImg }}"
+                         alt="{{ $block->heading ?: 'Jaipuri Pure Cotton Bedsheets Collection' }}"
+                         loading="lazy"
+                         class="w-full h-full object-cover">
+                </picture>
+            </div>
 
-                        <!-- Action CTAs & Slider Controls -->
-                        <div class="flex items-center gap-2.5 shrink-0">
-                            <a href="{{ url($block->primary_path ?: '/instragram') }}"
-                               class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider text-white bg-maroon-800 hover:bg-maroon-900 transition-all shadow-xs">
-                                <span>{{ $block->primary_label ?: 'View All Reels' }} ➔</span>
-                            </a>
+            <div class="flex flex-col justify-center px-5 py-9 sm:px-10 lg:px-[clamp(32px,4.5vw,68px)] lg:py-12">
+                <span class="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#b68846] mb-1.5">
+                    {{ $block->eyebrow ?: 'Home & Living Atelier' }}
+                </span>
+                <h2 class="font-serif text-3xl sm:text-4xl lg:text-[42px] font-medium text-[#191614] leading-[1.12]">
+                    {{ $block->heading ?: 'Jaipuri Handcrafted Cotton Bedsheets' }}
+                </h2>
+                <p class="text-sm sm:text-[15px] text-[#655d56] leading-relaxed mt-3.5 mb-6 max-w-md">
+                    {{ $block->body ?: 'Transform your sanctuary with extra-generous Super Jumbo (120×120 in) and King Size (100×108 in) 100% pure cotton weaves printed in traditional Sanganeri & Phookali motifs.' }}
+                </p>
 
-                            <a href="https://www.instagram.com/dhansreetrends" target="_blank" rel="noopener noreferrer"
-                               class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-light-gold text-rich-black hover:bg-warm-beige transition-colors">
-                                <svg class="size-3.5 fill-current text-rose-600" viewBox="0 0 24 24">
-                                    <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
-                                </svg>
-                                <span>Follow</span>
-                            </a>
-
-                            <!-- Slider Arrows -->
-                            <div class="flex items-center gap-1.5 pl-1">
-                                <button type="button" @click="scrollLeft()"
-                                        class="size-9 rounded-full border border-light-gold bg-white hover:bg-warm-beige text-rich-black flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
-                                        title="Scroll Left">
-                                    ‹
-                                </button>
-                                <button type="button" @click="scrollRight()"
-                                        class="size-9 rounded-full border border-light-gold bg-white hover:bg-warm-beige text-rich-black flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
-                                        title="Scroll Right">
-                                    ›
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Single Row Horizontal Slider Container -->
-                    <div x-ref="instaSlider"
-                         class="flex gap-4 sm:gap-5 overflow-x-auto scrollbar-none snap-x snap-mandatory py-2 scroll-smooth -mx-4 px-4 sm:mx-0 sm:px-0">
-                        @foreach($feedItems as $item)
+                @if($spotProducts->isNotEmpty())
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+                        @foreach($spotProducts as $bProd)
                             @php
-                                $targetUrl = $item->taggedProduct
-                                    ? ($item->taggedProduct->url ?? url('/product/' . $item->taggedProduct->slug))
-                                    : url($block->primary_path ?: '/instragram');
-                                $hasRealVideo = !empty($item->real_video_url);
+                                $bVar = $bProd->variants->first();
+                                $bRaw = $bVar?->price_rupees ?? $bProd->min_price_rupees ?? 1299;
+                                $bMrp = $bVar?->mrp_rupees ?? $bProd->mrp_rupees ?? 1799;
+                                $bCalc = $spotStore->calculateDiscountedPrice($bRaw, $bMrp);
+                                $bThumb = $bProd->primary_image_url ?? asset('images/bedsheets/banner.webp');
                             @endphp
-                            <a href="{{ $targetUrl }}"
-                               class="insta-slider-card group relative rounded-2xl overflow-hidden bg-warm-beige snap-start border border-light-gold/60 shadow-sm hover:shadow-xl transition-all duration-300 block"
-                               x-data="{ isVideoHovered: false }"
-                               @mouseenter="isVideoHovered = true; if ($refs.reelVideo) $refs.reelVideo.play();"
-                               @mouseleave="isVideoHovered = false; if ($refs.reelVideo) { $refs.reelVideo.pause(); $refs.reelVideo.currentTime = 0; }">
-                                
-                                @if($hasRealVideo)
-                                    <!-- Real Playable Video with auto-play on hover -->
-                                    <video x-ref="reelVideo"
-                                           poster="{{ $item->display_media_url }}"
-                                           playsinline
-                                           loop
-                                           muted
-                                           preload="metadata"
-                                           class="w-full h-full object-cover">
-                                        @if(!empty($item->taggedProduct?->approved_video?->webm_url))
-                                            <source src="{{ $item->taggedProduct->approved_video->webm_url }}" type="video/webm">
+                            <a href="{{ $bProd->url ?? url('/product/' . $bProd->slug) }}"
+                               class="flex items-center gap-3 bg-white p-2.5 rounded-[6px] border border-[#ebe3d8] hover:border-maroon-800 transition-colors shadow-2xs">
+                                <img src="{{ $bThumb }}" alt="{{ $bProd->name }}" loading="lazy" class="w-13 h-13 rounded-[4px] object-cover shrink-0">
+                                <div class="min-w-0">
+                                    <p class="text-[11.5px] font-semibold text-[#191614] line-clamp-2 leading-tight">{{ $bProd->name }}</p>
+                                    <p class="text-xs font-bold text-maroon-800 mt-1">
+                                        {{ $bCalc['formatted_price'] }}
+                                        @if(!empty($bCalc['formatted_mrp']))
+                                            <span class="text-[11px] font-normal text-[#948a81] line-through ml-1">{{ $bCalc['formatted_mrp'] }}</span>
                                         @endif
-                                        <source src="{{ $item->real_video_url }}" type="video/mp4">
-                                    </video>
-                                @else
-                                    <img src="{{ $item->display_media_url }}"
-                                         alt="{{ $item->caption ?: 'Instagram Reel' }}"
-                                         class="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                                         loading="lazy">
-                                @endif
-
-                                <!-- Top Scrim with Reel Icon & Views (Only shown when real video exists) -->
-                                <div class="absolute inset-x-0 top-0 p-2.5 sm:p-3 bg-gradient-to-b from-black/60 via-black/20 to-transparent flex items-center justify-between z-10">
-                                    @if($hasRealVideo)
-                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-amber-500/90 text-slate-950 font-bold backdrop-blur-xs text-[10px] sm:text-[11px]">
-                                            <span class="text-rose-700">🎬</span>
-                                            <span>Model Reel</span>
-                                        </span>
-                                        <span class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-white drop-shadow-sm">
-                                            <span>▶</span>
-                                            <span>{{ $item->formatted_views }}</span>
-                                        </span>
-                                    @else
-                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-black/50 text-white backdrop-blur-xs text-[10px] sm:text-[11px] font-semibold">
-                                            <span>📸</span>
-                                            <span>Look</span>
-                                        </span>
-                                        <span class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-white/90 drop-shadow-sm">
-                                            @if($item->formatted_views)
-                                                <svg class="size-3 text-white/80" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"/>
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
-                                                </svg>
-                                                <span>{{ $item->formatted_views }}</span>
-                                            @else
-                                                <span>❤️</span>
-                                                <span>{{ $item->formatted_likes }}</span>
-                                            @endif
-                                        </span>
-                                    @endif
-                                </div>
-
-                                @if($hasRealVideo)
-                                    <!-- Center Play Button Overlay on Hover (ONLY shown if product has real video) -->
-                                    <div class="absolute inset-0 flex items-center justify-center transition-opacity duration-300 pointer-events-none z-10"
-                                         :class="isVideoHovered ? 'opacity-0' : 'opacity-100 sm:opacity-80 group-hover:opacity-100'">
-                                        <span class="w-11 h-11 rounded-full bg-black/60 backdrop-blur-md text-white flex items-center justify-center shadow-lg transform group-hover:scale-110 transition-transform">
-                                            <svg class="size-5 sm:size-6 fill-white translate-x-0.5" viewBox="0 0 24 24">
-                                                <path d="M8 5v14l11-7z"/>
-                                            </svg>
-                                        </span>
-                                    </div>
-                                @endif
-
-                                <!-- Bottom Gradient Overlay with Tagged Product, Likes & Caption -->
-                                <div class="absolute inset-x-0 bottom-0 p-2.5 sm:p-3 bg-gradient-to-t from-black/85 via-black/50 to-transparent text-white space-y-1.5 z-10">
-                                    @if($item->taggedProduct)
-                                        <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/20 backdrop-blur-md text-white text-[10px] font-semibold border border-white/20 shadow-xs max-w-full">
-                                            <span class="truncate">🛍️ {{ $item->taggedProduct->name }}</span>
-                                        </div>
-                                    @endif
-
-                                    @if($item->caption)
-                                        <p class="text-[11px] leading-snug font-medium line-clamp-2 text-white/90 drop-shadow-xs">
-                                            {{ $item->caption }}
-                                        </p>
-                                    @endif
-
-                                    <div class="flex items-center justify-between pt-0.5 text-[10px] text-white/80">
-                                        <span class="font-semibold flex items-center gap-1">
-                                            <span>❤️</span>
-                                            <span>{{ $item->formatted_likes }}</span>
-                                        </span>
-                                        <span class="text-[10px] font-bold text-amber-300 group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
-                                            <span>Shop</span>
-                                            <span>➔</span>
-                                        </span>
-                                    </div>
+                                    </p>
                                 </div>
                             </a>
                         @endforeach
                     </div>
+                @endif
 
-                    <!-- Bottom CTA button for dedicated lookbook -->
-                    <div class="mt-8 text-center sm:hidden">
-                        <a href="{{ url($block->primary_path ?: '/instragram') }}"
-                           class="inline-block w-full py-3 rounded-lg text-xs font-bold uppercase tracking-wider text-white bg-maroon-800 hover:bg-maroon-900 transition-all shadow-xs text-center">
-                            View All {{ count($feedItems) }} Looks &amp; Reels ➔
-                        </a>
+                <a href="{{ url($block->primary_path ?: '/jaipuri-bedsheets') }}"
+                   class="inline-flex items-center justify-center gap-2 px-7 py-3.5 bg-[#191614] hover:bg-maroon-800 text-white text-xs font-bold tracking-[0.14em] uppercase self-start transition-colors">
+                    <span>{{ $block->primary_label ?: 'Shop All Bedsheets' }}</span>
+                    <span>&rarr;</span>
+                </a>
+            </div>
+        </section>
+
+    {{-- ================================================================= --}}
+    {{-- 7. INSTAGRAM — Watch in Motion Video Reels (5-Column Vertical)     --}}
+    {{-- ================================================================= --}}
+    @elseif($blockType === 'INSTAGRAM')
+        @if(!empty($feedItems) && $feedItems->isNotEmpty())
+            <section id="watch-motion" class="w-full ds-gutter ds-section-pad bg-[#fdfbf8]">
+                <div class="flex flex-wrap items-end justify-between gap-4 mb-6 sm:mb-9">
+                    <div>
+                        <span class="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#b68846] mb-1.5">
+                            {{ $block->eyebrow ?: 'See The Drape & Flow Live' }}
+                        </span>
+                        <h2 class="font-serif text-3xl sm:text-4xl lg:text-[42px] font-medium text-[#191614] leading-tight">
+                            {{ $block->heading ?: 'Watch in Motion' }}
+                        </h2>
                     </div>
+                    <a href="{{ url($block->primary_path ?: '/instragram') }}"
+                       class="text-xs font-semibold tracking-[0.12em] uppercase border-b border-[#191614] pb-0.5 hover:text-maroon-800 hover:border-maroon-800 transition-colors">
+                        {{ $block->primary_label ?: 'View All Reels' }} &rarr;
+                    </a>
+                </div>
 
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-5">
+                    @foreach($feedItems->take(5) as $item)
+                        @php
+                            $taggedProd = $item->taggedProduct;
+                            $hasRealVideo = !empty($item->real_video_url);
+                            $reelProdUrl = $taggedProd ? ($taggedProd->url ?? url('/product/' . $taggedProd->slug)) : url($block->primary_path ?: '/instragram');
+                            $reelTitle = $taggedProd?->name ?: ($item->caption ?: 'Jaipur Motion Look');
+                            $reelVariant = $taggedProd?->defaultVariant ?? $taggedProd?->variants?->first();
+                            $reelThumb = $item->display_media_url ?? $item->media_url ?? $taggedProd?->primary_image_url;
+                        @endphp
+                        @if($hasRealVideo)
+                            <div class="group relative aspect-[9/16] rounded-[10px] overflow-hidden bg-[#171412] cursor-pointer shadow-sm"
+                                 x-data="{ hoverPlay: false }"
+                                 @mouseenter="hoverPlay = true; if ($refs.motionVid) { $refs.motionVid.play().catch(() => {}); }"
+                                 @mouseleave="hoverPlay = false; if ($refs.motionVid) { $refs.motionVid.pause(); $refs.motionVid.currentTime = 0; }"
+                                 @click="window.dhansreeOpenReel({
+                                     videoUrl: @js($item->real_video_url),
+                                     webmUrl: @js($taggedProd?->approved_video?->webm_url ?? ''),
+                                     poster: @js($reelThumb),
+                                     productName: @js($reelTitle),
+                                     productUrl: @js($reelProdUrl),
+                                     price: @js($taggedProd?->formatted_price ?? ''),
+                                     mrp: @js($taggedProd?->formatted_mrp ?? ''),
+                                     discount: @js($taggedProd?->discount_percentage ? $taggedProd->discount_percentage . '% OFF' : ''),
+                                     isAi: {{ $taggedProd?->approved_video?->isAiGenerated() ? 'true' : 'false' }},
+                                     variantId: {{ $reelVariant?->id ?? 'null' }}
+                                 })">
+                                <img src="{{ $reelThumb }}" alt="{{ $reelTitle }}" loading="lazy" class="absolute inset-0 w-full h-full object-cover">
+                                <video x-ref="motionVid"
+                                       x-show="hoverPlay"
+                                       playsinline loop muted preload="none"
+                                       class="absolute inset-0 w-full h-full object-cover z-10">
+                                    <source src="{{ $item->real_video_url }}" type="video/mp4">
+                                </video>
+                                <div class="absolute inset-0 flex items-center justify-center z-20 pointer-events-none" :class="hoverPlay ? 'opacity-0' : 'opacity-100'">
+                                    <span class="w-12 h-12 rounded-full bg-white/90 text-[#191614] flex items-center justify-center shadow-xl transition-transform group-hover:scale-110">
+                                        <svg class="w-5 h-5 fill-current translate-x-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                                    </span>
+                                </div>
+                                <div class="absolute inset-x-0 bottom-0 z-20 p-3.5 pt-10 bg-gradient-to-t from-[#100c0a]/90 via-[#100c0a]/45 to-transparent text-white">
+                                    <p class="text-xs font-semibold line-clamp-2 leading-snug">{{ $reelTitle }}</p>
+                                    <span class="inline-block mt-1.5 text-[10px] font-bold tracking-[0.1em] uppercase text-[#f0d095]">Watch &amp; Shop &rarr;</span>
+                                </div>
+                            </div>
+                        @else
+                            <a href="{{ $reelProdUrl }}" class="group relative aspect-[9/16] rounded-[10px] overflow-hidden bg-[#171412] shadow-sm block">
+                                <img src="{{ $reelThumb }}" alt="{{ $reelTitle }}" loading="lazy" class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105">
+                                <div class="absolute inset-x-0 bottom-0 p-3.5 pt-10 bg-gradient-to-t from-[#100c0a]/90 via-[#100c0a]/45 to-transparent text-white">
+                                    <p class="text-xs font-semibold line-clamp-2 leading-snug">{{ $reelTitle }}</p>
+                                    <span class="inline-block mt-1.5 text-[10px] font-bold tracking-[0.1em] uppercase text-[#f0d095]">Shop Look &rarr;</span>
+                                </div>
+                            </a>
+                        @endif
+                    @endforeach
                 </div>
             </section>
         @endif
+
+    {{-- ================================================================= --}}
+    {{-- 8. OCCASION_GRID — Shop By Occasion (3-Col Editorial Trio)         --}}
+    {{-- ================================================================= --}}
+    @elseif($blockType === 'OCCASION_GRID')
+        @php
+            $occasionItems = isset($block->homeBlockItems) && $block->homeBlockItems->isNotEmpty()
+                ? $block->homeBlockItems->sortBy('position')
+                : collect([
+                    (object)['icon' => 'Celebrations & Puja', 'label' => 'Festive & Wedding Glow', 'body' => 'Heavy mirror work, flared gheras & gossamer mulmul dupattas.', 'link_path' => '/anarkali-kurta-sets', 'image_url' => $catFallbackMap['/anarkali-kurta-sets'] ?? null],
+                    (object)['icon' => 'Daily & Workwear', 'label' => 'Everyday Pure Cotton', 'body' => 'Tailored straight kurtas crafted from cool 60×60 pure cotton.', 'link_path' => '/women-suit-set', 'image_url' => $catFallbackMap['/women-suit-set'] ?? null],
+                    (object)['icon' => 'Brunches & Travel', 'label' => 'Modern Co-ord & Jacket', 'body' => 'Appliqué jackets & flattering palazzos made to move effortlessly.', 'link_path' => '/women-two-piece-sets-co-ord', 'image_url' => $catFallbackMap['/women-two-piece-sets-co-ord'] ?? null],
+                ]);
+        @endphp
+        <section class="w-full bg-[#fbf5f4] ds-gutter ds-section-pad">
+            <div class="text-center mb-7 sm:mb-10">
+                <span class="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#b68846] mb-1.5">
+                    {{ $block->eyebrow ?: 'Styled For Every Moment' }}
+                </span>
+                <h2 class="font-serif text-3xl sm:text-4xl lg:text-[42px] font-medium text-[#191614] leading-tight">
+                    {{ $block->heading ?: 'Shop By Occasion' }}
+                </h2>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+                @foreach($occasionItems as $occ)
+                    @php
+                        $occImg = $occ->image_url ?: ($catFallbackMap[$occ->link_path ?? ''] ?? ($featuredProducts->first()?->primary_image_url ?? asset('images/bedsheets/jaipur_pink.webp')));
+                    @endphp
+                    <a href="{{ url($occ->link_path ?: '/women-fashion') }}"
+                       class="group relative aspect-[4/5] rounded-[6px] overflow-hidden bg-[#2b221e] shadow-sm">
+                        <img src="{{ $occImg }}" alt="{{ $occ->label }}" loading="lazy"
+                             class="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105">
+                        <div class="absolute inset-0 bg-gradient-to-t from-[#150f0c]/85 via-[#150f0c]/20 to-transparent flex flex-col justify-end p-6 sm:p-7 text-white">
+                            @if(!empty($occ->icon))
+                                <span class="text-[10.5px] font-semibold tracking-[0.16em] uppercase text-[#f0d095] mb-1">{{ $occ->icon }}</span>
+                            @endif
+                            <h3 class="font-serif text-2xl sm:text-[30px] font-medium leading-tight mb-1.5">{{ $occ->label }}</h3>
+                            @if(!empty($occ->body))
+                                <p class="text-xs sm:text-[13px] text-white/85 mb-3 line-clamp-2">{{ $occ->body }}</p>
+                            @endif
+                            <span class="text-[11px] font-semibold tracking-[0.12em] uppercase inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
+                                Explore Edit &rarr;
+                            </span>
+                        </div>
+                    </a>
+                @endforeach
+            </div>
+        </section>
+
+    {{-- ================================================================= --}}
+    {{-- 9. REVIEWS_GRID — Voices of Dhansree Women                         --}}
+    {{-- ================================================================= --}}
+    @elseif($blockType === 'REVIEWS_GRID')
+        @php
+            $customReviewItems = isset($block->homeBlockItems) && $block->homeBlockItems->isNotEmpty()
+                ? $block->homeBlockItems->sortBy('position')->take(4)
+                : collect();
+
+            $liveReviews = collect($homeReviews ?? []);
+            $displayReviews = collect();
+
+            if ($customReviewItems->isNotEmpty()) {
+                $displayReviews = $customReviewItems->map(fn($it) => (object)[
+                    'title' => $it->label,
+                    'body' => $it->body,
+                    'author' => $it->icon ?: 'Verified Buyer',
+                    'badge' => 'Verified Buyer',
+                    'url' => $it->link_path ?: null,
+                ]);
+            } elseif ($liveReviews->isNotEmpty()) {
+                $displayReviews = $liveReviews->map(fn($r) => (object)[
+                    'title' => $r->title ?: '“Loved the craftsmanship”',
+                    'body' => \Illuminate\Support\Str::limit(strip_tags((string) $r->body), 165),
+                    'author' => $r->author_name,
+                    'badge' => $r->is_verified_purchase ? 'Verified Purchase' : 'Verified Style',
+                    'url' => $r->product ? ($r->product->url ?? url('/product/' . $r->product->slug)) : null,
+                ]);
+            } else {
+                $displayReviews = collect([
+                    (object)['title' => '“Beautiful details”', 'body' => 'Really lovely! It has the kind of effortless ethnic look that works for casual plans and family occasions alike. Breathable pure cotton fabric.', 'author' => 'Kriti S.', 'badge' => 'Verified Style', 'url' => null],
+                    (object)['title' => '“Great combination”', 'body' => 'Excellent! The design looks super attractive and the coordinated pieces make the whole outfit look complete.', 'author' => 'Tanya M.', 'badge' => 'Verified Style', 'url' => null],
+                    (object)['title' => '“Nice overall finish”', 'body' => 'The combination of print, pure cotton fabric and delicate detailing gives it a balanced traditional style without looking overly busy.', 'author' => 'Tanvi R.', 'badge' => 'Verified Style', 'url' => null],
+                    (object)['title' => '“A pleasant purchase”', 'body' => 'Loved the coordinated suit set, soft cotton feel, and fast delivery. Will definitely shop more colours for upcoming family functions.', 'author' => 'Ishita K.', 'badge' => 'Verified Style', 'url' => null],
+                ]);
+            }
+        @endphp
+        <section class="w-full ds-gutter ds-section-pad bg-[#fdfbf8]">
+            <div class="text-center mb-7 sm:mb-10">
+                <span class="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#b68846] mb-1.5">
+                    {{ $block->eyebrow ?: '4.8 ★ Loved Across India' }}
+                </span>
+                <h2 class="font-serif text-3xl sm:text-4xl lg:text-[42px] font-medium text-[#191614] leading-tight">
+                    {{ $block->heading ?: 'Voices of Dhansree Women' }}
+                </h2>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+                @foreach($displayReviews as $rev)
+                    <div class="bg-white border border-[#ebe3d8] rounded-[8px] p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-2xs">
+                        <div>
+                            <div class="text-[#c78b2a] text-sm tracking-[2px]">★★★★★</div>
+                            <h3 class="font-serif text-xl font-semibold text-[#191614] mt-1.5 mb-2 leading-snug">{{ $rev->title }}</h3>
+                            <p class="text-[13px] leading-relaxed text-[#655d56]">{{ $rev->body }}</p>
+                        </div>
+                        <div class="flex items-center justify-between pt-3 border-t border-[#ebe3d8] text-xs font-semibold text-[#191614]">
+                            @if(!empty($rev->url))
+                                <a href="{{ $rev->url }}" class="hover:text-maroon-800 hover:underline">{{ $rev->author }}</a>
+                            @else
+                                <span>{{ $rev->author }}</span>
+                            @endif
+                            <span class="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">{{ $rev->badge }}</span>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </section>
+
+    {{-- ================================================================= --}}
+    {{-- 10. NEWSLETTER — Full-Width Maroon VIP Newsletter Opt-In Band      --}}
+    {{-- ================================================================= --}}
+    @elseif($blockType === 'NEWSLETTER')
+        <section class="w-full bg-maroon-800 text-white ds-gutter py-12 sm:py-16 text-center">
+            <span class="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#f0d095] mb-2">
+                {{ $block->eyebrow ?: 'Join the Dhansree Family' }}
+            </span>
+            <h2 class="font-serif text-3xl sm:text-4xl font-medium leading-tight mb-2">
+                {{ $block->heading ?: 'Unlock Early Access & Festive Previews' }}
+            </h2>
+            <p class="text-xs sm:text-sm text-white/85 max-w-xl mx-auto mb-6">
+                {{ $block->body ?: 'Subscribe for private launches, restock alerts, and instant ₹50 off your first order.' }}
+            </p>
+
+            <div class="max-w-md mx-auto">
+                <template x-if="newsletterSuccess">
+                    <div class="p-4 rounded-lg bg-white text-left text-rich-black shadow-lg">
+                        <p class="text-xs font-bold text-emerald-800 mb-1">🎉 You're on the VIP list!</p>
+                        <p class="text-xs text-rich-black/75 mb-2" x-text="newsletterMessage"></p>
+                        <div class="flex items-center justify-between px-3 py-1.5 rounded bg-warm-beige border border-light-gold font-mono font-bold text-maroon-800 text-sm">
+                            <span x-text="newsletterCode"></span>
+                            <span class="text-[10px] uppercase text-emerald-700 font-sans">Active</span>
+                        </div>
+                    </div>
+                </template>
+
+                <template x-if="!newsletterSuccess">
+                    <form @submit.prevent="newsletterConsent = true; submitNewsletter()" class="space-y-2.5">
+                        <div class="flex bg-white p-1 rounded-[4px] shadow-md">
+                            <input type="email"
+                                   x-model="newsletterEmail"
+                                   required
+                                   placeholder="Enter your email address..."
+                                   class="flex-1 min-w-0 px-3.5 py-2.5 text-xs sm:text-sm text-[#191614] bg-transparent border-0 outline-none">
+                            <button type="submit"
+                                    :disabled="newsletterSubmitting"
+                                    class="px-4 sm:px-5 py-2.5 bg-[#191614] hover:bg-black text-white text-[11px] font-bold tracking-[0.12em] uppercase rounded-[2px] shrink-0 cursor-pointer disabled:opacity-60">
+                                <span x-show="!newsletterSubmitting">{{ $block->primary_label ?: 'Subscribe' }}</span>
+                                <span x-show="newsletterSubmitting">Sending...</span>
+                            </button>
+                        </div>
+                        <template x-if="newsletterError">
+                            <p class="text-xs text-amber-200 font-medium" x-text="newsletterError"></p>
+                        </template>
+                    </form>
+                </template>
+            </div>
+        </section>
+
+    {{-- ================================================================= --}}
+    {{-- OPTIONAL LEGACY BLOCKS (Render cleanly if Admin enables them)      --}}
+    {{-- ================================================================= --}}
+    @elseif($blockType === 'PROMO_BANNER')
+        <section class="w-full ds-gutter py-8 bg-[#fdfbf8]">
+            @if(!empty($block->image_url))
+                <a href="{{ url($block->primary_path ?: '/women-fashion') }}" class="block rounded-xl overflow-hidden shadow-md border border-[#ebe3d8]">
+                    <picture class="w-full">
+                        @if($block->mobile_image_url)
+                            <source media="(max-width: 639px)" srcset="{{ $block->mobile_image_url }}">
+                        @endif
+                        <img src="{{ $block->image_url }}" alt="{{ $block->heading ?: 'Dhansree Promotion' }}" class="w-full h-auto object-cover" loading="lazy">
+                    </picture>
+                </a>
+            @endif
+        </section>
+
+    @elseif($blockType === 'TILE_GRID' && isset($block->homeBlockItems) && $block->homeBlockItems->isNotEmpty())
+        <section class="w-full ds-gutter ds-section-pad bg-[#fdfbf8]">
+            <div class="text-center mb-7">
+                <span class="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#b68846] mb-1.5">{{ $block->eyebrow ?: 'Handpicked Collections' }}</span>
+                <h2 class="font-serif text-3xl sm:text-4xl font-medium text-[#191614]">{{ $block->heading ?: 'Shop By Category' }}</h2>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
+                @foreach($block->homeBlockItems->sortBy('position')->take(6) as $item)
+                    <a href="{{ url($item->link_path ?: '/women-fashion') }}"
+                       class="group relative aspect-[3/4] rounded-[6px] overflow-hidden bg-[#efe9df] shadow-sm">
+                        @if($item->image_url)
+                            <img src="{{ $item->image_url }}" alt="{{ $item->label }}" loading="lazy" class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105">
+                        @endif
+                        <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex flex-col justify-end p-5 text-white">
+                            <h3 class="font-serif text-xl sm:text-2xl">{{ $item->label }}</h3>
+                            <span class="text-[11px] uppercase tracking-wider mt-1">Explore &rarr;</span>
+                        </div>
+                    </a>
+                @endforeach
+            </div>
+        </section>
+
+    @elseif($blockType === 'HERO')
+        <!-- Festive Signature Edit / Hero Showcase Section -->
+        @php
+            $heroHeadingTag = !$primaryH1Rendered ? 'h1' : 'h2';
+            $primaryH1Rendered = true;
+        @endphp
+        <section class="w-full ds-gutter ds-section-pad bg-[#f6f1ea]">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                <div class="lg:col-span-7 space-y-4 text-center lg:text-left">
+                    <span class="inline-block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#b68846]">{{ $block->eyebrow ?: 'New Season Festive Collection' }}</span>
+                    <{{ $heroHeadingTag }} class="font-serif text-4xl sm:text-5xl font-medium text-maroon-800 leading-tight">{{ $block->heading ?: 'Ethnic Elegance. Timeless You.' }}</{{ $heroHeadingTag }}>
+                    <p class="text-sm text-[#655d56] max-w-xl mx-auto lg:mx-0">{{ $block->body }}</p>
+                    <div class="pt-2 flex flex-wrap justify-center lg:justify-start gap-3">
+                        <a href="{{ url($block->primary_path ?: '/kurta-set') }}" class="px-7 py-3 bg-maroon-800 text-white text-xs font-bold uppercase tracking-wider">{{ $block->primary_label ?: 'Shop Kurta Sets' }}</a>
+                    </div>
+                </div>
+                @if($block->image_url)
+                    <div class="lg:col-span-5">
+                        <img src="{{ $block->image_url }}" alt="{{ $block->heading }}" loading="lazy" class="w-full aspect-[4/5] object-cover rounded-xl shadow-xl">
+                    </div>
+                @endif
+            </div>
+        </section>
     @endif
 @endforeach
-
-<!-- Cross-Hub Spotlight Banner: Authentic Jaipuri Pure Cotton Bedsheets -->
-<section class="py-12 md:py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-    <div class="rounded-3xl text-white p-8 sm:p-12 lg:p-14 relative overflow-hidden shadow-2xl"
-         style="background: linear-gradient(135deg, #280407 0%, #440a12 50%, #1a0205 100%); border: 1.5px solid rgba(212, 175, 55, 0.45); box-shadow: 0 20px 50px rgba(40, 4, 7, 0.3);">
-        
-        <!-- Top Decorative Jaipur Golden Border -->
-        <div class="absolute top-0 inset-x-0 h-1.5" style="background: linear-gradient(90deg, #b45309 0%, #fbbf24 50%, #b45309 100%);"></div>
-
-        <!-- Authentic Rajasthani Block Print / Jali Lattice Dot Pattern Grid -->
-        <div class="absolute inset-0 pointer-events-none" style="background-image: radial-gradient(#d4af37 1px, transparent 1px); background-size: 24px 24px; opacity: 0.12;"></div>
-
-        <!-- Warm Palace Lighting Glow Accents -->
-        <div class="absolute -right-24 -bottom-24 w-96 h-96 rounded-full pointer-events-none" style="background: radial-gradient(circle, rgba(245, 158, 11, 0.22) 0%, transparent 70%); filter: blur(50px);"></div>
-        <div class="absolute -left-24 -top-24 w-96 h-96 rounded-full pointer-events-none" style="background: radial-gradient(circle, rgba(225, 29, 72, 0.22) 0%, transparent 70%); filter: blur(50px);"></div>
-
-        <div class="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            <!-- Left Info Column -->
-            <div class="lg:col-span-7 space-y-5">
-                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold tracking-wider uppercase shadow-md"
-                     style="background: rgba(0, 0, 0, 0.5); border: 1px solid rgba(245, 158, 11, 0.5); color: #fde68a;">
-                    <span class="text-sm">🛏️</span>
-                    <span>NEW ARRIVALS • THE JAIPUR HERITAGE LIVING</span>
-                </div>
-
-                <h2 class="font-serif text-3xl sm:text-4xl lg:text-5xl font-normal leading-tight text-white" style="text-shadow: 0 2px 10px rgba(0,0,0,0.6);">
-                    Royal Comfort, Handcrafted in Jaipur.<br>
-                    <span class="italic font-medium" style="color: #fde68a; text-shadow: 0 2px 14px rgba(245, 158, 11, 0.4);">100% Pure Cotton Bedsheets &amp; Pillow Sets.</span>
-                </h2>
-
-                <p class="text-sm sm:text-base max-w-xl leading-relaxed" style="color: #ffe4e6; text-shadow: 0 1px 3px rgba(0,0,0,0.5);">
-                    Transform your bedroom into a palace sanctuary with authentic Sanganeri and Bagru handblock prints. Woven from 100% breathable pure cotton with fast colors and luxurious 210+ thread count softness.
-                </p>
-
-                <!-- Value Features -->
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 py-1">
-                    <div class="rounded-xl p-3 shadow-sm" style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(4px);">
-                        <span class="text-lg">🌿</span>
-                        <h3 class="text-xs font-bold text-white mt-1">100% Cotton</h3>
-                        <p class="text-[11px] font-medium" style="color: #fde68a;">210 Thread Count</p>
-                    </div>
-                    <div class="rounded-xl p-3 shadow-sm" style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(4px);">
-                        <span class="text-lg">🖨️</span>
-                        <h3 class="text-xs font-bold text-white mt-1">Handblock Prints</h3>
-                        <p class="text-[11px] font-medium" style="color: #fde68a;">Sanganeri &amp; Bagru</p>
-                    </div>
-                    <div class="rounded-xl p-3 shadow-sm" style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(4px);">
-                        <span class="text-lg">👑</span>
-                        <h3 class="text-xs font-bold text-white mt-1">King &amp; Queen</h3>
-                        <p class="text-[11px] font-medium" style="color: #fde68a;">+2 Pillow Covers</p>
-                    </div>
-                    <div class="rounded-xl p-3 shadow-sm" style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(245, 158, 11, 0.35); backdrop-filter: blur(4px);">
-                        <span class="text-lg">🚚</span>
-                        <h3 class="text-xs font-bold text-white mt-1">Free Delivery</h3>
-                        <p class="text-[11px] font-medium" style="color: #fde68a;">Cash on Delivery</p>
-                    </div>
-                </div>
-
-                <!-- CTA Buttons -->
-                <div class="pt-2 flex flex-wrap gap-4 items-center">
-                    <a href="{{ url('/jaipuri-bedsheets') }}"
-                       class="px-8 py-3.5 rounded-xl text-slate-950 text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all shadow-xl hover:-translate-y-0.5 flex items-center gap-2"
-                       style="background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%); box-shadow: 0 4px 18px rgba(245, 158, 11, 0.4);">
-                        <span>Explore Jaipuri Bedsheets</span>
-                        <span>➔</span>
-                    </a>
-                    <a href="{{ url('/jaipuri-bedsheets') }}"
-                       class="px-6 py-3.5 rounded-xl text-xs sm:text-sm font-semibold uppercase tracking-wider transition-all shadow-sm flex items-center gap-1.5"
-                       style="background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(245, 158, 11, 0.45); color: #fde68a;">
-                        <span>Starting from</span>
-                        <strong class="text-white">₹1,039</strong>
-                    </a>
-                </div>
-            </div>
-
-            <!-- Right Preview Showcase Grid -->
-            <div class="lg:col-span-5">
-                @php
-                    $activeBedsheetProducts = \App\Models\Product::with(['images', 'variants.optionValues.option', 'category'])
-                        ->where('status', \App\Enums\ProductStatus::ACTIVE)
-                        ->where(function($q) {
-                            $q->whereHas('category', fn($cq) => $cq->whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->orWhere('slug', 'like', '%bedsheet%'))
-                              ->orWhere('slug', 'like', '%bedsheet%');
-                        })
-                        ->whereDoesntHave('category', function($q) {
-                            $q->whereIn('slug', ['home-essentials', 'smart-gadgets', 'mobile-accessories', 'car-accessories', 'kitchen-essentials', 'home-and-lifestyle'])
-                              ->where('slug', 'not like', '%bedsheet%');
-                        })
-                        ->orderBy('ranking')
-                        ->orderByDesc('id')
-                        ->take(4)
-                        ->get();
-                @endphp
-                <div class="grid grid-cols-2 gap-3 sm:gap-4">
-                    @foreach($activeBedsheetProducts as $bProduct)
-                        @php
-                            $bVariant = $bProduct->variants->first();
-                            $bRawPrice = $bVariant?->price_rupees ?? $bProduct->price_rupees ?? 1299;
-                            $bRawMrp = $bVariant?->mrp_rupees ?? $bProduct->mrp_rupees ?? 1799;
-                            $bPriceCalc = $store->calculateDiscountedPrice($bRawPrice, $bRawMrp);
-
-                            $bImgUrl = $bProduct->images->first()?->url ?? asset('media/bedsheets/banner.webp');
-                            $bSearchText = strtolower($bProduct->name . ' ' . $bProduct->slug . ' ' . ($bProduct->short_description ?? ''));
-
-                            if (str_contains($bSearchText, '120')) {
-                                $bTag = 'Super Jumbo 120" × 120"';
-                            } elseif (str_contains($bSearchText, '100x108') || str_contains($bSearchText, '108') || str_contains($bSearchText, 'king')) {
-                                $bTag = 'King Size 100" × 108"';
-                            } elseif (str_contains($bSearchText, 'phookali') || str_contains($bSearchText, 'phoolkali')) {
-                                $bTag = 'Phoolkali Floral';
-                            } elseif (str_contains($bSearchText, 'sanganeri')) {
-                                $bTag = 'Sanganeri Print';
-                            } else {
-                                $bTag = 'Pure Cotton';
-                            }
-
-                            $bTitle = \Illuminate\Support\Str::limit($bProduct->name, 28);
-                            if (str_contains($bSearchText, 'super jumbo')) {
-                                $bTitle = 'Super Jumbo Cotton Bedsheet';
-                            } elseif ($bProduct->id === 61 || str_contains($bProduct->slug, 'with-pillow-cover')) {
-                                $bTitle = 'Phoolkali Floral King Bedsheet';
-                            } elseif ($bProduct->id === 60 || str_contains($bProduct->slug, 'super-king-bedsheet-set-100x108-inch')) {
-                                $bTitle = 'Phoolkali Festive Bedding Set';
-                            }
-                        @endphp
-                        <a href="{{ url('/product/' . $bProduct->slug) }}"
-                           class="group relative rounded-2xl overflow-hidden shadow-lg transition-all hover:scale-[1.02]"
-                           style="background: #180305; border: 1.5px solid rgba(212, 175, 55, 0.4);">
-                            <div class="aspect-4/3 overflow-hidden bg-rose-950">
-                                <img src="{{ $bImgUrl }}"
-                                     alt="{{ $bProduct->name }}"
-                                     class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                     loading="lazy">
-                            </div>
-                            <div class="p-2.5 sm:p-3" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.8) 0%, rgba(12, 1, 2, 0.96) 100%);">
-                                <span class="text-[10px] font-bold uppercase tracking-wider block" style="color: #fde68a;">{{ $bTag }}</span>
-                                <h3 class="text-xs font-bold text-white truncate mt-0.5" title="{{ $bProduct->name }}">{{ $bTitle }}</h3>
-                                <div class="flex items-center justify-between mt-1 text-[11px]">
-                                    <span class="font-bold" style="color: #fbbf24;">{{ $bPriceCalc['formatted_price'] }} <span class="line-through text-white/50 text-[10px]">{{ $bPriceCalc['formatted_mrp'] }}</span></span>
-                                    <span class="font-semibold text-[10px] group-hover:translate-x-0.5 transition-transform" style="color: #fde68a;">View ➔</span>
-                                </div>
-                            </div>
-                        </a>
-                    @endforeach
-
-                    @if($activeBedsheetProducts->count() < 4)
-                        <a href="{{ url('/jaipuri-bedsheets') }}"
-                           class="group relative rounded-2xl overflow-hidden shadow-lg transition-all hover:scale-[1.02]"
-                           style="background: #180305; border: 1.5px solid rgba(212, 175, 55, 0.4);">
-                            <div class="aspect-4/3 overflow-hidden bg-rose-950 relative">
-                                <img src="{{ asset('media/bedsheets/banner.webp') }}"
-                                     alt="Explore Jaipuri Bedsheets Collection"
-                                     class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                     loading="lazy">
-                                <div class="absolute inset-0 bg-maroon-950/40 flex items-center justify-center">
-                                    <span class="px-3 py-1 rounded-full text-[11px] font-bold text-amber-300 bg-black/60 backdrop-blur-xs border border-amber-400/40 shadow-sm">
-                                        ✨ 26+ Designs
-                                    </span>
-                                </div>
-                            </div>
-                            <div class="p-2.5 sm:p-3" style="background: linear-gradient(180deg, rgba(20, 2, 4, 0.8) 0%, rgba(12, 1, 2, 0.96) 100%);">
-                                <span class="text-[10px] font-bold uppercase tracking-wider block" style="color: #fde68a;">Jaipuri Heritage</span>
-                                <h3 class="text-xs font-bold text-white truncate mt-0.5">Explore All Designs &amp; Sizes</h3>
-                                <div class="flex items-center justify-between mt-1 text-[11px]">
-                                    <span class="font-bold" style="color: #fbbf24;">From ₹1,039</span>
-                                    <span class="font-semibold text-[10px] group-hover:translate-x-0.5 transition-transform" style="color: #fde68a;">View All ➔</span>
-                                </div>
-                            </div>
-                        </a>
-                    @endif
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
-
-<!-- Brand Craftsmanship / Heritage Narrative -->
-<section class="py-12 md:py-16 bg-warm-beige/40 border-t border-light-gold/60">
-    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
-        <span class="text-xs uppercase tracking-[0.2em] text-gold-600 font-semibold">The Dhansree Philosophy</span>
-        <h2 class="font-serif text-3xl sm:text-4xl text-maroon-800 leading-snug">
-            Crafted for Comfort, Styled for Celebration.
-        </h2>
-        <p class="text-sm text-rich-black/75 leading-relaxed">
-            At Dhansree, we believe that true elegance lies in effortless comfort. Every stitch, paisley print, and embroidered motif is thoughtfully created with breathable natural fabrics so you feel poised from morning meetings to festive family evenings.
-        </p>
-        <div class="pt-2 flex justify-center items-center gap-8 text-xs font-semibold text-maroon-800 uppercase tracking-wider">
-            <span>Natural Fibers</span>
-            <span>•</span>
-            <span>Artisan Heritage</span>
-            <span>•</span>
-            <span>Direct to Customer</span>
-        </div>
-    </div>
-</section>
 @endsection

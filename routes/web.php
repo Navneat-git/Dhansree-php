@@ -476,6 +476,9 @@ Route::prefix('admin')->group(function () {
             Route::post('/blocks/{id}/toggle', [\App\Http\Controllers\Admin\AdminHomepageWebController::class, 'toggle'])->name('toggle');
             Route::put('/blocks/{id}', [\App\Http\Controllers\Admin\AdminHomepageWebController::class, 'update'])->name('update');
             Route::post('/blocks/{id}/move/{direction}', [\App\Http\Controllers\Admin\AdminHomepageWebController::class, 'move'])->name('move');
+            Route::post('/blocks/{id}/items', [\App\Http\Controllers\Admin\AdminHomepageWebController::class, 'storeItem'])->name('items.store');
+            Route::put('/items/{itemId}', [\App\Http\Controllers\Admin\AdminHomepageWebController::class, 'updateItem'])->name('items.update');
+            Route::delete('/items/{itemId}', [\App\Http\Controllers\Admin\AdminHomepageWebController::class, 'destroyItem'])->name('items.destroy');
         });
 
         // Instagram Reels & Lookbook Management

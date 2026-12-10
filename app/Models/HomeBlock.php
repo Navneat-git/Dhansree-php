@@ -41,19 +41,35 @@ class HomeBlock extends Model
         return $this->hasMany(HomeBlockItem::class, 'block_id', 'id');
     }
 
-    public function getImageUrlAttribute(): ?string
+    public static function resolveStorageUrl(?string $key): ?string
     {
-        if (!$this->image_storage_key) {
+        if (!$key) {
             return null;
         }
 
-        if (str_starts_with($this->image_storage_key, 'http://') || str_starts_with($this->image_storage_key, 'https://')) {
-            return $this->image_storage_key;
+        $raw = trim($key);
+        if ($raw === '') {
+            return null;
         }
 
-        $cleanKey = ltrim($this->image_storage_key, '/');
+        if (str_starts_with($raw, 'http://') || str_starts_with($raw, 'https://')) {
+            return $raw;
+        }
 
-        // Check if file exists in local public storage
+        if (str_starts_with($raw, '/images/') || str_starts_with($raw, 'images/') || str_starts_with($raw, '/brand/') || str_starts_with($raw, 'brand/')) {
+            return asset(ltrim($raw, '/'));
+        }
+
+        if (str_starts_with($raw, '/media/')) {
+            return url($raw);
+        }
+
+        $cleanKey = ltrim($raw, '/');
+
+        if (file_exists(public_path($cleanKey))) {
+            return asset($cleanKey);
+        }
+
         $localFile = storage_path('app/public/media/' . $cleanKey);
         if (file_exists($localFile)) {
             return url('/media/' . $cleanKey);
@@ -81,43 +97,13 @@ class HomeBlock extends Model
         return url('/media/' . $cleanKey);
     }
 
+    public function getImageUrlAttribute(): ?string
+    {
+        return static::resolveStorageUrl($this->image_storage_key);
+    }
+
     public function getMobileImageUrlAttribute(): ?string
     {
-        if (!$this->mobile_image_storage_key) {
-            return null;
-        }
-
-        if (str_starts_with($this->mobile_image_storage_key, 'http://') || str_starts_with($this->mobile_image_storage_key, 'https://')) {
-            return $this->mobile_image_storage_key;
-        }
-
-        $cleanKey = ltrim($this->mobile_image_storage_key, '/');
-
-        // Check if file exists in local public storage
-        $localFile = storage_path('app/public/media/' . $cleanKey);
-        if (file_exists($localFile)) {
-            return url('/media/' . $cleanKey);
-        }
-
-        try {
-            if (request()->hasHeader('host')) {
-                $host = request()->getHost();
-                if (filter_var($host, FILTER_VALIDATE_IP) || in_array($host, ['localhost', '127.0.0.1'], true)) {
-                    return url('/media/' . $cleanKey);
-                }
-            }
-        } catch (\Throwable $e) {
-            // CLI or testing without HTTP request
-        }
-
-        $base = config('store.media_base_url');
-        if ($base) {
-            if (str_ends_with($base, '/ds-web') && str_starts_with($cleanKey, 'ds-web/')) {
-                $cleanKey = substr($cleanKey, 7);
-            }
-            return rtrim($base, '/') . '/' . ltrim($cleanKey, '/');
-        }
-
-        return url('/media/' . $cleanKey);
+        return static::resolveStorageUrl($this->mobile_image_storage_key);
     }
 }

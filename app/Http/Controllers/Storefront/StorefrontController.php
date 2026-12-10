@@ -53,6 +53,11 @@ class StorefrontController extends Controller
                     'instagramBlock' => null,
                     'instagramFeed' => collect(),
                     'homeBlocks' => collect(),
+                    'homeTabDefs' => [],
+                    'homeTabCollections' => [],
+                    'bedsheetSpotlightProducts' => collect(),
+                    'categoryImageMap' => [],
+                    'homeReviews' => collect(),
                 ];
             }
         }
@@ -67,6 +72,11 @@ class StorefrontController extends Controller
             'categories' => $data['categories'],
             'featuredProducts' => $data['featuredProducts'],
             'featuredBlock' => $data['featuredBlock'] ?? null,
+            'homeTabDefs' => $data['homeTabDefs'] ?? [],
+            'homeTabCollections' => $data['homeTabCollections'] ?? [],
+            'bedsheetSpotlightProducts' => $data['bedsheetSpotlightProducts'] ?? collect(),
+            'categoryImageMap' => $data['categoryImageMap'] ?? [],
+            'homeReviews' => $data['homeReviews'] ?? collect(),
             'smartLivingCategories' => $data['smartLivingCategories'],
             'banners' => $data['banners'],
             'store' => $data['store'],
