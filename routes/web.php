@@ -257,6 +257,7 @@ Route::prefix('admin')->group(function () {
         Route::prefix('catalog/products')->name('admin.products.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'index'])->name('index');
             Route::get('/create', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'create'])->name('create');
+            Route::get('/ai-template', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'downloadAiTemplate'])->name('ai-template');
             Route::get('/check-slug', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'checkSlug'])->name('check-slug');
             Route::post('/', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'store'])->name('store');
             Route::get('/{product}/edit', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'edit'])->name('edit');

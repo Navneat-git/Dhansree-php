@@ -11,10 +11,22 @@
         <span class="text-slate-800 font-medium">Add Product</span>
     </div>
 
-    <div class="flex items-center justify-between border-b border-slate-200 pb-4">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4">
         <div>
             <h1 class="text-2xl font-bold tracking-tight text-slate-900">Add Product</h1>
             <p class="text-xs sm:text-sm text-slate-500 mt-1">Quickly create a product with its default variant and inventory. You can add multi-variants and images on the next screen.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <a href="{{ route('admin.products.ai-template', ['type' => 'women']) }}"
+               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs shadow-2xs transition-colors">
+                <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                Women CSV Template
+            </a>
+            <a href="{{ route('admin.products.ai-template', ['type' => 'bedsheet']) }}"
+               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs shadow-2xs transition-colors">
+                <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                Bedsheet CSV Template
+            </a>
         </div>
     </div>
 

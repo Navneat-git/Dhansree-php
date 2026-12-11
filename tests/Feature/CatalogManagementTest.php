@@ -432,4 +432,39 @@ class CatalogManagementTest extends TestCase
             $p->delete();
         }
     }
+
+    public function test_admin_can_download_women_and_bedsheet_ai_csv_templates(): void
+    {
+        $indexRes = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->get(route('admin.products.index'));
+        $indexRes->assertOk()
+            ->assertSee('Women CSV Template')
+            ->assertSee('Bedsheet CSV Template');
+
+        $createRes = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->get(route('admin.products.create'));
+        $createRes->assertOk()
+            ->assertSee('Women CSV Template')
+            ->assertSee('Bedsheet CSV Template');
+
+        $womenCsvRes = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->get(route('admin.products.ai-template', ['type' => 'women']));
+        $womenCsvRes->assertOk();
+        $this->assertStringContainsString('dhansree-women-clothing-ai-template.csv', (string) $womenCsvRes->headers->get('Content-Disposition'));
+        $womenCsv = $womenCsvRes->streamedContent();
+        $this->assertStringContainsString('category_slug', $womenCsv);
+        $this->assertStringContainsString('spec_fabric', $womenCsv);
+        $this->assertStringContainsString('spec_dupatta', $womenCsv);
+        $this->assertStringContainsString('women-suit-set', $womenCsv);
+
+        $bedsheetCsvRes = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->get(route('admin.products.ai-template', ['type' => 'bedsheet']));
+        $bedsheetCsvRes->assertOk();
+        $this->assertStringContainsString('dhansree-bedsheet-ai-template.csv', (string) $bedsheetCsvRes->headers->get('Content-Disposition'));
+        $bedsheetCsv = $bedsheetCsvRes->streamedContent();
+        $this->assertStringContainsString('spec_bedsheet_size', $bedsheetCsv);
+        $this->assertStringContainsString('spec_pillow_covers', $bedsheetCsv);
+        $this->assertStringContainsString('sanganeri-bedsheets', $bedsheetCsv);
+    }
 }
+

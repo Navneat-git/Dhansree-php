@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class AdminProductWebController extends Controller
@@ -127,6 +128,101 @@ class AdminProductWebController extends Controller
             'defaultCouponConfig' => $this->resolveDefaultCouponConfig($store),
             'defaultMarkup' => 1.7,
             'defaultMrpAddon' => 1200,
+        ]);
+    }
+
+    /**
+     * Download CSV template for AI-generated product drafts (Women Clothing or Bedsheets).
+     */
+    public function downloadAiTemplate(Request $request): StreamedResponse
+    {
+        $type = strtolower(trim((string) $request->query('type', 'women'))) === 'bedsheet'
+            ? 'bedsheet'
+            : 'women';
+
+        $templates = [
+            'women' => [
+                'filename' => 'dhansree-women-clothing-ai-template.csv',
+                'columns' => [
+                    'name' => 'Women Cherry Embroidered Pure Cotton Farshi Salwar Suit Set with Dupatta',
+                    'slug' => 'women-cherry-embroidered-cotton-farshi-salwar-suit-set',
+                    'category_slug' => 'women-suit-set',
+                    'brand' => 'Dhansree Trends',
+                    'card_shape' => 'PORTRAIT',
+                    'hsn_code' => '6204',
+                    'gst_rate_bps' => '500',
+                    'estimated_weight_grams' => '450',
+                    'short_description' => 'Pure 60x60 Jaipur cotton farshi salwar suit set with cherry pintuck embroidery and breathable mulmul dupatta.',
+                    'description' => "Elevate your ethnic wardrobe with this handcrafted cotton ensemble designed in Jaipur.\n\nKey Features:\n- Kurta Silhouette: Relaxed straight cut with pintuck yoke detailing.\n- Fabric: 100% breathable 60x60 pure cotton.\n- Bottom Wear: Comfort-fit farshi salwar with elasticated waist.\n- Dupatta: 2.25m soft mulmul cotton dupatta.",
+                    'seo_title' => 'Cherry Embroidered Cotton Farshi Salwar Suit Set | Dhansree',
+                    'seo_description' => 'Shop pure 60x60 cotton cherry embroidered farshi salwar suit set with pintuck detailing and soft dupatta. Handcrafted in Jaipur with COD across India.',
+                    'color_options' => 'Pink',
+                    'size_options' => 'M, L, XL, XXL',
+                    'spec_fabric' => 'Pure Cotton 60x60',
+                    'spec_style' => 'Farshi Salwar Suit Set with Dupatta',
+                    'spec_pattern' => 'Cherry Embroidery with Pintuck Detailing',
+                    'spec_neckline' => 'Round Keyhole Neck',
+                    'spec_sleeves' => 'Three-Quarter Sleeves',
+                    'spec_bottom_type' => 'Relaxed Farshi Salwar with Elasticated Waist',
+                    'spec_dupatta' => '2.25m Soft Cotton Mulmul Dupatta',
+                    'spec_color' => 'Pink',
+                    'spec_occasion' => 'Festive Wear, Family Gatherings, Office & Everyday Styling',
+                    'spec_wash_care' => 'Gentle Hand Wash Separately in Cold Water',
+                    'spec_country_of_origin' => 'Jaipur, Rajasthan, India',
+                    'faq_1_question' => 'Is the fabric 100% pure breathable cotton?',
+                    'faq_1_answer' => 'Yes, this suit set is crafted from soft 60x60 pure cotton suited for Indian weather.',
+                    'faq_2_question' => 'Does this suit set include a dupatta?',
+                    'faq_2_answer' => 'Yes, it includes the embroidered kurta, matching bottom, and a coordinated cotton dupatta.',
+                    'faq_3_question' => 'How should I wash this garment?',
+                    'faq_3_answer' => 'Gentle hand wash separately in cold water with mild detergent and dry in shade.',
+                ],
+            ],
+            'bedsheet' => [
+                'filename' => 'dhansree-bedsheet-ai-template.csv',
+                'columns' => [
+                    'name' => 'Jaipuri Sanganeri Floral Pure Cotton King Size Bedsheet (100 x 108 Inches) with 2 Pillow Covers',
+                    'slug' => 'jaipuri-sanganeri-floral-cotton-king-bedsheet-100x108',
+                    'category_slug' => 'sanganeri-bedsheets',
+                    'brand' => 'Dhansree',
+                    'card_shape' => 'PORTRAIT',
+                    'hsn_code' => '63022190',
+                    'gst_rate_bps' => '500',
+                    'estimated_weight_grams' => '1050',
+                    'short_description' => '100% pure breathable cotton king size Jaipuri bedsheet (100 x 108 inches) in heritage Sanganeri floral print with 2 matching pillow covers.',
+                    'description' => "Give your bedroom a serene Pink City makeover with this handcrafted Sanganeri floral cotton bedsheet.\n\nKey Highlights:\n- Generous King Size Fit: 100 x 108 inches with easy tuck-in.\n- Pure Cotton Weave: Soft, breathable, skin-friendly cotton for all-season comfort.\n- Complete Set: Includes 2 coordinated pillow covers.",
+                    'seo_title' => 'Sanganeri Floral Cotton King Size Bedsheet 100x108 | Dhansree',
+                    'seo_description' => 'Shop 100% pure cotton Jaipuri Sanganeri floral king size bedsheet (100x108 inches) with 2 matching pillow covers. Soft, breathable, and COD available.',
+                    'design_options' => 'D1',
+                    'size_options' => 'King Size (100x108)',
+                    'spec_fabric' => '100% Pure Cotton (Jaipuri Cotton)',
+                    'spec_craft_print' => 'Sanganeri Handblock Floral Print',
+                    'spec_bedsheet_size' => '100 x 108 Inches (King Size)',
+                    'spec_bedsheet_type' => 'Double / King Size Flat Bedsheet',
+                    'spec_pillow_covers' => '2 Matching Pillow Covers (18 x 28 Inches)',
+                    'spec_set_includes' => '1 King Bedsheet + 2 Pillow Covers',
+                    'spec_usage' => 'Master Bedroom, Guest Room & Everyday Comfort',
+                    'spec_wash_care' => 'Cold Gentle Wash Separately, Dry in Shade',
+                    'spec_country_of_origin' => 'Jaipur, Rajasthan, India',
+                    'faq_1_question' => 'What are the exact dimensions of the bedsheet and pillow covers?',
+                    'faq_1_answer' => 'The bedsheet measures 100 x 108 inches (King Size) and comes with 2 matching 18 x 28 inch pillow covers.',
+                    'faq_2_question' => 'Will the colors fade after washing?',
+                    'faq_2_answer' => 'Wash gently in cold water separately on the first wash with mild detergent and dry in shade to preserve color vibrancy.',
+                    'faq_3_question' => 'Is this 100% pure cotton?',
+                    'faq_3_answer' => 'Yes, it is woven from breathable pure cotton suited for year-round comfort.',
+                ],
+            ],
+        ];
+
+        $selected = $templates[$type];
+
+        return response()->streamDownload(function () use ($selected) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, array_keys($selected['columns']));
+            fputcsv($out, array_values($selected['columns']));
+            fclose($out);
+        }, $selected['filename'], [
+            'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
     }
 
