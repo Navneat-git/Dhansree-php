@@ -1,0 +1,633 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Admin;
+
+use App\Enums\ProductStatus;
+use App\Http\Controllers\Controller;
+use App\Models\Category;
+use App\Models\FaqEntry;
+use App\Models\Product;
+use App\Models\ProductContent;
+use App\Models\ProductVariant;
+use App\Models\StoreSettings;
+use App\Services\Catalog\AiProductSchemaRegistry;
+use App\Services\Catalog\CategoryTreeService;
+use App\Services\Catalog\OpenAiProductListingService;
+use App\Services\Catalog\ProductImageService;
+use App\Services\Catalog\ProductService;
+use App\Services\Catalog\ProductVariantService;
+use App\Services\Catalog\SlugService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Illuminate\View\View;
+use InvalidArgumentException;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
+
+class AdminAiProductGeneratorController extends Controller
+{
+    private const MAX_IMAGES_PER_BATCH = 10;
+    private const MAX_IMAGE_KB = 5120; // 5 MB
+
+    public function __construct(
+        private readonly OpenAiProductListingService $openAiService,
+        private readonly CategoryTreeService $categoryTreeService,
+        private readonly ProductService $productService,
+        private readonly ProductVariantService $variantService,
+        private readonly ProductImageService $imageService,
+    ) {}
+
+    /**
+     * Display the AI Product Listing Generator studio.
+     */
+    public function index(Request $request): View
+    {
+        $this->cleanupStaleTempBatches();
+
+        $store = StoreSettings::current();
+        $batchToken = (string) Str::uuid();
+
+        return view('admin.catalog.ai-generator.index', [
+            'batchToken' => $batchToken,
+            'configuredModel' => $this->openAiService->configuredModel(),
+            'configuredTimeout' => $this->openAiService->configuredTimeout(),
+            'hasApiKey' => trim((string) config('services.openai.api_key', '')) !== '',
+            'categoryOptions' => $this->categoryTreeService->toCategoryOptions(),
+            'womenSlugs' => AiProductSchemaRegistry::allowedCategorySlugs(AiProductSchemaRegistry::CATEGORY_WOMEN),
+            'bedsheetSlugs' => AiProductSchemaRegistry::allowedCategorySlugs(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
+            'womenSections' => AiProductSchemaRegistry::sectionGroups(AiProductSchemaRegistry::CATEGORY_WOMEN),
+            'bedsheetSections' => AiProductSchemaRegistry::sectionGroups(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
+            'womenHeaders' => AiProductSchemaRegistry::csvHeaders(AiProductSchemaRegistry::CATEGORY_WOMEN),
+            'bedsheetHeaders' => AiProductSchemaRegistry::csvHeaders(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
+            'defaultGstRateBps' => $store->default_gst_rate_bps ?? 500,
+        ]);
+    }
+
+    /**
+     * Stage multiple uploaded images securely for preview, reordering, OpenAI vision input, and Draft saving.
+     */
+    public function stageImages(Request $request): JsonResponse
+    {
+        $request->validate([
+            'batch_token' => ['required', 'string', 'regex:/^[A-Za-z0-9_-]{8,64}$/'],
+            'images' => ['required', 'array', 'min:1', 'max:' . self::MAX_IMAGES_PER_BATCH],
+            'images.*' => ['required', 'file', 'mimes:jpg,jpeg,png,webp', 'max:' . self::MAX_IMAGE_KB],
+        ]);
+
+        $adminId = (int) ($request->attributes->get('admin_user')?->id ?? auth('admin')->id());
+        $batchToken = (string) $request->input('batch_token');
+        $dir = $this->batchDirectory($adminId, $batchToken);
+
+        $existingCount = is_dir($dir) ? count($this->listBatchFiles($dir)) : 0;
+        $incomingFiles = array_values(array_filter((array) $request->file('images')));
+
+        if ($existingCount + count($incomingFiles) > self::MAX_IMAGES_PER_BATCH) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Maximum ' . self::MAX_IMAGES_PER_BATCH . ' images allowed per product batch.',
+            ], 422);
+        }
+
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+
+        $staged = [];
+        foreach ($incomingFiles as $file) {
+            if (!$file instanceof UploadedFile || !$file->isValid()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'One of the uploaded files is invalid or corrupted.',
+                ], 422);
+            }
+
+            $info = @getimagesize($file->getRealPath());
+            if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "File '{$file->getClientOriginalName()}' is not a valid JPG, PNG, or WEBP image.",
+                ], 422);
+            }
+
+            $ext = match ($info[2]) {
+                IMAGETYPE_JPEG => 'jpg',
+                IMAGETYPE_PNG => 'png',
+                IMAGETYPE_WEBP => 'webp',
+            };
+            $storedName = (string) Str::uuid() . '.' . $ext;
+            $file->move($dir, $storedName);
+
+            $fullPath = $dir . DIRECTORY_SEPARATOR . $storedName;
+            $staged[] = [
+                'filename' => $storedName,
+                'original_name' => Str::limit($file->getClientOriginalName(), 80),
+                'width' => (int) $info[0],
+                'height' => (int) $info[1],
+                'size_kb' => round((filesize($fullPath) ?: 0) / 1024, 1),
+                'url' => route('admin.ai-generator.images.show', ['batchToken' => $batchToken, 'filename' => $storedName]),
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'images' => $staged,
+        ]);
+    }
+
+    /**
+     * Serve staged temporary image strictly to the owning authenticated admin.
+     */
+    public function previewStagedImage(Request $request, string $batchToken, string $filename): BinaryFileResponse
+    {
+        $path = $this->resolveStagedFilePath($request, $batchToken, $filename);
+        if (!$path || !is_file($path)) {
+            abort(404);
+        }
+
+        return response()->file($path, [
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
+    }
+
+    /**
+     * Delete a single staged image from the temporary batch.
+     */
+    public function deleteStagedImage(Request $request, string $batchToken, string $filename): JsonResponse
+    {
+        $path = $this->resolveStagedFilePath($request, $batchToken, $filename);
+        if ($path && is_file($path)) {
+            @unlink($path);
+        }
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Generate structured product content via OpenAI Responses API.
+     */
+    public function generate(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'category' => ['required', 'string'],
+            'supplier_description' => ['nullable', 'string', 'max:15000'],
+            'batch_token' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_-]{8,64}$/'],
+            'image_order' => ['nullable', 'array', 'max:' . self::MAX_IMAGES_PER_BATCH],
+            'image_order.*' => ['string', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'target_section' => ['nullable', 'string', 'in:all,basic,description,seo,options,specs,faqs'],
+            'existing_draft' => ['nullable', 'array'],
+            'optional' => ['nullable', 'array'],
+            'optional.selling_price' => ['nullable', 'string', 'max:32'],
+            'optional.mrp' => ['nullable', 'string', 'max:32'],
+            'optional.colours' => ['nullable', 'string', 'max:250'],
+            'optional.sizes' => ['nullable', 'string', 'max:250'],
+            'optional.weight_grams' => ['nullable', 'string', 'max:32'],
+            'optional.hsn_code' => ['nullable', 'string', 'max:16'],
+            'optional.gst_rate' => ['nullable', 'string', 'max:16'],
+            'optional.category_slug' => ['nullable', 'string', 'max:100'],
+            'optional.sku' => ['nullable', 'string', 'max:64'],
+            'images' => ['nullable', 'array', 'max:' . self::MAX_IMAGES_PER_BATCH],
+            'images.*' => ['file', 'mimes:jpg,jpeg,png,webp', 'max:' . self::MAX_IMAGE_KB],
+        ]);
+
+        try {
+            $category = AiProductSchemaRegistry::normalizeCategory($validated['category']);
+            $adminId = (int) ($request->attributes->get('admin_user')?->id ?? auth('admin')->id());
+            $batchToken = $validated['batch_token'] ?? '';
+            $imageOrder = $validated['image_order'] ?? [];
+
+            $visionInputs = [];
+            if ($batchToken !== '' && !empty($imageOrder)) {
+                $visionInputs = $this->loadStagedVisionInputs($adminId, $batchToken, $imageOrder);
+            }
+
+            if ($request->hasFile('images')) {
+                foreach ((array) $request->file('images') as $directFile) {
+                    if ($directFile instanceof UploadedFile && $directFile->isValid()) {
+                        $visionInputs[] = $this->encodeFileForVision($directFile->getRealPath());
+                    }
+                }
+            }
+
+            $result = $this->openAiService->generateListing(
+                category: $category,
+                supplierDescription: (string) ($validated['supplier_description'] ?? ''),
+                optionalDetails: (array) ($validated['optional'] ?? []),
+                imageInputs: $visionInputs,
+                targetSection: (string) ($validated['target_section'] ?? 'all'),
+                existingDraft: (array) ($validated['existing_draft'] ?? [])
+            );
+
+            return response()->json([
+                'success' => true,
+                'category' => $result['category'],
+                'model' => $result['model'],
+                'product' => $result['product'],
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 502);
+        } catch (Throwable $e) {
+            Log::error('AI Product Generator unexpected failure', ['error' => $e->getMessage()]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'An unexpected error occurred while generating product content.',
+            ], 500);
+        }
+    }
+
+    /**
+     * Export the reviewed product strictly in the selected category's CSV format.
+     */
+    public function exportCsv(Request $request): StreamedResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'category' => ['required', 'string'],
+            'product' => ['required', 'array'],
+        ]);
+
+        try {
+            $category = AiProductSchemaRegistry::normalizeCategory($validated['category']);
+            $csvBytes = AiProductSchemaRegistry::buildCsvExport($category, $validated['product']);
+            $slugPart = AiProductSchemaRegistry::normalizeSlug((string) ($validated['product']['slug'] ?? $validated['product']['name'] ?? 'product'));
+            if ($slugPart === '') {
+                $slugPart = 'product';
+            }
+            $prefix = $category === AiProductSchemaRegistry::CATEGORY_WOMEN ? 'dhansree-women-clothing' : 'dhansree-bedsheet';
+            $filename = "{$prefix}-{$slugPart}.csv";
+
+            return response()->streamDownload(function () use ($csvBytes) {
+                echo $csvBytes;
+            }, $filename, [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Save approved AI product fields + staged images cleanly as a DRAFT product in Dhansree catalog.
+     */
+    public function saveDraft(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'category' => ['required', 'string'],
+            'product' => ['required', 'array'],
+            'optional' => ['nullable', 'array'],
+            'optional.selling_price' => ['nullable', 'numeric', 'min:0'],
+            'optional.mrp' => ['nullable', 'numeric', 'min:0'],
+            'optional.sku' => ['nullable', 'string', 'max:64'],
+            'batch_token' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_-]{8,64}$/'],
+            'image_order' => ['nullable', 'array', 'max:' . self::MAX_IMAGES_PER_BATCH],
+            'image_order.*' => ['string', 'regex:/^[A-Za-z0-9._-]+$/'],
+        ]);
+
+        $adminUser = $request->attributes->get('admin_user');
+        $adminId = (int) ($adminUser?->id ?? auth('admin')->id());
+
+        try {
+            $category = AiProductSchemaRegistry::normalizeCategory($validated['category']);
+            $normalized = AiProductSchemaRegistry::validateAndNormalizeProduct($category, $validated['product']);
+
+            if ($normalized['name'] === '') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Product Name cannot be empty before saving as Draft.',
+                ], 422);
+            }
+
+            $optional = (array) ($validated['optional'] ?? []);
+            $sellingPrice = isset($optional['selling_price']) && $optional['selling_price'] !== ''
+                ? (float) $optional['selling_price']
+                : 0.0;
+            $mrp = isset($optional['mrp']) && $optional['mrp'] !== ''
+                ? (float) $optional['mrp']
+                : $sellingPrice;
+
+            if ($mrp < $sellingPrice) {
+                $mrp = $sellingPrice;
+            }
+
+            $categoryModel = $this->resolveStoreCategory($category, $normalized['category_slug']);
+
+            $product = DB::transaction(function () use ($category, $normalized, $categoryModel, $sellingPrice, $mrp, $optional, $adminId, $request) {
+                $sku = strtoupper(trim((string) ($optional['sku'] ?? '')));
+                $desiredSlug = $normalized['slug'] !== '' ? $normalized['slug'] : SlugService::slugify($normalized['name']);
+                $uniqueSlug = $this->ensureUniqueSlug($desiredSlug);
+
+                $created = $this->productService->create([
+                    'name' => $normalized['name'],
+                    'slug' => $uniqueSlug,
+                    'category_id' => $categoryModel?->id,
+                    'card_shape' => $normalized['card_shape'],
+                    'sku' => $sku !== '' ? $sku : null,
+                    'price_rupees' => $sellingPrice,
+                    'mrp_rupees' => $mrp,
+                    'weight_grams' => $normalized['estimated_weight_grams'] !== '' ? (int) $normalized['estimated_weight_grams'] : 250,
+                    'hsn_code' => $normalized['hsn_code'] !== '' ? $normalized['hsn_code'] : null,
+                    'gst_rate_bps' => $normalized['gst_rate_bps'] !== '' ? (int) $normalized['gst_rate_bps'] : null,
+                    'brand' => $normalized['brand'] !== '' ? $normalized['brand'] : 'Dhansree',
+                    'short_description' => $normalized['short_description'],
+                    'description' => AiProductSchemaRegistry::descriptionForStoreDatabase($normalized['description']),
+                    'seo_title' => $normalized['seo_title'] !== '' ? $normalized['seo_title'] : null,
+                    'seo_description' => $normalized['seo_description'] !== '' ? $normalized['seo_description'] : null,
+                ], $adminId ?: null, $request);
+
+                // Ensure SEO fields persisted (create() stores seo_title & seo_description too, enforce clean sync)
+                $created->update([
+                    'status' => ProductStatus::DRAFT,
+                    'seo_title' => $normalized['seo_title'] !== '' ? $normalized['seo_title'] : null,
+                    'seo_description' => $normalized['seo_description'] !== '' ? $normalized['seo_description'] : null,
+                ]);
+
+                // Map Specifications -> ProductAttribute rows
+                $attributes = [];
+                foreach (AiProductSchemaRegistry::specLabelMap($category) as $specKey => $label) {
+                    $val = trim($normalized[$specKey] ?? '');
+                    if ($val !== '') {
+                        $attributes[] = ['label' => $label, 'value' => $val];
+                    }
+                }
+                if (!empty($attributes)) {
+                    $this->productService->setAttributes($created, $attributes, $adminId ?: null, $request);
+                }
+
+                // Map Options -> ProductOption / ProductOptionValue
+                $optionsInput = [];
+                $primaryOptKey = $category === AiProductSchemaRegistry::CATEGORY_WOMEN ? 'color_options' : 'design_options';
+                $primaryOptName = $category === AiProductSchemaRegistry::CATEGORY_WOMEN ? 'Color' : 'Design';
+                $primaryVals = array_values(array_filter(array_map('trim', explode(',', $normalized[$primaryOptKey] ?? ''))));
+                if (!empty($primaryVals)) {
+                    $optionsInput[] = ['name' => $primaryOptName, 'values' => $primaryVals];
+                }
+                $sizeVals = array_values(array_filter(array_map('trim', explode(',', $normalized['size_options'] ?? ''))));
+                if (!empty($sizeVals)) {
+                    $optionsInput[] = ['name' => 'Size', 'values' => $sizeVals];
+                }
+                if (!empty($optionsInput)) {
+                    $this->variantService->syncOptions($created, $optionsInput, $adminId ?: null, $request);
+                }
+
+                // Map FAQs -> ProductContent CUSTOM + FaqEntry rows
+                $faqPairs = [];
+                foreach ([1, 2, 3] as $idx) {
+                    $q = trim($normalized["faq_{$idx}_question"] ?? '');
+                    $a = trim($normalized["faq_{$idx}_answer"] ?? '');
+                    if ($q !== '' && $a !== '') {
+                        $faqPairs[] = ['question' => $q, 'answer' => $a];
+                    }
+                }
+                if (!empty($faqPairs)) {
+                    ProductContent::updateOrCreate(
+                        ['product_id' => $created->id],
+                        ['faq_mode' => 'CUSTOM']
+                    );
+                    foreach ($faqPairs as $pos => $pair) {
+                        FaqEntry::create([
+                            'product_id' => $created->id,
+                            'group_id' => null,
+                            'question' => Str::limit($pair['question'], 200),
+                            'answer' => $pair['answer'],
+                            'position' => $pos,
+                            'is_visible' => true,
+                        ]);
+                    }
+                }
+
+                return $created;
+            });
+
+            // Attach staged product images in order (index 0 automatically becomes Primary position=0)
+            $batchToken = (string) ($validated['batch_token'] ?? '');
+            $imageOrder = (array) ($validated['image_order'] ?? []);
+            if ($batchToken !== '' && !empty($imageOrder)) {
+                $dir = $this->batchDirectory($adminId, $batchToken);
+                foreach ($imageOrder as $fname) {
+                    if (str_contains($fname, '..') || str_contains($fname, '/') || str_contains($fname, '\\')) {
+                        continue;
+                    }
+                    $fullPath = $dir . DIRECTORY_SEPARATOR . $fname;
+                    if (!is_file($fullPath)) {
+                        continue;
+                    }
+                    $mime = mime_content_type($fullPath) ?: 'image/jpeg';
+                    $uploadedFile = new UploadedFile($fullPath, $fname, $mime, null, true);
+                    $this->imageService->addImage(
+                        $product,
+                        $uploadedFile,
+                        $normalized['name'],
+                        [],
+                        [],
+                        $adminId ?: null,
+                        $request,
+                        true
+                    );
+                }
+
+                if (is_dir($dir)) {
+                    File::deleteDirectory($dir);
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'product_id' => $product->id,
+                'edit_url' => route('admin.products.edit', $product),
+                'message' => "Draft product '{$product->name}' created! Review images and pricing before publishing.",
+            ]);
+        } catch (Throwable $e) {
+            Log::error('AI Product Generator saveDraft failed', ['error' => $e->getMessage()]);
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    private function resolveStoreCategory(string $mainCategory, string $preferredSlug): ?Category
+    {
+        $preferredSlug = trim($preferredSlug);
+        if ($preferredSlug !== '') {
+            $match = Category::where('slug', $preferredSlug)->whereNull('archived_at')->first();
+            if ($match) {
+                return $match;
+            }
+        }
+
+        $fallbackSlugs = $mainCategory === AiProductSchemaRegistry::CATEGORY_WOMEN
+            ? ['women-fashion', 'kurta-set', 'women-suit-set']
+            : ['jaipuri-bedsheets', 'sanganeri-bedsheets'];
+
+        foreach ($fallbackSlugs as $slug) {
+            $match = Category::where('slug', $slug)->whereNull('archived_at')->first();
+            if ($match) {
+                return $match;
+            }
+        }
+
+        return Category::whereNull('archived_at')->orderBy('id')->first();
+    }
+
+    private function ensureUniqueSlug(string $desiredSlug): string
+    {
+        $base = SlugService::slugify($desiredSlug);
+        if ($base === '') {
+            $base = 'dhansree-product-' . strtolower(Str::random(4));
+        }
+
+        $candidate = mb_substr($base, 0, 100);
+        if (!Product::where('slug', $candidate)->exists()) {
+            return $candidate;
+        }
+
+        for ($i = 1; $i <= 20; $i++) {
+            $suffix = '-' . strtolower(Str::random(4));
+            $trimmed = mb_substr($base, 0, 100 - strlen($suffix)) . $suffix;
+            if (!Product::where('slug', $trimmed)->exists()) {
+                return $trimmed;
+            }
+        }
+
+        return mb_substr($base, 0, 88) . '-' . time();
+    }
+
+    private function batchDirectory(int $adminId, string $batchToken): string
+    {
+        $safeToken = preg_replace('/[^A-Za-z0-9_-]/', '', $batchToken) ?: 'default';
+
+        return storage_path("app/ai-generator-tmp/{$adminId}/{$safeToken}");
+    }
+
+    private function resolveStagedFilePath(Request $request, string $batchToken, string $filename): ?string
+    {
+        if (!preg_match('/^[A-Za-z0-9_-]{8,64}$/', $batchToken)) {
+            return null;
+        }
+        if (!preg_match('/^[A-Za-z0-9._-]+$/', $filename) || str_contains($filename, '..')) {
+            return null;
+        }
+
+        $adminId = (int) ($request->attributes->get('admin_user')?->id ?? auth('admin')->id());
+        return $this->batchDirectory($adminId, $batchToken) . DIRECTORY_SEPARATOR . $filename;
+    }
+
+    /**
+     * @return string[]
+     */
+    private function listBatchFiles(string $dir): array
+    {
+        $items = @scandir($dir);
+        if (!is_array($items)) {
+            return [];
+        }
+
+        return array_values(array_filter($items, fn(string $f) => $f !== '.' && $f !== '..' && is_file($dir . DIRECTORY_SEPARATOR . $f)));
+    }
+
+    /**
+     * @param string[] $imageOrder
+     * @return array<int, array{mime: string, data_url: string}>
+     */
+    private function loadStagedVisionInputs(int $adminId, string $batchToken, array $imageOrder): array
+    {
+        $dir = $this->batchDirectory($adminId, $batchToken);
+        $inputs = [];
+
+        foreach ($imageOrder as $fname) {
+            if (str_contains($fname, '..') || str_contains($fname, '/') || str_contains($fname, '\\')) {
+                continue;
+            }
+            $fullPath = $dir . DIRECTORY_SEPARATOR . $fname;
+            if (is_file($fullPath)) {
+                $inputs[] = $this->encodeFileForVision($fullPath);
+            }
+        }
+
+        return $inputs;
+    }
+
+    /**
+     * Downscale large images to max 1280px for compact OpenAI vision payload without altering original staged upload.
+     *
+     * @return array{mime: string, data_url: string}
+     */
+    private function encodeFileForVision(string $path): array
+    {
+        $info = @getimagesize($path);
+        $rawBytes = @file_get_contents($path) ?: '';
+        $mime = $info && !empty($info['mime']) ? (string) $info['mime'] : 'image/jpeg';
+
+        if ($info && function_exists('imagecreatetruecolor')) {
+            $w = (int) $info[0];
+            $h = (int) $info[1];
+            $maxDim = 1280;
+            if ($w > $maxDim || $h > $maxDim) {
+                $src = match ($info[2]) {
+                    IMAGETYPE_JPEG => @imagecreatefromjpeg($path),
+                    IMAGETYPE_PNG => @imagecreatefrompng($path),
+                    IMAGETYPE_WEBP => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($path) : false,
+                    default => false,
+                };
+                if ($src) {
+                    $scale = min($maxDim / $w, $maxDim / $h);
+                    $nw = max(1, (int) round($w * $scale));
+                    $nh = max(1, (int) round($h * $scale));
+                    $dst = imagecreatetruecolor($nw, $nh);
+                    imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
+                    ob_start();
+                    imagejpeg($dst, null, 82);
+                    $scaled = ob_get_clean();
+                    imagedestroy($src);
+                    imagedestroy($dst);
+                    if (is_string($scaled) && $scaled !== '') {
+                        $rawBytes = $scaled;
+                        $mime = 'image/jpeg';
+                    }
+                }
+            }
+        }
+
+        return [
+            'mime' => $mime,
+            'data_url' => 'data:' . $mime . ';base64,' . base64_encode($rawBytes),
+        ];
+    }
+
+    private function cleanupStaleTempBatches(): void
+    {
+        $root = storage_path('app/ai-generator-tmp');
+        if (!is_dir($root)) {
+            return;
+        }
+
+        $cutoff = time() - 86400; // 24 hours
+        foreach (File::directories($root) as $adminDir) {
+            foreach (File::directories($adminDir) as $batchDir) {
+                if (@filemtime($batchDir) < $cutoff) {
+                    File::deleteDirectory($batchDir);
+                }
+            }
+        }
+    }
+}

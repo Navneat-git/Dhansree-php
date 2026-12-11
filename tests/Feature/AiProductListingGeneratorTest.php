@@ -1,0 +1,495 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Enums\AdminUserStatus;
+use App\Enums\ProductStatus;
+use App\Models\AdminRole;
+use App\Models\AdminUser;
+use App\Models\Category;
+use App\Models\Product;
+use App\Services\Catalog\AiProductSchemaRegistry;
+use App\Support\Auth\AdminSessionManager;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class AiProductListingGeneratorTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private AdminUser $admin;
+    private string $rawToken;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withCredentials();
+
+        $role = AdminRole::firstOrCreate(
+            ['code' => 'SUPER_ADMIN'],
+            ['name' => 'Super Administrator', 'grants_all_permissions' => true]
+        );
+
+        $this->admin = AdminUser::create([
+            'email' => 'ai_gen_admin_' . uniqid() . '@dhansree.test',
+            'name' => 'AI Generator Admin',
+            'password_hash' => '$argon2id$v=19$m=19456,t=2,p=1$fakehash',
+            'status' => AdminUserStatus::ACTIVE,
+            'failed_login_attempts' => 0,
+            'locked_until' => null,
+            'password_change_required' => false,
+        ]);
+        $this->admin->roles()->attach($role->id);
+
+        $session = AdminSessionManager::createSession($this->admin);
+        $this->rawToken = $session['token'];
+
+        Config::set('services.openai.api_key', 'sk-test-secret-do-not-leak-12345');
+        Config::set('services.openai.model', 'gpt-6.2-sol');
+        Config::set('services.openai.timeout', 120);
+        Config::set('services.openai.responses_url', 'https://api.openai.com/v1/responses');
+    }
+
+    private function asAdmin()
+    {
+        return $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawToken);
+    }
+
+    private function createFakeImage(string $filename, int $w = 400, int $h = 500): UploadedFile
+    {
+        $im = imagecreatetruecolor($w, $h);
+        $bg = imagecolorallocate($im, 160, 45, 65);
+        imagefilledrectangle($im, 0, 0, $w, $h, $bg);
+        ob_start();
+        imagejpeg($im, null, 85);
+        $bytes = ob_get_clean();
+        imagedestroy($im);
+
+        return UploadedFile::fake()->createWithContent($filename, (string) $bytes);
+    }
+
+    public function test_guest_cannot_access_ai_generator_and_api_key_is_never_exposed_to_browser(): void
+    {
+        $guestRes = $this->get(route('admin.ai-generator.index'));
+        $guestRes->assertRedirect('/admin/login');
+
+        $adminRes = $this->asAdmin()->get(route('admin.ai-generator.index'));
+        $adminRes->assertOk()
+            ->assertSee('AI Product Listing Generator')
+            ->assertSee('gpt-6.2-sol')
+            ->assertDontSee('sk-test-secret-do-not-leak-12345');
+    }
+
+    public function test_1_women_clothing_cotton_anarkali_suit_with_multiple_images_and_csv_export(): void
+    {
+        Category::firstOrCreate(
+            ['slug' => 'anarkali-kurta-sets'],
+            ['name' => 'Anarkali Kurta Sets', 'is_visible' => true]
+        );
+
+        $img1 = $this->createFakeImage('anarkali-front.jpg', 500, 700);
+        $img2 = $this->createFakeImage('anarkali-back.jpg', 500, 700);
+
+        $stageRes = $this->asAdmin()->postJson(route('admin.ai-generator.images.store'), [
+            'batch_token' => 'test-batch-women-001',
+            'images' => [$img1, $img2],
+        ]);
+        $stageRes->assertOk()->assertJsonPath('success', true);
+        $stagedImages = $stageRes->json('images');
+        $this->assertCount(2, $stagedImages);
+
+        $expectedProduct = [
+            'name' => 'Ajrakh Cotton Anarkali Kurta Pant and Dupatta Set',
+            'slug' => 'ajrakh-cotton-anarkali-kurta-pant-dupatta-set',
+            'category_slug' => 'anarkali-kurta-sets',
+            'brand' => 'Dhansree',
+            'card_shape' => 'PORTRAIT',
+            'hsn_code' => '6204',
+            'gst_rate_bps' => '500',
+            'estimated_weight_grams' => '520',
+            'short_description' => 'Cotton Anarkali suit set with matching pant and dupatta.',
+            'description' => '<p>Cotton Anarkali kurta with matching pant and dupatta.</p><ul><li>Flared Anarkali silhouette</li></ul><script>alert(1)</script>',
+            'seo_title' => 'Ajrakh Cotton Anarkali Kurta Set | Dhansree',
+            'seo_description' => 'Shop cotton Anarkali kurta with pant and dupatta from Dhansree.',
+            'color_options' => 'Maroon, Indigo',
+            'size_options' => 'M, L, XL, XXL',
+            'spec_fabric' => 'Cotton',
+            'spec_style' => 'Anarkali Kurta Set',
+            'spec_pattern' => 'Ajrakh Print',
+            'spec_neckline' => 'Round Neck',
+            'spec_sleeves' => 'Three-Quarter Sleeves',
+            'spec_bottom_type' => 'Ankle Pant',
+            'spec_dupatta' => 'Printed Dupatta Included',
+            'spec_color' => 'Maroon',
+            'spec_occasion' => 'Festive Wear',
+            'spec_wash_care' => '',
+            'spec_country_of_origin' => '',
+            'faq_1_question' => 'What pieces are included in this set?',
+            'faq_1_answer' => 'This set includes the Anarkali kurta, matching pant, and dupatta.',
+            'faq_2_question' => 'Which sizes are offered?',
+            'faq_2_answer' => 'Available sizes are M, L, XL, and XXL.',
+            'faq_3_question' => 'What fabric is stated?',
+            'faq_3_answer' => 'The supplier notes specify cotton fabric.',
+        ];
+
+        $capturedPayload = null;
+        Http::fake([
+            'https://api.openai.com/v1/responses' => function ($request) use (&$capturedPayload, $expectedProduct) {
+                $capturedPayload = $request->data();
+                return Http::response([
+                    'id' => 'resp_test_1',
+                    'status' => 'completed',
+                    'output_text' => json_encode($expectedProduct, JSON_THROW_ON_ERROR),
+                ], 200);
+            },
+        ]);
+
+        // Verify dynamic model config works without modifying app code
+        Config::set('services.openai.model', 'gpt-custom-env-model');
+
+        $genRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'women_clothing',
+            'supplier_description' => 'Cotton Anarkali kurta with pant and dupatta, Ajrakh print, sizes M L XL XXL, colors Maroon Indigo',
+            'batch_token' => 'test-batch-women-001',
+            'image_order' => [$stagedImages[0]['filename'], $stagedImages[1]['filename']],
+            'optional' => [
+                'hsn_code' => '6204',
+                'gst_rate' => '5',
+                'weight_grams' => '520',
+            ],
+        ]);
+
+        $genRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('category', 'women_clothing')
+            ->assertJsonPath('model', 'gpt-custom-env-model');
+
+        $product = $genRes->json('product');
+        $this->assertCount(31, $product);
+        $this->assertSame(AiProductSchemaRegistry::csvHeaders('women_clothing'), array_keys($product));
+        $this->assertStringNotContainsString('<script>', $product['description']);
+        $this->assertSame('', $product['spec_wash_care']);
+        $this->assertSame('', $product['spec_country_of_origin']);
+
+        // Assert OpenAI Responses API received configured model + strict schema + both input_image entries
+        $this->assertSame('gpt-custom-env-model', $capturedPayload['model']);
+        $this->assertTrue($capturedPayload['text']['format']['strict']);
+        $userContent = $capturedPayload['input'][1]['content'];
+        $imageBlocks = array_values(array_filter($userContent, fn($c) => ($c['type'] ?? '') === 'input_image'));
+        $this->assertCount(2, $imageBlocks);
+
+        // Verify CSV export exact 31-column structure and ordering
+        $csvRes = $this->asAdmin()->post(route('admin.ai-generator.export-csv'), [
+            'category' => 'women_clothing',
+            'product' => $product,
+        ]);
+        $csvRes->assertOk();
+        $csvContent = $csvRes->streamedContent();
+        $csvLines = array_values(array_filter(explode("\n", str_replace("\r\n", "\n", preg_replace('/^\xEF\xBB\xBF/', '', $csvContent)))));
+        $headers = str_getcsv($csvLines[0]);
+        $this->assertCount(31, $headers);
+        $this->assertSame(AiProductSchemaRegistry::csvHeaders('women_clothing'), $headers);
+
+        File::deleteDirectory(storage_path("app/ai-generator-tmp/{$this->admin->id}/test-batch-women-001"));
+    }
+
+    public function test_2_women_clothing_farshi_suit_section_regen_and_save_draft_with_images(): void
+    {
+        $cat = Category::firstOrCreate(
+            ['slug' => 'women-suit-set'],
+            ['name' => 'Women Suit Set', 'is_visible' => true]
+        );
+
+        $img = $this->createFakeImage('farshi-pink.png', 500, 700);
+        $stageRes = $this->asAdmin()->postJson(route('admin.ai-generator.images.store'), [
+            'batch_token' => 'test-batch-farshi-002',
+            'images' => [$img],
+        ]);
+        $stageRes->assertOk();
+        $filename = $stageRes->json('images.0.filename');
+
+        $aiDraft = [
+            'name' => 'Cherry Embroidered Farshi Salwar Suit Set with Dupatta',
+            'slug' => 'cherry-embroidered-farshi-salwar-suit-set-' . uniqid(),
+            'category_slug' => 'women-suit-set',
+            'brand' => 'Dhansree',
+            'card_shape' => 'PORTRAIT',
+            'hsn_code' => '',
+            'gst_rate_bps' => '',
+            'estimated_weight_grams' => '',
+            'short_description' => 'Embroidered Farshi salwar suit set with pintuck detailing.',
+            'description' => '<p>Farshi salwar suit set featuring cherry embroidery and pintuck work.</p><ul><li>Cherry embroidery accents</li><li>Farshi salwar bottom</li></ul>',
+            'seo_title' => 'Cherry Embroidered Farshi Suit Set | Dhansree',
+            'seo_description' => 'Shop cherry embroidered Farshi salwar suit set with pintuck detailing from Dhansree.',
+            'color_options' => 'Pink',
+            'size_options' => 'M, L, XL',
+            'spec_fabric' => '',
+            'spec_style' => 'Farshi Salwar Suit Set',
+            'spec_pattern' => 'Cherry Embroidery with Pintuck',
+            'spec_neckline' => 'Round Neck',
+            'spec_sleeves' => 'Three-Quarter Sleeves',
+            'spec_bottom_type' => 'Farshi Salwar',
+            'spec_dupatta' => 'Matching Dupatta',
+            'spec_color' => 'Pink',
+            'spec_occasion' => 'Festive Wear',
+            'spec_wash_care' => '',
+            'spec_country_of_origin' => '',
+            'faq_1_question' => 'What work is on the kurta?',
+            'faq_1_answer' => 'It features cherry embroidery with pintuck detailing.',
+            'faq_2_question' => 'What bottom style comes with it?',
+            'faq_2_answer' => 'It includes a matching Farshi salwar.',
+            'faq_3_question' => 'Which sizes are available?',
+            'faq_3_answer' => 'Sizes M, L, and XL are listed.',
+        ];
+
+        // Test Save as Draft Product integrates with Product, ProductAttribute, Options, FAQ, and WebP images
+        $saveRes = $this->asAdmin()->postJson(route('admin.ai-generator.save-draft'), [
+            'category' => 'women_clothing',
+            'product' => $aiDraft,
+            'optional' => [
+                'selling_price' => '1199',
+                'mrp' => '1899',
+                'sku' => 'FARSHI-' . strtoupper(uniqid()),
+            ],
+            'batch_token' => 'test-batch-farshi-002',
+            'image_order' => [$filename],
+        ]);
+
+        $saveRes->assertOk()->assertJsonPath('success', true);
+        $productId = $saveRes->json('product_id');
+
+        $saved = Product::with(['productAttributes', 'options.values', 'faqEntries', 'images', 'variants'])->find($productId);
+        $this->assertNotNull($saved);
+        $this->assertSame(ProductStatus::DRAFT, $saved->status);
+        $this->assertSame($cat->id, $saved->category_id);
+        $this->assertNull($saved->gst_rate_bps);
+        $this->assertSame(119900, $saved->variants->first()->price_paise);
+        $this->assertGreaterThanOrEqual(6, $saved->productAttributes->count());
+        $this->assertSame(3, $saved->faqEntries->count());
+        $this->assertCount(1, $saved->images);
+        $this->assertSame(0, $saved->images->first()->position);
+
+        foreach ($saved->images as $storedImg) {
+            \Illuminate\Support\Facades\Storage::disk('public')->delete('media/' . $storedImg->storage_key);
+        }
+    }
+
+    public function test_3_bedsheets_complete_29_fields_and_multiple_designs(): void
+    {
+        $bedsheetPayload = [
+            'name' => 'Pure Cotton Bedsheet Set 100 x 108 Inches with 2 Pillow Covers',
+            'slug' => 'pure-cotton-bedsheet-100x108-2-pillow-covers',
+            'category_slug' => 'king-size-bedsheets',
+            'brand' => 'Dhansree',
+            'card_shape' => 'PORTRAIT',
+            'hsn_code' => '63022190',
+            'gst_rate_bps' => '500',
+            'estimated_weight_grams' => '1000',
+            'short_description' => 'Pure cotton 100 x 108 inch bedsheet with two matching pillow covers.',
+            'description' => '<p>Pure cotton double bedsheet (100 x 108 inches) with 2 pillow covers.</p><ul><li>Dimensions: 100 x 108 inches</li><li>Includes 2 pillow covers</li></ul>',
+            'seo_title' => 'Pure Cotton Bedsheet 100x108 with 2 Pillow Covers | Dhansree',
+            'seo_description' => 'Shop pure cotton bedsheet 100 x 108 inches with 2 pillow covers in D1 and D2 designs at Dhansree.',
+            'design_options' => 'D1, D2',
+            'size_options' => '100 x 108 Inches',
+            'spec_fabric' => 'Pure Cotton',
+            'spec_craft_print' => 'Floral Printed',
+            'spec_bedsheet_size' => '100 x 108 Inches',
+            'spec_bedsheet_type' => 'Flat Bedsheet',
+            'spec_pillow_covers' => '2 Pillow Covers',
+            'spec_set_includes' => '1 Bedsheet + 2 Pillow Covers',
+            'spec_usage' => 'Bedroom',
+            'spec_wash_care' => '',
+            'spec_country_of_origin' => '',
+            'faq_1_question' => 'What is the size of the bedsheet?',
+            'faq_1_answer' => 'The bedsheet measures 100 x 108 inches.',
+            'faq_2_question' => 'How many pillow covers are included?',
+            'faq_2_answer' => 'Two pillow covers are included with the bedsheet.',
+            'faq_3_question' => 'What design options are available?',
+            'faq_3_answer' => 'Designs D1 and D2 are available.',
+        ];
+
+        Http::fake([
+            'https://api.openai.com/v1/responses' => Http::response([
+                'id' => 'resp_test_3',
+                'status' => 'completed',
+                'output_text' => json_encode($bedsheetPayload, JSON_THROW_ON_ERROR),
+            ], 200),
+        ]);
+
+        $genRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Pure cotton bedsheet 100x108 inches with 2 pillow covers, designs D1 D2, floral print',
+        ]);
+
+        $genRes->assertOk()->assertJsonPath('category', 'bedsheets');
+        $product = $genRes->json('product');
+        $this->assertCount(29, $product);
+        $this->assertSame(AiProductSchemaRegistry::csvHeaders('bedsheets'), array_keys($product));
+        $this->assertArrayNotHasKey('color_options', $product);
+        $this->assertArrayNotHasKey('spec_dupatta', $product);
+        $this->assertSame('D1, D2', $product['design_options']);
+    }
+
+    public function test_4_bedsheets_incomplete_details_leave_missing_fields_empty_and_escape_csv_formulas(): void
+    {
+        $incompleteBedsheet = [
+            'name' => '=SUM(1,2) Printed Double Bedsheet',
+            'slug' => 'printed-double-bedsheet',
+            'category_slug' => 'jaipuri-bedsheets',
+            'brand' => 'Dhansree',
+            'card_shape' => 'PORTRAIT',
+            'hsn_code' => '',
+            'gst_rate_bps' => '',
+            'estimated_weight_grams' => '',
+            'short_description' => '+CMD Printed double bedsheet.',
+            'description' => '<p>Printed bedsheet for everyday home use.</p>',
+            'seo_title' => 'Printed Double Bedsheet | Dhansree',
+            'seo_description' => 'Printed double bedsheet available at Dhansree.',
+            'design_options' => '',
+            'size_options' => '',
+            'spec_fabric' => '',
+            'spec_craft_print' => 'Printed',
+            'spec_bedsheet_size' => '',
+            'spec_bedsheet_type' => '',
+            'spec_pillow_covers' => '',
+            'spec_set_includes' => '',
+            'spec_usage' => 'Bedroom',
+            'spec_wash_care' => '',
+            'spec_country_of_origin' => '',
+            'faq_1_question' => '',
+            'faq_1_answer' => '',
+            'faq_2_question' => '',
+            'faq_2_answer' => '',
+            'faq_3_question' => '',
+            'faq_3_answer' => '',
+        ];
+
+        $csv = AiProductSchemaRegistry::buildCsvExport('bedsheets', $incompleteBedsheet);
+        $lines = array_values(array_filter(explode("\n", str_replace("\r\n", "\n", preg_replace('/^\xEF\xBB\xBF/', '', $csv)))));
+        $headers = str_getcsv($lines[0]);
+        $row = str_getcsv($lines[1]);
+        $mapped = array_combine($headers, $row);
+
+        // Missing numeric cells remain strictly "" empty strings (never converted to "0")
+        $this->assertSame('', $mapped['hsn_code']);
+        $this->assertSame('', $mapped['gst_rate_bps']);
+        $this->assertSame('', $mapped['estimated_weight_grams']);
+        $this->assertSame('', $mapped['spec_fabric']);
+        $this->assertSame('', $mapped['spec_bedsheet_size']);
+
+        // Formula injection cells prefixed with single quote
+        $this->assertSame("'=SUM(1,2) Printed Double Bedsheet", $mapped['name']);
+        $this->assertSame("'+CMD Printed double bedsheet.", $mapped['short_description']);
+    }
+
+    public function test_api_error_handling_refusal_rate_limit_incomplete_and_invalid_image_rejected(): void
+    {
+        // 1. Reject non-image upload cleanly
+        $badFile = UploadedFile::fake()->create('script.txt', 10, 'text/plain');
+        $badImgRes = $this->asAdmin()->postJson(route('admin.ai-generator.images.store'), [
+            'batch_token' => 'test-batch-err-001',
+            'images' => [$badFile],
+        ]);
+        $badImgRes->assertStatus(422);
+
+        // 2-5. Sequential OpenAI API failures: rate limit (429), model refusal, incomplete status, invalid JSON
+        Http::fake([
+            'https://api.openai.com/v1/responses' => Http::sequence()
+                ->push(['error' => ['message' => 'Rate limit exceeded', 'code' => 'rate_limit_exceeded']], 429)
+                ->push([
+                    'status' => 'completed',
+                    'output' => [
+                        ['content' => [['type' => 'refusal', 'refusal' => 'Unable to process image content.']]],
+                    ],
+                ], 200)
+                ->push([
+                    'status' => 'incomplete',
+                    'incomplete_details' => ['reason' => 'max_output_tokens'],
+                ], 200)
+                ->push([
+                    'status' => 'completed',
+                    'output_text' => '{not-valid-json',
+                ], 200),
+        ]);
+
+        $rateRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'women_clothing',
+            'supplier_description' => 'Cotton Kurti',
+        ]);
+        $rateRes->assertStatus(502)
+            ->assertJsonPath('success', false)
+            ->assertSee('rate limit', false);
+
+        $refusalRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Printed bedsheet',
+        ]);
+        $refusalRes->assertStatus(502)
+            ->assertJsonPath('success', false)
+            ->assertSee('declined', false);
+
+        $incompleteRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Printed bedsheet',
+        ]);
+        $incompleteRes->assertStatus(502)
+            ->assertJsonPath('success', false)
+            ->assertSee('incomplete', false);
+
+        $invalidJsonRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Printed bedsheet',
+        ]);
+        $invalidJsonRes->assertStatus(502)
+            ->assertJsonPath('success', false)
+            ->assertSee('invalid JSON', false);
+    }
+
+    public function test_section_regeneration_preserves_manually_edited_fields(): void
+    {
+        $existingDraft = [];
+        foreach (AiProductSchemaRegistry::csvHeaders('bedsheets') as $key) {
+            $existingDraft[$key] = '';
+        }
+        $existingDraft['name'] = 'Manually Customized Royal Bedsheet Title';
+        $existingDraft['slug'] = 'manually-customized-royal-bedsheet-title';
+        $existingDraft['brand'] = 'Dhansree';
+        $existingDraft['card_shape'] = 'PORTRAIT';
+        $existingDraft['spec_fabric'] = 'Manually Edited Cotton';
+        $existingDraft['seo_title'] = 'Old SEO Title';
+        $existingDraft['seo_description'] = 'Old SEO Desc';
+
+        $aiRefreshed = $existingDraft;
+        $aiRefreshed['name'] = 'AI Should Not Overwrite Name';
+        $aiRefreshed['spec_fabric'] = 'AI Should Not Overwrite Spec';
+        $aiRefreshed['seo_title'] = 'Refreshed King Bedsheet SEO Title | Dhansree';
+        $aiRefreshed['seo_description'] = 'Refreshed SEO description matching edited product details cleanly.';
+
+        Http::fake([
+            'https://api.openai.com/v1/responses' => Http::response([
+                'status' => 'completed',
+                'output_text' => json_encode($aiRefreshed, JSON_THROW_ON_ERROR),
+            ], 200),
+        ]);
+
+        $res = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Cotton bedsheet',
+            'target_section' => 'seo',
+            'existing_draft' => $existingDraft,
+        ]);
+
+        $res->assertOk()->assertJsonPath('success', true);
+        $product = $res->json('product');
+        $this->assertSame('Manually Customized Royal Bedsheet Title', $product['name']);
+        $this->assertSame('Manually Edited Cotton', $product['spec_fabric']);
+        $this->assertSame('Refreshed King Bedsheet SEO Title | Dhansree', $product['seo_title']);
+        $this->assertSame('Refreshed SEO description matching edited product details cleanly.', $product['seo_description']);
+    }
+}

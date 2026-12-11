@@ -61,4 +61,11 @@ return [
         'project_id' => env('MICROSOFT_CLARITY_ID'),
     ],
 
+    'openai' => [
+        'api_key' => env('OPENAI_API_KEY', ''),
+        'model' => env('OPENAI_MODEL', 'gpt-6.2-sol'),
+        'timeout' => (int) env('OPENAI_TIMEOUT', 120),
+        'responses_url' => env('OPENAI_RESPONSES_URL', 'https://api.openai.com/v1/responses'),
+    ],
+
 ];

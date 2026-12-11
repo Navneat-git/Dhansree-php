@@ -5478,6 +5478,12 @@
   .ring-amber-400 {
     --tw-ring-color: var(--color-amber-400);
   }
+  .ring-amber-400\/30 {
+    --tw-ring-color: color-mix(in srgb, oklch(82.8% 0.189 84.429) 30%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --tw-ring-color: color-mix(in oklab, var(--color-amber-400) 30%, transparent);
+    }
+  }
   .ring-amber-500 {
     --tw-ring-color: var(--color-amber-500);
   }
@@ -7138,6 +7144,9 @@
   .disabled\:opacity-30:disabled {
     opacity: 30%;
   }
+  .disabled\:opacity-35:disabled {
+    opacity: 35%;
+  }
   .disabled\:opacity-40:disabled {
     opacity: 40%;
   }
@@ -7705,6 +7714,9 @@
     .md\:w-3\/5 {
       width: calc(3 / 5 * 100%);
     }
+    .md\:w-48 {
+      width: calc(var(--spacing) * 48);
+    }
     .md\:w-72 {
       width: calc(var(--spacing) * 72);
     }
@@ -7999,6 +8011,12 @@
     }
   }
   @media (width >= 80rem) {
+    .xl\:col-span-5 {
+      grid-column: span 5 / span 5;
+    }
+    .xl\:col-span-7 {
+      grid-column: span 7 / span 7;
+    }
     .xl\:inline {
       display: inline;
     }
@@ -8019,6 +8037,9 @@
     }
     .xl\:grid-cols-5 {
       grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .xl\:grid-cols-12 {
+      grid-template-columns: repeat(12, minmax(0, 1fr));
     }
     .xl\:flex-row {
       flex-direction: row;
@@ -8146,6 +8167,15 @@
       --tw-shadow: 0 0 #0000;
       box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
     }
+  }
+  .\[\&_li\]\:my-1 li {
+    margin-block: var(--spacing);
+  }
+  .\[\&_ul\]\:list-disc ul {
+    list-style-type: disc;
+  }
+  .\[\&_ul\]\:pl-5 ul {
+    padding-left: calc(var(--spacing) * 5);
   }
   .\[\&\:\:-webkit-scrollbar\]\:hidden::-webkit-scrollbar {
     display: none;

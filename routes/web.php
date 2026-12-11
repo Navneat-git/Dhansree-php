@@ -293,6 +293,22 @@ Route::prefix('admin')->group(function () {
         // Catalog: Share & WhatsApp Hub
         Route::get('/catalog/share', [\App\Http\Controllers\Admin\AdminCatalogShareController::class, 'index'])->name('admin.catalog.share');
 
+        // Catalog: AI Product Listing Generator
+        Route::prefix('catalog/ai-product-generator')->name('admin.ai-generator.')->group(function () {
+            Route::middleware('admin.permission:PRODUCT_VIEW')->group(function () {
+                Route::get('/', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'index'])->name('index');
+                Route::get('/images/{batchToken}/{filename}', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'previewStagedImage'])->name('images.show');
+                Route::post('/export-csv', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'exportCsv'])->name('export-csv');
+            });
+
+            Route::middleware('admin.permission:PRODUCT_CREATE')->group(function () {
+                Route::post('/images', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'stageImages'])->name('images.store');
+                Route::delete('/images/{batchToken}/{filename}', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'deleteStagedImage'])->name('images.destroy');
+                Route::post('/generate', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'generate'])->name('generate');
+                Route::post('/save-draft', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'saveDraft'])->name('save-draft');
+            });
+        });
+
         // Direct Variant & Image actions
         Route::put('/catalog/variants/{variant}', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'updateVariant'])->name('admin.variants.update');
         Route::delete('/catalog/variants/{variant}', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'destroyVariant'])->name('admin.variants.destroy');
