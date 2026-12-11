@@ -26,6 +26,28 @@ class GeminiProductListingService
         return $model !== '' ? $model : 'gemini-3.5-flash-lite';
     }
 
+    /**
+     * Ordered list of fallback Gemini models used automatically when the primary model
+     * encounters transient high-demand (503) or gateway availability errors.
+     *
+     * @return string[]
+     */
+    public function configuredFallbackModels(): array
+    {
+        $raw = (string) config('services.gemini.fallback_models', '');
+        $primary = $this->configuredModel();
+        $list = [];
+
+        foreach (explode(',', $raw) as $item) {
+            $clean = preg_replace('#^models/#', '', trim($item)) ?? '';
+            if ($clean !== '' && $clean !== $primary && !in_array($clean, $list, true)) {
+                $list[] = $clean;
+            }
+        }
+
+        return $list;
+    }
+
     public function configuredTimeout(): int
     {
         $timeout = (int) config('services.gemini.timeout', 120);
@@ -81,9 +103,8 @@ class GeminiProductListingService
             throw new InvalidArgumentException('Please provide supplier product details or upload at least one product image.');
         }
 
-        $model = $this->configuredModel();
         $timeout = $this->configuredTimeout();
-        $endpoint = $this->generateEndpoint($model);
+        $candidateModels = array_merge([$this->configuredModel()], $this->configuredFallbackModels());
 
         $systemPrompt = AiProductSchemaRegistry::buildSystemPrompt($cat, $targetSection);
         $userParts = $this->buildUserParts(
@@ -114,6 +135,63 @@ class GeminiProductListingService
             ],
         ];
 
+        $usedModel = $candidateModels[0];
+        $body = null;
+        $lastTransientException = null;
+
+        foreach ($candidateModels as $index => $model) {
+            $usedModel = $model;
+            $endpoint = $this->generateEndpoint($model);
+
+            try {
+                $body = $this->requestModel($endpoint, $apiKey, $payload, $timeout, $cat, $model);
+                $lastTransientException = null;
+                break;
+            } catch (RuntimeException $e) {
+                $isLastModel = $index === count($candidateModels) - 1;
+                if (!$isLastModel && $this->isTransientRetryableMessage($e->getMessage())) {
+                    Log::info('Gemini primary/current model unavailable; trying next fallback model', [
+                        'failed_model' => $model,
+                        'next_model' => $candidateModels[$index + 1],
+                        'reason' => $e->getMessage(),
+                    ]);
+                    $lastTransientException = $e;
+                    continue;
+                }
+                throw $e;
+            }
+        }
+
+        if ($lastTransientException !== null || !is_array($body)) {
+            throw $lastTransientException ?? new RuntimeException('Gemini failed to return a valid response.');
+        }
+
+        $parsed = $this->extractAndValidateStructuredJson($cat, $body, $usedModel);
+        $parsed = AiProductSchemaRegistry::applyExplicitOptionalOverrides($cat, $parsed, $optionalDetails);
+
+        if ($targetSection !== 'all' && !empty($existingDraft)) {
+            $parsed = AiProductSchemaRegistry::mergeRegeneratedSection($cat, $existingDraft, $parsed, $targetSection);
+        }
+
+        return [
+            'category' => $cat,
+            'model' => $usedModel,
+            'product' => $parsed,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    protected function requestModel(
+        string $endpoint,
+        string $apiKey,
+        array $payload,
+        int $timeout,
+        string $cat,
+        string $model
+    ): array {
         $httpOptions = [];
         if (defined('CURL_IPRESOLVE_V4') && defined('CURLOPT_IPRESOLVE')) {
             // Avoid IPv6 handshake hangs observed against generativelanguage.googleapis.com on Lightsail
@@ -166,18 +244,15 @@ class GeminiProductListingService
             throw new RuntimeException('Gemini returned an unreadable response format. Please retry.');
         }
 
-        $parsed = $this->extractAndValidateStructuredJson($cat, $body, $model);
-        $parsed = AiProductSchemaRegistry::applyExplicitOptionalOverrides($cat, $parsed, $optionalDetails);
+        return $body;
+    }
 
-        if ($targetSection !== 'all' && !empty($existingDraft)) {
-            $parsed = AiProductSchemaRegistry::mergeRegeneratedSection($cat, $existingDraft, $parsed, $targetSection);
-        }
-
-        return [
-            'category' => $cat,
-            'model' => $model,
-            'product' => $parsed,
-        ];
+    protected function isTransientRetryableMessage(string $message): bool
+    {
+        return str_contains($message, 'HTTP 503')
+            || str_contains($message, 'temporary high demand')
+            || str_contains($message, 'temporarily unavailable')
+            || str_contains($message, 'network timeout');
     }
 
     protected function resolveApiKey(): string

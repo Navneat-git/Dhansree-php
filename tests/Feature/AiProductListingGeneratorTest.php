@@ -621,6 +621,7 @@ class AiProductListingGeneratorTest extends TestCase
         Config::set('services.ai_generator.provider', 'gemini');
         Config::set('services.gemini.api_key', 'AQ.test-gemini-secret');
         Config::set('services.gemini.model', 'gemini-3.5-flash-lite');
+        Config::set('services.gemini.fallback_models', '');
         Config::set('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta');
 
         Http::fake([
@@ -654,5 +655,53 @@ class AiProductListingGeneratorTest extends TestCase
             'supplier_description' => 'Cotton bedsheet',
         ]);
         $incompleteRes->assertStatus(502)->assertJsonPath('success', false)->assertSee('incomplete', false);
+    }
+
+    public function test_gemini_automatically_falls_back_on_transient_503_high_demand(): void
+    {
+        Config::set('services.ai_generator.provider', 'gemini');
+        Config::set('services.gemini.api_key', 'AQ.test-gemini-secret');
+        Config::set('services.gemini.model', 'gemini-3.5-flash-lite');
+        Config::set('services.gemini.fallback_models', 'gemini-3.1-flash-lite,gemini-3.6-flash');
+        Config::set('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta');
+
+        $bedsheetPayload = [];
+        foreach (AiProductSchemaRegistry::csvHeaders('bedsheets') as $key) {
+            $bedsheetPayload[$key] = '';
+        }
+        $bedsheetPayload['name'] = 'Floral Double Bedsheet Set';
+        $bedsheetPayload['slug'] = 'floral-double-bedsheet-set';
+        $bedsheetPayload['brand'] = 'Dhansree';
+        $bedsheetPayload['card_shape'] = 'PORTRAIT';
+        $bedsheetPayload['design_options'] = 'D1, D2';
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent' => Http::response([
+                'error' => ['code' => 503, 'status' => 'UNAVAILABLE', 'message' => 'Temporary high demand'],
+            ], 503),
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent' => Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [
+                                ['text' => json_encode($bedsheetPayload, JSON_THROW_ON_ERROR)],
+                            ],
+                        ],
+                        'finishReason' => 'STOP',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $res = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Floral double bedsheet D1 D2',
+        ]);
+
+        $res->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('provider', 'gemini')
+            ->assertJsonPath('model', 'gemini-3.1-flash-lite')
+            ->assertJsonPath('product.name', 'Floral Double Bedsheet Set');
     }
 }

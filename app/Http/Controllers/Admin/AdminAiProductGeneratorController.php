@@ -232,6 +232,12 @@ class AdminAiProductGeneratorController extends Controller
 
             $provider = $this->activeProvider();
             $service = $provider === 'openai' ? $this->openAiService : $this->geminiService;
+            $execLimit = $provider === 'openai'
+                ? $this->openAiService->configuredTimeout()
+                : $this->geminiService->configuredTimeout();
+            if (function_exists('set_time_limit')) {
+                @set_time_limit($execLimit + 15);
+            }
 
             $result = $service->generateListing(
                 category: $category,
