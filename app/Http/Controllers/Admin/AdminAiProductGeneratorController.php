@@ -14,6 +14,7 @@ use App\Models\ProductVariant;
 use App\Models\StoreSettings;
 use App\Services\Catalog\AiProductSchemaRegistry;
 use App\Services\Catalog\CategoryTreeService;
+use App\Services\Catalog\GeminiProductListingService;
 use App\Services\Catalog\OpenAiProductListingService;
 use App\Services\Catalog\ProductImageService;
 use App\Services\Catalog\ProductService;
@@ -39,6 +40,7 @@ class AdminAiProductGeneratorController extends Controller
     private const MAX_IMAGE_KB = 5120; // 5 MB
 
     public function __construct(
+        private readonly GeminiProductListingService $geminiService,
         private readonly OpenAiProductListingService $openAiService,
         private readonly CategoryTreeService $categoryTreeService,
         private readonly ProductService $productService,
@@ -55,12 +57,23 @@ class AdminAiProductGeneratorController extends Controller
 
         $store = StoreSettings::current();
         $batchToken = (string) Str::uuid();
+        $provider = $this->activeProvider();
+        $isOpenAi = $provider === 'openai';
 
         return view('admin.catalog.ai-generator.index', [
             'batchToken' => $batchToken,
-            'configuredModel' => $this->openAiService->configuredModel(),
-            'configuredTimeout' => $this->openAiService->configuredTimeout(),
-            'hasApiKey' => trim((string) config('services.openai.api_key', '')) !== '',
+            'activeProvider' => $provider,
+            'providerLabel' => $isOpenAi ? 'OpenAI' : 'Google Gemini',
+            'apiKeyEnvName' => $isOpenAi ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY',
+            'configuredModel' => $isOpenAi
+                ? $this->openAiService->configuredModel()
+                : $this->geminiService->configuredModel(),
+            'configuredTimeout' => $isOpenAi
+                ? $this->openAiService->configuredTimeout()
+                : $this->geminiService->configuredTimeout(),
+            'hasApiKey' => $isOpenAi
+                ? trim((string) config('services.openai.api_key', '')) !== ''
+                : $this->geminiService->hasApiKey(),
             'categoryOptions' => $this->categoryTreeService->toCategoryOptions(),
             'womenSlugs' => AiProductSchemaRegistry::allowedCategorySlugs(AiProductSchemaRegistry::CATEGORY_WOMEN),
             'bedsheetSlugs' => AiProductSchemaRegistry::allowedCategorySlugs(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
@@ -217,7 +230,10 @@ class AdminAiProductGeneratorController extends Controller
                 }
             }
 
-            $result = $this->openAiService->generateListing(
+            $provider = $this->activeProvider();
+            $service = $provider === 'openai' ? $this->openAiService : $this->geminiService;
+
+            $result = $service->generateListing(
                 category: $category,
                 supplierDescription: (string) ($validated['supplier_description'] ?? ''),
                 optionalDetails: (array) ($validated['optional'] ?? []),
@@ -228,6 +244,7 @@ class AdminAiProductGeneratorController extends Controller
 
             return response()->json([
                 'success' => true,
+                'provider' => $provider,
                 'category' => $result['category'],
                 'model' => $result['model'],
                 'product' => $result['product'],
@@ -608,10 +625,20 @@ class AdminAiProductGeneratorController extends Controller
             }
         }
 
+        $encoded = base64_encode($rawBytes);
+
         return [
             'mime' => $mime,
-            'data_url' => 'data:' . $mime . ';base64,' . base64_encode($rawBytes),
+            'base64' => $encoded,
+            'data_url' => 'data:' . $mime . ';base64,' . $encoded,
         ];
+    }
+
+    private function activeProvider(): string
+    {
+        $provider = strtolower(trim((string) config('services.ai_generator.provider', 'gemini')));
+
+        return $provider === 'openai' ? 'openai' : 'gemini';
     }
 
     private function cleanupStaleTempBatches(): void

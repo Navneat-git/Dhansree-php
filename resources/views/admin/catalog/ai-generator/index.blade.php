@@ -11,16 +11,19 @@
         <div>
             <div class="flex flex-wrap items-center gap-2.5">
                 <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">AI Product Listing Generator</h1>
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800">
+                    Provider: {{ $providerLabel }}
+                </span>
                 <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
                     Model: {{ $configuredModel }}
                 </span>
                 @if($hasApiKey)
                     <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        <span class="size-1.5 rounded-full bg-emerald-500"></span> API Key Ready
+                        <span class="size-1.5 rounded-full bg-emerald-500"></span> {{ $apiKeyEnvName }} Ready
                     </span>
                 @else
                     <span class="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
-                        <span class="size-1.5 rounded-full bg-rose-500"></span> OPENAI_API_KEY Missing
+                        <span class="size-1.5 rounded-full bg-rose-500"></span> {{ $apiKeyEnvName }} Missing
                     </span>
                 @endif
             </div>
@@ -250,7 +253,7 @@
                             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                         </svg>
                         <span x-show="!generating">Generate Product Content</span>
-                        <span x-show="generating" x-cloak>Generating with OpenAI (<span x-text="regeneratingSection === 'all' ? 'All Sections' : regeneratingSection"></span>)...</span>
+                        <span x-show="generating" x-cloak>Generating with {{ $providerLabel }} (<span x-text="regeneratingSection === 'all' ? 'All Sections' : regeneratingSection"></span>)...</span>
                     </button>
                 </div>
             </div>
@@ -672,7 +675,7 @@ function aiProductGenerator() {
                 });
                 const data = await res.json();
                 if (!res.ok || !data.success) {
-                    this.errorMessage = data.message || 'OpenAI generation failed. Please review inputs and try again.';
+                    this.errorMessage = data.message || 'AI generation failed. Please review inputs and try again.';
                     return;
                 }
 

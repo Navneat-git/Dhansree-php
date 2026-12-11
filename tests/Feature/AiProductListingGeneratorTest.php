@@ -50,6 +50,7 @@ class AiProductListingGeneratorTest extends TestCase
         $session = AdminSessionManager::createSession($this->admin);
         $this->rawToken = $session['token'];
 
+        Config::set('services.ai_generator.provider', 'openai');
         Config::set('services.openai.api_key', 'sk-test-secret-do-not-leak-12345');
         Config::set('services.openai.model', 'gpt-6.2-sol');
         Config::set('services.openai.timeout', 120);
@@ -82,6 +83,7 @@ class AiProductListingGeneratorTest extends TestCase
         $adminRes = $this->asAdmin()->get(route('admin.ai-generator.index'));
         $adminRes->assertOk()
             ->assertSee('AI Product Listing Generator')
+            ->assertSee('Provider: OpenAI')
             ->assertSee('gpt-6.2-sol')
             ->assertDontSee('sk-test-secret-do-not-leak-12345');
     }
@@ -491,5 +493,166 @@ class AiProductListingGeneratorTest extends TestCase
         $this->assertSame('Manually Edited Cotton', $product['spec_fabric']);
         $this->assertSame('Refreshed King Bedsheet SEO Title | Dhansree', $product['seo_title']);
         $this->assertSame('Refreshed SEO description matching edited product details cleanly.', $product['seo_description']);
+    }
+
+    public function test_gemini_provider_ui_badge_hides_key_and_generates_women_clothing_with_multiple_images(): void
+    {
+        Config::set('services.ai_generator.provider', 'gemini');
+        Config::set('services.gemini.api_key', 'AQ.test-gemini-secret-never-expose');
+        Config::set('services.gemini.model', 'gemini-3.5-flash-lite');
+        Config::set('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta');
+
+        Category::firstOrCreate(
+            ['slug' => 'anarkali-kurta-sets'],
+            ['name' => 'Anarkali Kurta Sets', 'is_visible' => true]
+        );
+
+        $adminRes = $this->asAdmin()->get(route('admin.ai-generator.index'));
+        $adminRes->assertOk()
+            ->assertSee('Provider: Google Gemini')
+            ->assertSee('gemini-3.5-flash-lite')
+            ->assertSee('GEMINI_API_KEY Ready')
+            ->assertDontSee('AQ.test-gemini-secret-never-expose');
+
+        $img1 = $this->createFakeImage('gemini-front.jpg', 500, 700);
+        $img2 = $this->createFakeImage('gemini-back.jpg', 500, 700);
+
+        $stageRes = $this->asAdmin()->postJson(route('admin.ai-generator.images.store'), [
+            'batch_token' => 'test-batch-gemini-001',
+            'images' => [$img1, $img2],
+        ]);
+        $stageRes->assertOk();
+        $stagedImages = $stageRes->json('images');
+
+        $expectedProduct = [
+            'name' => 'Bandhani Printed Cotton Anarkali Kurta Set with Dupatta',
+            'slug' => 'bandhani-printed-cotton-anarkali-kurta-set',
+            'category_slug' => 'anarkali-kurta-sets',
+            'brand' => 'Dhansree',
+            'card_shape' => 'PORTRAIT',
+            'hsn_code' => '',
+            'gst_rate_bps' => '',
+            'estimated_weight_grams' => '',
+            'short_description' => 'Bandhani printed cotton Anarkali kurta with pant and matching dupatta.',
+            'description' => '<p>Bandhani printed cotton Anarkali kurta set.</p><ul><li>Includes matching pant and dupatta</li></ul>',
+            'seo_title' => 'Bandhani Cotton Anarkali Kurta Set | Dhansree',
+            'seo_description' => 'Shop Bandhani printed cotton Anarkali kurta set with dupatta at Dhansree.',
+            'color_options' => 'Rani Pink',
+            'size_options' => 'M, L, XL',
+            'spec_fabric' => 'Cotton',
+            'spec_style' => 'Anarkali Set',
+            'spec_pattern' => 'Bandhani Print',
+            'spec_neckline' => 'Round Neck',
+            'spec_sleeves' => 'Three-Quarter Sleeves',
+            'spec_bottom_type' => 'Pant',
+            'spec_dupatta' => 'Printed Dupatta',
+            'spec_color' => 'Rani Pink',
+            'spec_occasion' => 'Festive Wear',
+            'spec_wash_care' => '',
+            'spec_country_of_origin' => '',
+            'faq_1_question' => 'What pieces are included?',
+            'faq_1_answer' => 'Kurta, pant, and dupatta are included.',
+            'faq_2_question' => 'What fabric is used?',
+            'faq_2_answer' => 'Supplier details state cotton fabric.',
+            'faq_3_question' => 'Which sizes are available?',
+            'faq_3_answer' => 'Sizes M, L, and XL are available.',
+        ];
+
+        $capturedRequest = null;
+        Config::set('services.gemini.model', 'gemini-custom-env-model');
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-custom-env-model:generateContent' => function ($request) use (&$capturedRequest, $expectedProduct) {
+                $capturedRequest = $request;
+                return Http::response([
+                    'candidates' => [
+                        [
+                            'content' => [
+                                'parts' => [
+                                    ['thought' => true, 'text' => '{"ignored":"thought"}'],
+                                    ['text' => json_encode($expectedProduct, JSON_THROW_ON_ERROR)],
+                                ],
+                            ],
+                            'finishReason' => 'STOP',
+                        ],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        $genRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'women_clothing',
+            'supplier_description' => 'Cotton Bandhani Anarkali set, Rani Pink, M L XL',
+            'batch_token' => 'test-batch-gemini-001',
+            'image_order' => [$stagedImages[0]['filename'], $stagedImages[1]['filename']],
+            'optional' => [
+                'hsn_code' => '6204',
+                'gst_rate' => '5',
+                'weight_grams' => '480',
+            ],
+        ]);
+
+        $genRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('provider', 'gemini')
+            ->assertJsonPath('category', 'women_clothing')
+            ->assertJsonPath('model', 'gemini-custom-env-model');
+
+        $product = $genRes->json('product');
+        $this->assertCount(31, $product);
+        $this->assertSame('6204', $product['hsn_code']);
+        $this->assertSame('500', $product['gst_rate_bps']);
+        $this->assertSame('480', $product['estimated_weight_grams']);
+
+        $this->assertNotNull($capturedRequest);
+        $this->assertSame(['AQ.test-gemini-secret-never-expose'], $capturedRequest->header('x-goog-api-key'));
+        $payload = $capturedRequest->data();
+        $this->assertSame('application/json', $payload['generationConfig']['responseMimeType']);
+        $this->assertFalse($payload['generationConfig']['responseJsonSchema']['additionalProperties']);
+        $userParts = $payload['contents'][0]['parts'];
+        $inlineImages = array_values(array_filter($userParts, fn($p) => isset($p['inlineData'])));
+        $this->assertCount(2, $inlineImages);
+
+        File::deleteDirectory(storage_path("app/ai-generator-tmp/{$this->admin->id}/test-batch-gemini-001"));
+    }
+
+    public function test_gemini_error_handling_quota_high_demand_safety_and_max_tokens(): void
+    {
+        Config::set('services.ai_generator.provider', 'gemini');
+        Config::set('services.gemini.api_key', 'AQ.test-gemini-secret');
+        Config::set('services.gemini.model', 'gemini-3.5-flash-lite');
+        Config::set('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta');
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent' => Http::sequence()
+                ->push(['error' => ['code' => 429, 'status' => 'RESOURCE_EXHAUSTED', 'message' => 'Free tier quota exceeded']], 429)
+                ->push(['error' => ['code' => 503, 'status' => 'UNAVAILABLE', 'message' => 'High demand']], 503)
+                ->push(['candidates' => [['finishReason' => 'SAFETY', 'content' => ['parts' => []]]]], 200)
+                ->push(['candidates' => [['finishReason' => 'MAX_TOKENS', 'content' => ['parts' => [['text' => '{"name":"partial']]]]]], 200),
+        ]);
+
+        $quotaRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Cotton bedsheet',
+        ]);
+        $quotaRes->assertStatus(502)->assertJsonPath('success', false)->assertSee('quota', false);
+
+        $demandRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Cotton bedsheet',
+        ]);
+        $demandRes->assertStatus(502)->assertJsonPath('success', false)->assertSee('high demand', false);
+
+        $safetyRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Cotton bedsheet',
+        ]);
+        $safetyRes->assertStatus(502)->assertJsonPath('success', false)->assertSee('declined', false);
+
+        $incompleteRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Cotton bedsheet',
+        ]);
+        $incompleteRes->assertStatus(502)->assertJsonPath('success', false)->assertSee('incomplete', false);
     }
 }

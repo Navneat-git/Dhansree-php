@@ -282,6 +282,143 @@ PROMPT;
     }
 
     /**
+     * Build the provider-agnostic user prompt text for full or section-specific listing generation.
+     *
+     * @param array<string, mixed> $optionalDetails
+     * @param array<string, mixed> $existingDraft
+     */
+    public static function buildUserPromptText(
+        string $category,
+        string $supplierDescription,
+        array $optionalDetails = [],
+        int $imageCount = 0,
+        string $targetSection = 'all',
+        array $existingDraft = []
+    ): string {
+        $label = self::categoryLabel($category);
+        $optionalLines = [];
+
+        $optionalMap = [
+            'selling_price' => 'Selling Price (INR, reference only — do not invent if omitted)',
+            'mrp' => 'MRP (INR, reference only)',
+            'colours' => 'Available Colours / Designs',
+            'sizes' => 'Available Sizes',
+            'weight_grams' => 'Weight in grams (use for estimated_weight_grams)',
+            'hsn_code' => 'HSN Code (use for hsn_code)',
+            'gst_rate' => 'GST Rate (percentage or bps; store in gst_rate_bps e.g. 5% -> 500)',
+            'category_slug' => 'Preferred Category Slug',
+            'sku' => 'Product SKU (reference only; do not embed unnecessary code clutter in name)',
+        ];
+
+        foreach ($optionalMap as $key => $title) {
+            $val = trim((string) ($optionalDetails[$key] ?? ''));
+            if ($val !== '') {
+                $optionalLines[] = "- {$title}: {$val}";
+            }
+        }
+
+        $optionalBlock = !empty($optionalLines)
+            ? implode("\n", $optionalLines)
+            : 'None provided.';
+
+        $textPrompt = "Main Product Category: {$label}\n\n"
+            . "Supplier Product Description:\n"
+            . ($supplierDescription !== '' ? $supplierDescription : '(No text description supplied — rely strictly on visible visual attributes in the uploaded images and leave non-visible details as "".)')
+            . "\n\nOptional Admin Details:\n{$optionalBlock}\n";
+
+        if ($imageCount > 0) {
+            $textPrompt .= "\nUploaded Product Images Count: {$imageCount} (Image 1 is the primary product image).\n";
+        }
+
+        if ($targetSection !== 'all' && !empty($existingDraft)) {
+            $groups = self::sectionGroups($category);
+            $sectionFields = $groups[$targetSection]['fields'] ?? [];
+            $textPrompt .= "\nSection to Regenerate: {$targetSection} (" . implode(', ', $sectionFields) . ")\n";
+            $textPrompt .= "Current Edited Draft Context (preserve verified values in untouched fields):\n"
+                . json_encode($existingDraft, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+
+        return $textPrompt;
+    }
+
+    /**
+     * Preserve explicit optional inputs entered by the admin (HSN, GST, weight, category slug, colours, sizes).
+     *
+     * @param array<string, string> $product
+     * @param array<string, mixed> $optionalDetails
+     * @return array<string, string>
+     */
+    public static function applyExplicitOptionalOverrides(string $category, array $product, array $optionalDetails): array
+    {
+        $cat = self::normalizeCategory($category);
+
+        $optCat = trim((string) ($optionalDetails['category_slug'] ?? ''));
+        if ($optCat !== '') {
+            $product['category_slug'] = self::normalizeSlug($optCat);
+        }
+
+        $optHsn = preg_replace('/[^\d]/', '', trim((string) ($optionalDetails['hsn_code'] ?? ''))) ?? '';
+        if ($optHsn !== '') {
+            $product['hsn_code'] = mb_substr($optHsn, 0, 8);
+        }
+
+        $optGstRaw = trim((string) ($optionalDetails['gst_rate'] ?? ''));
+        if ($optGstRaw !== '' && is_numeric(str_replace('%', '', $optGstRaw))) {
+            $num = (float) str_replace('%', '', $optGstRaw);
+            $bps = $num > 0 && $num < 100 ? (int) round($num * 100) : (int) round($num);
+            $product['gst_rate_bps'] = (string) $bps;
+        }
+
+        $optWeight = preg_replace('/[^\d]/', '', trim((string) ($optionalDetails['weight_grams'] ?? ''))) ?? '';
+        if ($optWeight !== '') {
+            $product['estimated_weight_grams'] = $optWeight;
+        }
+
+        $optColours = trim((string) ($optionalDetails['colours'] ?? ''));
+        if ($optColours !== '') {
+            $targetColKey = $cat === self::CATEGORY_WOMEN ? 'color_options' : 'design_options';
+            if (($product[$targetColKey] ?? '') === '') {
+                $product[$targetColKey] = $optColours;
+            }
+        }
+
+        $optSizes = trim((string) ($optionalDetails['sizes'] ?? ''));
+        if ($optSizes !== '' && ($product['size_options'] ?? '') === '') {
+            $product['size_options'] = $optSizes;
+        }
+
+        return $product;
+    }
+
+    /**
+     * When regenerating one section, replace ONLY that section's fields onto the admin's current edited draft.
+     *
+     * @param array<string, mixed> $existingDraft
+     * @param array<string, string> $freshProduct
+     * @return array<string, string>
+     */
+    public static function mergeRegeneratedSection(string $category, array $existingDraft, array $freshProduct, string $targetSection): array
+    {
+        $groups = self::sectionGroups($category);
+        if (!isset($groups[$targetSection])) {
+            return $freshProduct;
+        }
+
+        $merged = self::validateAndNormalizeProduct(
+            $category,
+            array_merge($freshProduct, array_intersect_key($existingDraft, array_flip(self::csvHeaders($category))))
+        );
+
+        foreach ($groups[$targetSection]['fields'] as $field) {
+            if (array_key_exists($field, $freshProduct)) {
+                $merged[$field] = $freshProduct[$field];
+            }
+        }
+
+        return $merged;
+    }
+
+    /**
      * Validate and normalize an AI-generated or edited product array against the strict category schema.
      * Ensures exact ordered keys, strict strings, sanitized HTML description, and preserves empty numerics.
      *

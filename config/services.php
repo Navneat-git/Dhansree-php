@@ -68,4 +68,15 @@ return [
         'responses_url' => env('OPENAI_RESPONSES_URL', 'https://api.openai.com/v1/responses'),
     ],
 
+    'ai_generator' => [
+        'provider' => env('AI_LISTING_PROVIDER', 'gemini'),
+    ],
+
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY', ''),
+        'model' => env('GEMINI_MODEL', 'gemini-3.5-flash-lite'),
+        'timeout' => (int) env('GEMINI_TIMEOUT', 120),
+        'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
+    ],
+
 ];
