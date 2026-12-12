@@ -327,10 +327,45 @@
                                class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
                     </div>
 
-                    <div class="sm:col-span-2">
-                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Full Description</label>
-                        <textarea name="description" rows="5"
-                                  class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">{{ old('description', $product->description) }}</textarea>
+                    @include('admin.catalog.partials.rich-description-helpers')
+                    <div class="sm:col-span-2"
+                         x-data="{
+                             editorEl: null,
+                             init() {
+                                 this.editorEl = this.$refs.richEditDesc;
+                                 const raw = this.$refs.hiddenDesc.value || '';
+                                 this.editorEl.innerHTML = window.DhansreeRichEditor.normalizeHtml(raw);
+                             },
+                             sync() {
+                                 this.$refs.hiddenDesc.value = window.DhansreeRichEditor.normalizeHtml(this.editorEl.innerHTML);
+                             },
+                             cmd(c) {
+                                 window.DhansreeRichEditor.applyCommand(this.editorEl, c, (val) => {
+                                     this.$refs.hiddenDesc.value = val;
+                                 });
+                             }
+                         }">
+                        <div class="flex items-center justify-between gap-2 mb-1.5">
+                            <label class="block text-xs font-semibold text-slate-700">Full Description</label>
+                            <span class="text-[11px] text-slate-400">Visual editor &mdash; bold &amp; bullets display on website</span>
+                        </div>
+                        <div class="rounded-lg border border-slate-300 bg-white overflow-hidden focus-within:border-amber-500 focus-within:ring-1 focus-within:ring-amber-500 shadow-2xs">
+                            <div class="flex flex-wrap items-center gap-1 px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 text-xs">
+                                <button type="button" @mousedown.prevent="cmd('bold')" class="px-2 py-1 rounded hover:bg-slate-200 font-bold text-slate-800" title="Bold">B</button>
+                                <button type="button" @mousedown.prevent="cmd('italic')" class="px-2 py-1 rounded hover:bg-slate-200 italic font-serif text-slate-800" title="Italic">I</button>
+                                <span class="w-px h-4 bg-slate-300 mx-0.5"></span>
+                                <button type="button" @mousedown.prevent="cmd('insertUnorderedList')" class="px-2 py-1 rounded hover:bg-slate-200 font-medium text-slate-700" title="Bullet List">&bull; List</button>
+                                <button type="button" @mousedown.prevent="cmd('insertOrderedList')" class="px-2 py-1 rounded hover:bg-slate-200 font-medium text-slate-700" title="Numbered List">1. List</button>
+                                <span class="w-px h-4 bg-slate-300 mx-0.5"></span>
+                                <button type="button" @mousedown.prevent="cmd('clearFormat')" class="px-2 py-1 rounded hover:bg-slate-200 text-[11px] text-slate-500" title="Clear Formatting">Clear</button>
+                            </div>
+                            <div x-ref="richEditDesc"
+                                 contenteditable="true"
+                                 @input="sync()"
+                                 @blur="sync()"
+                                 class="min-h-[140px] max-h-[340px] overflow-y-auto px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none leading-relaxed [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_strong]:font-bold [&_em]:italic"></div>
+                        </div>
+                        <textarea x-ref="hiddenDesc" name="description" class="hidden">{{ old('description', $product->description) }}</textarea>
                     </div>
                 </div>
             </div>

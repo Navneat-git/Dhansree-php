@@ -299,6 +299,7 @@ Route::prefix('admin')->group(function () {
                 Route::get('/', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'index'])->name('index');
                 Route::get('/images/{batchToken}/{filename}', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'previewStagedImage'])->name('images.show');
                 Route::post('/export-csv', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'exportCsv'])->name('export-csv');
+                Route::get('/learning-examples', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'listLearningExamples'])->name('learning.index');
             });
 
             Route::middleware('admin.permission:PRODUCT_CREATE')->group(function () {
@@ -306,6 +307,9 @@ Route::prefix('admin')->group(function () {
                 Route::delete('/images/{batchToken}/{filename}', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'deleteStagedImage'])->name('images.destroy');
                 Route::post('/generate', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'generate'])->name('generate');
                 Route::post('/save-draft', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'saveDraft'])->name('save-draft');
+                Route::post('/learning-examples', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'storeLearningExample'])->name('learning.store');
+                Route::post('/learning-examples/{example}/toggle-pin', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'togglePinLearningExample'])->name('learning.toggle-pin');
+                Route::delete('/learning-examples/{example}', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'deleteLearningExample'])->name('learning.destroy');
             });
         });
 

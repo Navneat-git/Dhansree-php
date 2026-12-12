@@ -6,12 +6,14 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\ProductStatus;
 use App\Http\Controllers\Controller;
+use App\Models\AiListingLearningExample;
 use App\Models\Category;
 use App\Models\FaqEntry;
 use App\Models\Product;
 use App\Models\ProductContent;
 use App\Models\ProductVariant;
 use App\Models\StoreSettings;
+use App\Services\Catalog\AiProductLearningService;
 use App\Services\Catalog\AiProductSchemaRegistry;
 use App\Services\Catalog\CategoryTreeService;
 use App\Services\Catalog\GeminiProductListingService;
@@ -42,6 +44,7 @@ class AdminAiProductGeneratorController extends Controller
     public function __construct(
         private readonly GeminiProductListingService $geminiService,
         private readonly OpenAiProductListingService $openAiService,
+        private readonly AiProductLearningService $learningService,
         private readonly CategoryTreeService $categoryTreeService,
         private readonly ProductService $productService,
         private readonly ProductVariantService $variantService,
@@ -82,6 +85,8 @@ class AdminAiProductGeneratorController extends Controller
             'womenHeaders' => AiProductSchemaRegistry::csvHeaders(AiProductSchemaRegistry::CATEGORY_WOMEN),
             'bedsheetHeaders' => AiProductSchemaRegistry::csvHeaders(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
             'defaultGstRateBps' => $store->default_gst_rate_bps ?? 500,
+            'learningCounts' => $this->learningService->countsByCategory(),
+            'learningExamples' => $this->learningService->listExamplesForAdmin(),
         ]);
     }
 
@@ -253,6 +258,7 @@ class AdminAiProductGeneratorController extends Controller
                 'provider' => $provider,
                 'category' => $result['category'],
                 'model' => $result['model'],
+                'learned_examples_count' => $result['learned_examples_count'] ?? 0,
                 'product' => $result['product'],
             ]);
         } catch (InvalidArgumentException $e) {
@@ -316,6 +322,9 @@ class AdminAiProductGeneratorController extends Controller
         $validated = $request->validate([
             'category' => ['required', 'string'],
             'product' => ['required', 'array'],
+            'initial_product' => ['nullable', 'array'],
+            'supplier_description' => ['nullable', 'string', 'max:15000'],
+            'learn_from_edits' => ['nullable', 'boolean'],
             'optional' => ['nullable', 'array'],
             'optional.selling_price' => ['nullable', 'numeric', 'min:0'],
             'optional.mrp' => ['nullable', 'numeric', 'min:0'],
@@ -371,7 +380,7 @@ class AdminAiProductGeneratorController extends Controller
                     'gst_rate_bps' => $normalized['gst_rate_bps'] !== '' ? (int) $normalized['gst_rate_bps'] : null,
                     'brand' => $normalized['brand'] !== '' ? $normalized['brand'] : 'Dhansree',
                     'short_description' => $normalized['short_description'],
-                    'description' => AiProductSchemaRegistry::descriptionForStoreDatabase($normalized['description']),
+                    'description' => AiProductSchemaRegistry::sanitizeDescriptionHtml($normalized['description']),
                     'seo_title' => $normalized['seo_title'] !== '' ? $normalized['seo_title'] : null,
                     'seo_description' => $normalized['seo_description'] !== '' ? $normalized['seo_description'] : null,
                 ], $adminId ?: null, $request);
@@ -472,10 +481,25 @@ class AdminAiProductGeneratorController extends Controller
                 }
             }
 
+            if ($request->boolean('learn_from_edits', true)) {
+                $this->learningService->recordApprovedExample(
+                    category: $category,
+                    approvedProduct: $normalized,
+                    initialAiProduct: is_array($validated['initial_product'] ?? null) ? $validated['initial_product'] : null,
+                    supplierDescription: (string) ($validated['supplier_description'] ?? ''),
+                    optionalContext: $optional,
+                    productId: $product->id,
+                    adminUserId: $adminId ?: null,
+                    isPinned: false,
+                );
+            }
+
             return response()->json([
                 'success' => true,
                 'product_id' => $product->id,
                 'edit_url' => route('admin.products.edit', $product),
+                'learning_counts' => $this->learningService->countsByCategory(),
+                'learning_examples' => $this->learningService->listExamplesForAdmin(),
                 'message' => "Draft product '{$product->name}' created! Review images and pricing before publishing.",
             ]);
         } catch (Throwable $e) {
@@ -486,6 +510,103 @@ class AdminAiProductGeneratorController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         }
+    }
+
+    /**
+     * Return stored learning examples and counts per category.
+     */
+    public function listLearningExamples(Request $request): JsonResponse
+    {
+        $category = $request->query('category');
+        $cleanCategory = is_string($category) && trim($category) !== ''
+            ? AiProductSchemaRegistry::normalizeCategory($category)
+            : null;
+
+        return response()->json([
+            'success' => true,
+            'counts' => $this->learningService->countsByCategory(),
+            'examples' => $this->learningService->listExamplesForAdmin($cleanCategory),
+        ]);
+    }
+
+    /**
+     * Save admin-reviewed/edited product listing directly into AI learning memory.
+     */
+    public function storeLearningExample(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'category' => ['required', 'string'],
+            'product' => ['required', 'array'],
+            'initial_product' => ['nullable', 'array'],
+            'supplier_description' => ['nullable', 'string', 'max:15000'],
+            'optional' => ['nullable', 'array'],
+            'product_id' => ['nullable', 'integer', 'exists:products,id'],
+            'is_pinned' => ['nullable', 'boolean'],
+        ]);
+
+        $adminUser = $request->attributes->get('admin_user');
+        $adminId = (int) ($adminUser?->id ?? auth('admin')->id());
+
+        try {
+            $example = $this->learningService->recordApprovedExample(
+                category: $validated['category'],
+                approvedProduct: $validated['product'],
+                initialAiProduct: is_array($validated['initial_product'] ?? null) ? $validated['initial_product'] : null,
+                supplierDescription: (string) ($validated['supplier_description'] ?? ''),
+                optionalContext: (array) ($validated['optional'] ?? []),
+                productId: isset($validated['product_id']) ? (int) $validated['product_id'] : null,
+                adminUserId: $adminId ?: null,
+                isPinned: (bool) ($validated['is_pinned'] ?? false),
+            );
+
+            $editedCount = count((array) ($example->edited_fields_summary['edited_fields'] ?? []));
+            $msg = $editedCount > 0
+                ? "Saved to Gemini learning memory! Learned from {$editedCount} updated field(s) for future products."
+                : 'Saved approved listing example to Gemini learning memory for future products.';
+
+            return response()->json([
+                'success' => true,
+                'example_id' => $example->id,
+                'counts' => $this->learningService->countsByCategory(),
+                'examples' => $this->learningService->listExamplesForAdmin(),
+                'message' => $msg,
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Pin or unpin a gold-standard learning example so it stays prioritized in prompts.
+     */
+    public function togglePinLearningExample(AiListingLearningExample $example): JsonResponse
+    {
+        $example->update(['is_pinned' => !$example->is_pinned]);
+
+        return response()->json([
+            'success' => true,
+            'is_pinned' => (bool) $example->is_pinned,
+            'counts' => $this->learningService->countsByCategory(),
+            'examples' => $this->learningService->listExamplesForAdmin(),
+        ]);
+    }
+
+    /**
+     * Remove a learned example from memory.
+     */
+    public function deleteLearningExample(AiListingLearningExample $example): JsonResponse
+    {
+        $example->delete();
+
+        return response()->json([
+            'success' => true,
+            'counts' => $this->learningService->countsByCategory(),
+            'examples' => $this->learningService->listExamplesForAdmin(),
+            'message' => 'Removed example from AI learning memory.',
+        ]);
     }
 
     private function resolveStoreCategory(string $mainCategory, string $preferredSlug): ?Category

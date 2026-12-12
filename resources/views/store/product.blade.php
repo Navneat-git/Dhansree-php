@@ -1264,8 +1264,9 @@
                         <span>Product Description</span>
                         <span x-text="activeTab === 'description' ? '−' : '+'" class="text-base text-gold-600 font-bold"></span>
                     </button>
-                    <div x-show="activeTab === 'description'" class="p-4 pt-0 text-rich-black/75 leading-relaxed prose prose-sm max-w-none">
-                        {!! nl2br(e($product->description)) !!}
+                    <div x-show="activeTab === 'description'"
+                         class="p-4 pt-0 text-rich-black/75 leading-relaxed max-w-none [&_p]:mb-2.5 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-2.5 [&_li]:my-1 [&_strong]:font-bold [&_strong]:text-rich-black [&_b]:font-bold [&_b]:text-rich-black [&_em]:italic [&_i]:italic">
+                        {!! \App\Services\Catalog\AiProductSchemaRegistry::renderSafeDescriptionForStorefront($product->description) !!}
                     </div>
                 </div>
 

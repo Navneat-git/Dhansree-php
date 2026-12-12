@@ -18,6 +18,15 @@ use RuntimeException;
  */
 class GeminiProductListingService
 {
+    public function __construct(
+        private readonly ?AiProductLearningService $learningService = null,
+    ) {}
+
+    private function learning(): AiProductLearningService
+    {
+        return $this->learningService ?? app(AiProductLearningService::class);
+    }
+
     public function configuredModel(): string
     {
         $model = trim((string) config('services.gemini.model', 'gemini-3.5-flash-lite'));
@@ -82,7 +91,7 @@ class GeminiProductListingService
      * @param array<string, mixed> $optionalDetails
      * @param array<int, array{mime: string, data_url: string, base64?: string, label?: string}> $imageInputs
      * @param array<string, mixed> $existingDraft
-     * @return array{category: string, model: string, product: array<string, string>}
+     * @return array{category: string, model: string, learned_examples_count: int, product: array<string, string>}
      */
     public function generateListing(
         string $category,
@@ -106,6 +115,9 @@ class GeminiProductListingService
         $timeout = $this->configuredTimeout();
         $candidateModels = array_merge([$this->configuredModel()], $this->configuredFallbackModels());
 
+        $learnedExamples = $this->learning()->examplesForPrompt($cat);
+        $learningContext = $this->learning()->buildLearningContextBlock($cat);
+
         $systemPrompt = AiProductSchemaRegistry::buildSystemPrompt($cat, $targetSection);
         $userParts = $this->buildUserParts(
             $cat,
@@ -113,7 +125,8 @@ class GeminiProductListingService
             $optionalDetails,
             $imageInputs,
             $targetSection,
-            $existingDraft
+            $existingDraft,
+            $learningContext
         );
 
         $payload = [
@@ -176,6 +189,7 @@ class GeminiProductListingService
         return [
             'category' => $cat,
             'model' => $usedModel,
+            'learned_examples_count' => $learnedExamples->count(),
             'product' => $parsed,
         ];
     }
@@ -288,7 +302,8 @@ class GeminiProductListingService
         array $optionalDetails,
         array $imageInputs,
         string $targetSection,
-        array $existingDraft
+        array $existingDraft,
+        string $learningContext = ''
     ): array {
         $textPrompt = AiProductSchemaRegistry::buildUserPromptText(
             $category,
@@ -296,7 +311,8 @@ class GeminiProductListingService
             $optionalDetails,
             count($imageInputs),
             $targetSection,
-            $existingDraft
+            $existingDraft,
+            $learningContext
         );
 
         $parts = [

@@ -26,9 +26,15 @@
                         <span class="size-1.5 rounded-full bg-rose-500"></span> {{ $apiKeyEnvName }} Missing
                     </span>
                 @endif
+                <button type="button"
+                        @click="showMemoryPanel = !showMemoryPanel"
+                        class="inline-flex items-center gap-1.5 rounded-full bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2.5 py-0.5 text-[11px] font-bold text-purple-800 transition-colors cursor-pointer">
+                    <span class="size-1.5 rounded-full bg-purple-600"></span>
+                    <span>Learning Memory: <span x-text="activeLearningCount()"></span> (<span x-text="category === 'women_clothing' ? 'Women' : 'Bedsheets'"></span>)</span>
+                </button>
             </div>
             <p class="text-xs sm:text-sm text-slate-500 mt-1">
-                Upload product photos and supplier notes to generate strict Dhansree CSV-ready listings, preview/edit every field, export CSV, or save directly as a Draft product.
+                Upload product photos and supplier notes to generate strict Dhansree CSV-ready listings, edit visually without raw HTML tags, teach Gemini from your edits, or save directly as a Draft product.
             </p>
         </div>
 
@@ -46,6 +52,56 @@
                 Products List
             </a>
         </div>
+    </div>
+
+    <!-- Collapsible Gemini Learning Memory Panel -->
+    <div x-show="showMemoryPanel" x-cloak class="rounded-xl border border-purple-200 bg-white p-5 shadow-xs space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-purple-100 pb-2.5">
+            <div>
+                <h2 class="text-sm font-bold text-slate-900">Gemini Style &amp; Learning Memory (<span x-text="category === 'women_clothing' ? 'Women Clothing' : 'Bedsheets'"></span>)</h2>
+                <p class="text-xs text-slate-500">Whenever you edit a generated title, description, or other fields and save (as Draft or Learning Example), Gemini learns your preferred tone, title pattern, and formatting for future products.</p>
+            </div>
+            <button type="button" @click="showMemoryPanel = false" class="text-xs font-semibold text-slate-500 hover:text-slate-800">Close &times;</button>
+        </div>
+
+        <template x-if="filteredLearningExamples().length === 0">
+            <p class="text-xs text-slate-500 py-3">No saved learning examples for this category yet. Generate a listing, customize the title/description or any field, and click <strong>Learn from My Edits</strong> or <strong>Save as Draft Product</strong>.</p>
+        </template>
+
+        <template x-if="filteredLearningExamples().length > 0">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1">
+                <template x-for="ex in filteredLearningExamples()" :key="ex.id">
+                    <div class="rounded-lg border p-3 text-xs space-y-1.5"
+                         :class="ex.is_pinned ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200 bg-slate-50/50'">
+                        <div class="flex items-start justify-between gap-2">
+                            <p class="font-bold text-slate-900 leading-snug" x-text="ex.product_title"></p>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <button type="button"
+                                        @click="togglePinExample(ex.id)"
+                                        class="px-2 py-0.5 rounded border text-[10px] font-bold"
+                                        :class="ex.is_pinned ? 'border-amber-300 bg-amber-100 text-amber-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'">
+                                    <span x-text="ex.is_pinned ? 'Pinned' : 'Pin'"></span>
+                                </button>
+                                <button type="button"
+                                        @click="deleteLearningExample(ex.id)"
+                                        class="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold" title="Remove">
+                                    &times;
+                                </button>
+                            </div>
+                        </div>
+                        <p x-show="ex.supplier_snippet" class="text-[11px] text-slate-500 truncate" x-text="'Input: ' + ex.supplier_snippet"></p>
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[10px]">
+                            <span x-show="ex.edited_fields && ex.edited_fields.length > 0"
+                                  class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 font-semibold"
+                                  x-text="'Learned edits: ' + ex.edited_fields.slice(0, 4).join(', ') + (ex.edited_fields.length > 4 ? ' +' + (ex.edited_fields.length - 4) : '')"></span>
+                            <span x-show="!ex.edited_fields || ex.edited_fields.length === 0"
+                                  class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Approved Style</span>
+                            <span class="text-slate-400" x-text="ex.updated_at_human"></span>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </template>
     </div>
 
     <!-- Status / Error Alert -->
@@ -283,55 +339,77 @@
             <template x-if="hasGenerated">
                 <div class="space-y-5">
 
-                    <!-- Toolbar: Tabs + Export CSV + Save Draft -->
-                    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
-                        <div class="inline-flex rounded-lg bg-slate-100 p-1 gap-1">
-                            <button type="button" @click="viewTab = 'edit'"
-                                    :class="viewTab === 'edit' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
-                                    class="px-3 py-1.5 rounded-md text-xs font-bold transition-all">
-                                Edit Fields
-                            </button>
-                            <button type="button" @click="viewTab = 'preview'"
-                                    :class="viewTab === 'preview' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
-                                    class="px-3 py-1.5 rounded-md text-xs font-bold transition-all">
-                                Live Preview
-                            </button>
-                            <button type="button" @click="viewTab = 'json'"
-                                    :class="viewTab === 'json' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
-                                    class="px-3 py-1.5 rounded-md text-xs font-bold transition-all">
-                                JSON Output
-                            </button>
+                    <!-- Toolbar: Tabs + Learn + Export CSV + Save Draft -->
+                    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div class="inline-flex rounded-lg bg-slate-100 p-1 gap-1">
+                                <button type="button" @click="viewTab = 'edit'; $nextTick(() => syncRichEditor(true))"
+                                        :class="viewTab === 'edit' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+                                        class="px-3 py-1.5 rounded-md text-xs font-bold transition-all">
+                                    Edit Fields
+                                </button>
+                                <button type="button" @click="viewTab = 'preview'"
+                                        :class="viewTab === 'preview' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+                                        class="px-3 py-1.5 rounded-md text-xs font-bold transition-all">
+                                    Live Preview
+                                </button>
+                                <button type="button" @click="viewTab = 'json'"
+                                        :class="viewTab === 'json' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'"
+                                        class="px-3 py-1.5 rounded-md text-xs font-bold transition-all">
+                                    JSON Output
+                                </button>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span x-show="editedFields().length > 0" x-cloak
+                                      class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-purple-50 border border-purple-200 text-[11px] font-bold text-purple-800"
+                                      x-text="'Customized ' + editedFields().length + ' field(s)'"></span>
+
+                                <button type="button"
+                                        @click="generate('all')"
+                                        :disabled="generating"
+                                        class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-50">
+                                    Regenerate All
+                                </button>
+
+                                <button type="button"
+                                        @click="saveLearningExample()"
+                                        :disabled="savingExample || generating"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-purple-300 bg-purple-50 hover:bg-purple-100 disabled:opacity-60 text-purple-900 text-xs font-bold">
+                                    <span x-show="!savingExample">Learn from My Edits</span>
+                                    <span x-show="savingExample" x-cloak>Saving Memory...</span>
+                                </button>
+
+                                <button type="button"
+                                        x-show="generatedCategory === 'women_clothing'"
+                                        @click="exportCsv('women_clothing')"
+                                        class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-bold text-blue-800">
+                                    Download Women Clothing CSV
+                                </button>
+
+                                <button type="button"
+                                        x-show="generatedCategory === 'bedsheets'"
+                                        @click="exportCsv('bedsheets')"
+                                        class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-bold text-blue-800">
+                                    Download Bedsheets CSV
+                                </button>
+
+                                <button type="button"
+                                        @click="saveDraft()"
+                                        :disabled="savingDraft || generating"
+                                        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs">
+                                    <span x-show="!savingDraft">Save as Draft Product</span>
+                                    <span x-show="savingDraft" x-cloak>Saving Draft...</span>
+                                </button>
+                            </div>
                         </div>
 
-                        <div class="flex flex-wrap items-center gap-2">
-                            <button type="button"
-                                    @click="generate('all')"
-                                    :disabled="generating"
-                                    class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-50">
-                                Regenerate All
-                            </button>
-
-                            <button type="button"
-                                    x-show="generatedCategory === 'women_clothing'"
-                                    @click="exportCsv('women_clothing')"
-                                    class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-bold text-blue-800">
-                                Download Women Clothing CSV
-                            </button>
-
-                            <button type="button"
-                                    x-show="generatedCategory === 'bedsheets'"
-                                    @click="exportCsv('bedsheets')"
-                                    class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-bold text-blue-800">
-                                Download Bedsheets CSV
-                            </button>
-
-                            <button type="button"
-                                    @click="saveDraft()"
-                                    :disabled="savingDraft || generating"
-                                    class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs">
-                                <span x-show="!savingDraft">Save as Draft Product</span>
-                                <span x-show="savingDraft" x-cloak>Saving Draft...</span>
-                            </button>
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-600">
+                            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                                <input type="checkbox" x-model="learnFromEdits" class="rounded border-slate-300 text-purple-600 focus:ring-purple-500">
+                                <span>Automatically teach Gemini from my edited Title, Description &amp; fields when saving Draft</span>
+                            </label>
+                            <span class="text-slate-400">Edits saved here automatically improve future generations in this category.</span>
                         </div>
                     </div>
 
@@ -357,9 +435,33 @@
                                                 <span class="text-[10px] font-mono text-slate-400" x-text="fieldKey"></span>
                                             </div>
 
-                                            <template x-if="fieldKey === 'description' || fieldKey.endsWith('_answer')">
+                                            <!-- Visual Rich Text Editor for Description (no raw HTML tags shown) -->
+                                            <template x-if="fieldKey === 'description'">
+                                                <div class="rounded-lg border border-slate-300 bg-white overflow-hidden focus-within:border-amber-500 focus-within:ring-1 focus-within:ring-amber-500">
+                                                    <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 text-xs">
+                                                        <div class="flex flex-wrap items-center gap-1">
+                                                            <button type="button" @mousedown.prevent="execDescCmd('bold')" class="px-2 py-1 rounded hover:bg-slate-200 font-bold text-slate-800" title="Bold selected text">B</button>
+                                                            <button type="button" @mousedown.prevent="execDescCmd('italic')" class="px-2 py-1 rounded hover:bg-slate-200 italic font-serif text-slate-800" title="Italic selected text">I</button>
+                                                            <span class="w-px h-4 bg-slate-300 mx-0.5"></span>
+                                                            <button type="button" @mousedown.prevent="execDescCmd('insertUnorderedList')" class="px-2 py-1 rounded hover:bg-slate-200 font-medium text-slate-700" title="Bullet list">&bull; List</button>
+                                                            <button type="button" @mousedown.prevent="execDescCmd('insertOrderedList')" class="px-2 py-1 rounded hover:bg-slate-200 font-medium text-slate-700" title="Numbered list">1. List</button>
+                                                            <span class="w-px h-4 bg-slate-300 mx-0.5"></span>
+                                                            <button type="button" @mousedown.prevent="execDescCmd('clearFormat')" class="px-2 py-1 rounded hover:bg-slate-200 text-[11px] text-slate-500" title="Clear formatting">Clear</button>
+                                                        </div>
+                                                        <span class="text-[10px] text-slate-400">Select text &amp; click B to bold on site</span>
+                                                    </div>
+                                                    <div x-ref="richDescEditor"
+                                                         x-init="$nextTick(() => syncRichEditor(true))"
+                                                         contenteditable="true"
+                                                         @input="onRichEditorInput($event)"
+                                                         @blur="syncRichEditor(true)"
+                                                         class="min-h-[170px] max-h-[380px] overflow-y-auto px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none leading-relaxed [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_strong]:font-bold [&_b]:font-bold [&_em]:italic [&_i]:italic"></div>
+                                                </div>
+                                            </template>
+
+                                            <template x-if="fieldKey.endsWith('_answer')">
                                                 <textarea x-model="product[fieldKey]"
-                                                          :rows="fieldKey === 'description' ? 7 : 2"
+                                                          rows="2"
                                                           class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs sm:text-sm text-slate-900 focus:outline-none focus:border-amber-500"></textarea>
                                             </template>
 
@@ -467,6 +569,7 @@
     </form>
 </div>
 
+@include('admin.catalog.partials.rich-description-helpers')
 <script>
 function aiProductGenerator() {
     const womenSections = @js($womenSections);
@@ -497,11 +600,17 @@ function aiProductGenerator() {
         generating: false,
         regeneratingSection: 'all',
         savingDraft: false,
+        savingExample: false,
+        learnFromEdits: true,
+        showMemoryPanel: false,
+        learningCounts: @js($learningCounts ?? ['women_clothing' => 0, 'bedsheets' => 0]),
+        learningExamples: @js($learningExamples ?? []),
         hasGenerated: false,
         viewTab: 'edit',
         errorMessage: '',
         statusMessage: '',
         product: {},
+        initialAiProduct: null,
 
         csrfToken() {
             return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -517,6 +626,25 @@ function aiProductGenerator() {
 
         activeHeaderCount() {
             return this.generatedCategory === 'women_clothing' ? womenHeaders.length : bedsheetHeaders.length;
+        },
+
+        activeLearningCount() {
+            return Number(this.learningCounts?.[this.category] ?? 0);
+        },
+
+        filteredLearningExamples() {
+            return (this.learningExamples || []).filter((ex) => ex.category === this.category);
+        },
+
+        editedFields() {
+            if (!this.initialAiProduct || !this.product) return [];
+            const changed = [];
+            Object.keys(this.product).forEach((k) => {
+                const a = String(this.initialAiProduct[k] ?? '').trim();
+                const b = String(this.product[k] ?? '').trim();
+                if (a !== b) changed.push(k);
+            });
+            return changed;
         },
 
         onCategoryChange() {
@@ -536,23 +664,32 @@ function aiProductGenerator() {
         },
 
         safePreviewHtml(raw) {
-            if (!raw) return '';
-            const parser = new DOMParser();
-            const doc = parser.parseFromString(String(raw), 'text/html');
-            const allowed = new Set(['P', 'BR', 'UL', 'OL', 'LI', 'STRONG', 'B', 'EM', 'I']);
-            const walk = (node) => {
-                Array.from(node.children || []).forEach((child) => {
-                    if (!allowed.has(child.tagName)) {
-                        const textNode = doc.createTextNode(child.textContent || '');
-                        child.replaceWith(textNode);
-                    } else {
-                        Array.from(child.attributes).forEach((attr) => child.removeAttribute(attr.name));
-                        walk(child);
-                    }
-                });
-            };
-            walk(doc.body);
-            return doc.body.innerHTML;
+            return window.DhansreeRichEditor
+                ? window.DhansreeRichEditor.normalizeHtml(raw)
+                : String(raw || '');
+        },
+
+        syncRichEditor(force = false) {
+            const el = this.$refs.richDescEditor;
+            if (!el || !window.DhansreeRichEditor) return;
+            if (!force && document.activeElement === el) return;
+            const formatted = window.DhansreeRichEditor.normalizeHtml(this.product.description || '');
+            if (el.innerHTML !== formatted) {
+                el.innerHTML = formatted;
+            }
+        },
+
+        onRichEditorInput(event) {
+            if (!window.DhansreeRichEditor) return;
+            this.product.description = window.DhansreeRichEditor.normalizeHtml(event.target.innerHTML);
+        },
+
+        execDescCmd(command) {
+            const el = this.$refs.richDescEditor;
+            if (!el || !window.DhansreeRichEditor) return;
+            window.DhansreeRichEditor.applyCommand(el, command, (normalized) => {
+                this.product.description = normalized;
+            });
         },
 
         formattedJson() {
@@ -681,14 +818,100 @@ function aiProductGenerator() {
 
                 this.generatedCategory = data.category;
                 this.product = data.product;
+                if (section === 'all') {
+                    this.initialAiProduct = JSON.parse(JSON.stringify(data.product));
+                }
                 this.hasGenerated = true;
+                this.$nextTick(() => this.syncRichEditor(true));
+
+                const learnedNote = Number(data.learned_examples_count || 0) > 0
+                    ? ` Applied ${data.learned_examples_count} learned style example(s).`
+                    : '';
                 this.statusMessage = section === 'all'
-                    ? `Generated ${this.activeHeaderCount()} structured fields using ${data.model}. Review & edit before saving or exporting.`
+                    ? `Generated ${this.activeHeaderCount()} structured fields using ${data.model}.${learnedNote} Review & edit before saving or exporting.`
                     : `Regenerated '${section}' section while keeping your other edits intact.`;
             } catch (e) {
                 this.errorMessage = 'Request failed or timed out while contacting the server.';
             } finally {
                 this.generating = false;
+            }
+        },
+
+        async saveLearningExample() {
+            this.errorMessage = '';
+            this.statusMessage = '';
+            this.savingExample = true;
+
+            try {
+                const res = await fetch('{{ route('admin.ai-generator.learning.store') }}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': this.csrfToken(),
+                    },
+                    body: JSON.stringify({
+                        category: this.generatedCategory,
+                        product: this.product,
+                        initial_product: this.initialAiProduct,
+                        supplier_description: this.supplierDescription,
+                        optional: this.optional,
+                    }),
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    this.errorMessage = data.message || 'Failed to save learning example.';
+                    return;
+                }
+                this.learningCounts = data.counts || this.learningCounts;
+                this.learningExamples = data.examples || this.learningExamples;
+                this.initialAiProduct = JSON.parse(JSON.stringify(this.product));
+                this.statusMessage = data.message;
+            } catch (e) {
+                this.errorMessage = 'Network error while saving learning example.';
+            } finally {
+                this.savingExample = false;
+            }
+        },
+
+        async togglePinExample(id) {
+            try {
+                const url = '{{ url('/admin/catalog/ai-product-generator/learning-examples') }}/' + encodeURIComponent(id) + '/toggle-pin';
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': this.csrfToken(),
+                        'Accept': 'application/json',
+                    },
+                });
+                const data = await res.json();
+                if (res.ok && data.success) {
+                    this.learningCounts = data.counts || this.learningCounts;
+                    this.learningExamples = data.examples || this.learningExamples;
+                }
+            } catch (e) {
+                // Ignore transient errors
+            }
+        },
+
+        async deleteLearningExample(id) {
+            try {
+                const url = '{{ url('/admin/catalog/ai-product-generator/learning-examples') }}/' + encodeURIComponent(id);
+                const res = await fetch(url, {
+                    method: 'DELETE',
+                    headers: {
+                        'X-CSRF-TOKEN': this.csrfToken(),
+                        'Accept': 'application/json',
+                    },
+                });
+                const data = await res.json();
+                if (res.ok && data.success) {
+                    this.learningCounts = data.counts || this.learningCounts;
+                    this.learningExamples = data.examples || this.learningExamples;
+                    this.statusMessage = data.message || 'Removed example from AI learning memory.';
+                }
+            } catch (e) {
+                // Ignore transient errors
             }
         },
 
@@ -725,6 +948,9 @@ function aiProductGenerator() {
                     body: JSON.stringify({
                         category: this.generatedCategory,
                         product: this.product,
+                        initial_product: this.initialAiProduct,
+                        supplier_description: this.supplierDescription,
+                        learn_from_edits: this.learnFromEdits,
                         optional: this.optional,
                         batch_token: this.batchToken,
                         image_order: this.images.map((i) => i.filename),
@@ -736,6 +962,8 @@ function aiProductGenerator() {
                     return;
                 }
 
+                if (data.learning_counts) this.learningCounts = data.learning_counts;
+                if (data.learning_examples) this.learningExamples = data.learning_examples;
                 this.statusMessage = data.message;
                 if (data.edit_url) {
                     window.location.href = data.edit_url;

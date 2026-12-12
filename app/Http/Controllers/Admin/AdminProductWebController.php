@@ -11,6 +11,8 @@ use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\ProductVideo;
 use App\Models\StoreSettings;
+use App\Services\Catalog\AiProductLearningService;
+use App\Services\Catalog\AiProductSchemaRegistry;
 use App\Services\Catalog\CategoryTreeService;
 use App\Services\Catalog\ProductImageService;
 use App\Services\Catalog\ProductService;
@@ -34,7 +36,8 @@ class AdminProductWebController extends Controller
         private readonly ProductService $productService,
         private readonly ProductVariantService $variantService,
         private readonly ProductImageService $imageService,
-        private readonly CategoryTreeService $treeService
+        private readonly CategoryTreeService $treeService,
+        private readonly ?AiProductLearningService $learningService = null
     ) {}
 
     /**
@@ -383,13 +386,19 @@ class AdminProductWebController extends Controller
 
         $adminUser = $request->attributes->get('admin_user');
 
+        if (!empty($validated['description']) && preg_match('#</?(?:p|br|ul|ol|li|strong|b|em|i)\b[^>]*>#i', (string) $validated['description']) === 1) {
+            $validated['description'] = AiProductSchemaRegistry::sanitizeDescriptionHtml((string) $validated['description']);
+        }
+
         try {
-            $this->productService->update(
+            $updatedProduct = $this->productService->update(
                 $product,
                 $validated,
                 $adminUser?->id,
                 $request
             );
+
+            ($this->learningService ?? app(AiProductLearningService::class))->syncFromUpdatedProduct($updatedProduct);
 
             return redirect()->route('admin.products.edit', $product)
                 ->with('success', 'Product details updated successfully.');

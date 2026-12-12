@@ -704,4 +704,172 @@ class AiProductListingGeneratorTest extends TestCase
             ->assertJsonPath('model', 'gemini-3.1-flash-lite')
             ->assertJsonPath('product.name', 'Floral Double Bedsheet Set');
     }
+
+    public function test_rich_text_description_saves_bold_formatting_for_storefront_and_admin_edit_without_xss(): void
+    {
+        $cat = Category::firstOrCreate(
+            ['slug' => 'jaipuri-bedsheets'],
+            ['name' => 'Jaipuri Bedsheets', 'is_visible' => true]
+        );
+
+        $draft = [];
+        foreach (AiProductSchemaRegistry::csvHeaders('bedsheets') as $key) {
+            $draft[$key] = '';
+        }
+        $draft['name'] = 'Traditional Blue Medallion Double Bedsheet';
+        $draft['slug'] = 'traditional-blue-medallion-bedsheet-' . uniqid();
+        $draft['category_slug'] = 'jaipuri-bedsheets';
+        $draft['brand'] = 'Dhansree';
+        $draft['card_shape'] = 'PORTRAIT';
+        $draft['description'] = '<p>Enhance your bedroom with this <strong>Traditional Blue Bedsheet</strong>.</p><ul><li><strong>Fabric:</strong> Cotton</li></ul><script>alert("xss")</script>';
+
+        $saveRes = $this->asAdmin()->postJson(route('admin.ai-generator.save-draft'), [
+            'category' => 'bedsheets',
+            'product' => $draft,
+            'optional' => [
+                'selling_price' => '999',
+                'mrp' => '1599',
+            ],
+            'learn_from_edits' => true,
+        ]);
+
+        $saveRes->assertOk()->assertJsonPath('success', true);
+        $product = Product::find($saveRes->json('product_id'));
+        $this->assertNotNull($product);
+        $this->assertStringContainsString('<strong>Traditional Blue Bedsheet</strong>', (string) $product->description);
+        $this->assertStringNotContainsString('<script>', (string) $product->description);
+
+        // Storefront renders sanitized bold formatting while keeping legacy plain text compatible
+        $renderedRich = AiProductSchemaRegistry::renderSafeDescriptionForStorefront($product->description);
+        $this->assertStringContainsString('<strong>Traditional Blue Bedsheet</strong>', $renderedRich);
+        $this->assertStringNotContainsString('<script>', $renderedRich);
+
+        $renderedLegacy = AiProductSchemaRegistry::renderSafeDescriptionForStorefront("Line 1\nLine 2 <note>");
+        $this->assertStringContainsString('Line 1<br />', $renderedLegacy);
+        $this->assertStringContainsString('&lt;note&gt;', $renderedLegacy);
+
+        // Publish temporarily to verify live storefront PDP renders bold tags unescaped
+        $product->update(['status' => ProductStatus::ACTIVE, 'published_at' => now()]);
+        $pdpRes = $this->get('/product/' . $product->slug);
+        $pdpRes->assertOk()
+            ->assertSee('<strong>Traditional Blue Bedsheet</strong>', false)
+            ->assertDontSee('<script>alert("xss")</script>', false);
+
+        // Admin AI generator & product edit pages include visual rich text editor helpers
+        $this->asAdmin()->get(route('admin.ai-generator.index'))
+            ->assertOk()
+            ->assertSee('DhansreeRichEditor')
+            ->assertSee('Learn from My Edits');
+
+        $this->asAdmin()->get(route('admin.products.edit', $product))
+            ->assertOk()
+            ->assertSee('DhansreeRichEditor')
+            ->assertSee('richEditDesc');
+
+        // Updating product via Admin Product Edit syncs refined title & description back into learning memory
+        $this->asAdmin()->put(route('admin.products.update', $product), [
+            'name' => 'Refined Blue Medallion Double Bedsheet Set',
+            'slug' => $product->slug,
+            'category_id' => $cat->id,
+            'description' => '<p>Updated <strong>Handcrafted Medallion</strong> cotton bedsheet.</p>',
+        ])->assertRedirect(route('admin.products.edit', $product));
+
+        $syncedExample = \App\Models\AiListingLearningExample::where('product_id', $product->id)->first();
+        $this->assertNotNull($syncedExample);
+        $this->assertSame('Refined Blue Medallion Double Bedsheet Set', $syncedExample->product_title);
+        $this->assertStringContainsString('<strong>Handcrafted Medallion</strong>', $syncedExample->approved_output_json['description']);
+    }
+
+    public function test_learning_memory_captures_admin_edits_and_injects_them_into_next_gemini_prompt(): void
+    {
+        Config::set('services.ai_generator.provider', 'gemini');
+        Config::set('services.gemini.api_key', 'AQ.test-gemini-secret');
+        Config::set('services.gemini.model', 'gemini-3.5-flash-lite');
+        Config::set('services.gemini.fallback_models', '');
+        Config::set('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta');
+
+        $initial = [];
+        $edited = [];
+        foreach (AiProductSchemaRegistry::csvHeaders('bedsheets') as $key) {
+            $initial[$key] = '';
+            $edited[$key] = '';
+        }
+        $initial['name'] = 'Dhansree Generic Blue Bedsheet';
+        $initial['slug'] = 'dhansree-generic-blue-bedsheet';
+        $initial['brand'] = 'Dhansree';
+        $initial['card_shape'] = 'PORTRAIT';
+        $initial['description'] = '<p>Basic bedsheet description.</p>';
+
+        $edited = $initial;
+        $edited['name'] = 'Royal Indigo Mandala Cotton Double Bedsheet with 2 Pillow Covers | Dhansree';
+        $edited['slug'] = 'royal-indigo-mandala-cotton-double-bedsheet';
+        $edited['description'] = '<p>Elevate your bedroom with <strong>Royal Indigo Mandala</strong> craft.</p><ul><li><strong>Set Includes:</strong> 1 Double Bedsheet &amp; 2 Pillow Covers</li></ul>';
+
+        // 1. Admin clicks "Learn from My Edits"
+        $learnRes = $this->asAdmin()->postJson(route('admin.ai-generator.learning.store'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Blue mandala cotton bedsheet with 2 pillow covers',
+            'initial_product' => $initial,
+            'product' => $edited,
+        ]);
+
+        $learnRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('counts.bedsheets', 1);
+
+        $exampleId = (int) $learnRes->json('example_id');
+        $example = \App\Models\AiListingLearningExample::find($exampleId);
+        $this->assertNotNull($example);
+        $this->assertContains('name', $example->edited_fields_summary['edited_fields']);
+        $this->assertContains('description', $example->edited_fields_summary['edited_fields']);
+        $this->assertTrue($example->edited_fields_summary['description_changed']);
+
+        // 2. Pin the example
+        $this->asAdmin()->postJson(route('admin.ai-generator.learning.toggle-pin', $exampleId))
+            ->assertOk()
+            ->assertJsonPath('is_pinned', true);
+
+        // 3. Next generation for 'bedsheets' must inject the learned preference into Gemini prompt
+        $capturedPayload = null;
+        $nextBedsheet = $edited;
+        $nextBedsheet['name'] = 'Maroon Sanganeri Floral Double Bedsheet with 2 Pillow Covers | Dhansree';
+        $nextBedsheet['slug'] = 'maroon-sanganeri-floral-double-bedsheet';
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent' => function ($request) use (&$capturedPayload, $nextBedsheet) {
+                $capturedPayload = $request->data();
+                return Http::response([
+                    'candidates' => [
+                        [
+                            'content' => [
+                                'parts' => [
+                                    ['text' => json_encode($nextBedsheet, JSON_THROW_ON_ERROR)],
+                                ],
+                            ],
+                            'finishReason' => 'STOP',
+                        ],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        $genRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'bedsheets',
+            'supplier_description' => 'Maroon floral double bedsheet with 2 pillow covers',
+        ]);
+
+        $genRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('learned_examples_count', 1);
+
+        $promptSent = (string) ($capturedPayload['contents'][0]['parts'][0]['text'] ?? '');
+        $this->assertStringContainsString('ADMIN STYLE & LEARNING MEMORY', $promptSent);
+        $this->assertStringContainsString('Royal Indigo Mandala Cotton Double Bedsheet with 2 Pillow Covers | Dhansree', $promptSent);
+        $this->assertStringContainsString('Admin Title Preference Correction', $promptSent);
+
+        // 4. Delete learned example cleans up cleanly
+        $this->asAdmin()->deleteJson(route('admin.ai-generator.learning.destroy', $exampleId))
+            ->assertOk()
+            ->assertJsonPath('counts.bedsheets', 0);
+    }
 }

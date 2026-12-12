@@ -18,6 +18,15 @@ use RuntimeException;
  */
 class OpenAiProductListingService
 {
+    public function __construct(
+        private readonly ?AiProductLearningService $learningService = null,
+    ) {}
+
+    private function learning(): AiProductLearningService
+    {
+        return $this->learningService ?? app(AiProductLearningService::class);
+    }
+
     public function configuredModel(): string
     {
         $model = trim((string) config('services.openai.model', 'gpt-6.2-sol'));
@@ -43,7 +52,7 @@ class OpenAiProductListingService
      * @param array<string, mixed> $optionalDetails
      * @param array<int, array{mime: string, data_url: string, label?: string}> $imageInputs
      * @param array<string, mixed> $existingDraft
-     * @return array{category: string, model: string, product: array<string, string>}
+     * @return array{category: string, model: string, learned_examples_count: int, product: array<string, string>}
      */
     public function generateListing(
         string $category,
@@ -68,6 +77,9 @@ class OpenAiProductListingService
         $timeout = $this->configuredTimeout();
         $endpoint = $this->responsesEndpoint();
 
+        $learnedExamples = $this->learning()->examplesForPrompt($cat);
+        $learningContext = $this->learning()->buildLearningContextBlock($cat);
+
         $systemPrompt = AiProductSchemaRegistry::buildSystemPrompt($cat, $targetSection);
         $userContent = $this->buildUserContentParts(
             $cat,
@@ -75,7 +87,8 @@ class OpenAiProductListingService
             $optionalDetails,
             $imageInputs,
             $targetSection,
-            $existingDraft
+            $existingDraft,
+            $learningContext
         );
 
         $payload = [
@@ -157,6 +170,7 @@ class OpenAiProductListingService
         return [
             'category' => $cat,
             'model' => $model,
+            'learned_examples_count' => $learnedExamples->count(),
             'product' => $parsed,
         ];
     }
@@ -189,7 +203,8 @@ class OpenAiProductListingService
         array $optionalDetails,
         array $imageInputs,
         string $targetSection,
-        array $existingDraft
+        array $existingDraft,
+        string $learningContext = ''
     ): array {
         $textPrompt = AiProductSchemaRegistry::buildUserPromptText(
             $category,
@@ -197,7 +212,8 @@ class OpenAiProductListingService
             $optionalDetails,
             count($imageInputs),
             $targetSection,
-            $existingDraft
+            $existingDraft,
+            $learningContext
         );
 
         $parts = [

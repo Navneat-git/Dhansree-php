@@ -293,7 +293,8 @@ PROMPT;
         array $optionalDetails = [],
         int $imageCount = 0,
         string $targetSection = 'all',
-        array $existingDraft = []
+        array $existingDraft = [],
+        string $learningContext = ''
     ): string {
         $label = self::categoryLabel($category);
         $optionalLines = [];
@@ -328,6 +329,10 @@ PROMPT;
 
         if ($imageCount > 0) {
             $textPrompt .= "\nUploaded Product Images Count: {$imageCount} (Image 1 is the primary product image).\n";
+        }
+
+        if ($learningContext !== '') {
+            $textPrompt .= $learningContext . "\n";
         }
 
         if ($targetSection !== 'all' && !empty($existingDraft)) {
@@ -517,6 +522,26 @@ PROMPT;
         $text = preg_replace("/\n{3,}/", "\n\n", $text) ?? $text;
 
         return trim($text);
+    }
+
+    /**
+     * Render product description safely for storefront PDP:
+     * - If formatted HTML tags (<p>, <strong>, <b>, <em>, <i>, <ul>, <ol>, <li>, <br>) are present,
+     *   sanitize strictly and render rich formatting (bold/bullets).
+     * - Otherwise escape legacy plain text and preserve line breaks with nl2br(e(...)).
+     */
+    public static function renderSafeDescriptionForStorefront(?string $description): string
+    {
+        $raw = trim((string) ($description ?? ''));
+        if ($raw === '') {
+            return '';
+        }
+
+        if (preg_match('#</?(?:p|br|ul|ol|li|strong|b|em|i)\b[^>]*>#i', $raw) === 1) {
+            return self::sanitizeDescriptionHtml($raw);
+        }
+
+        return nl2br(e($raw));
     }
 
     /**

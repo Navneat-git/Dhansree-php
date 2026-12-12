@@ -659,6 +659,9 @@
   .m-0 {
     margin: 0px;
   }
+  .mx-0\.5 {
+    margin-inline: calc(var(--spacing) * 0.5);
+  }
   .mx-1 {
     margin-inline: var(--spacing);
   }
@@ -1108,6 +1111,9 @@
   .max-h-\[340px\] {
     max-height: 340px;
   }
+  .max-h-\[380px\] {
+    max-height: 380px;
+  }
   .max-h-\[620px\] {
     max-height: 620px;
   }
@@ -1137,6 +1143,12 @@
   }
   .min-h-\[65vh\] {
     min-height: 65vh;
+  }
+  .min-h-\[140px\] {
+    min-height: 140px;
+  }
+  .min-h-\[170px\] {
+    min-height: 170px;
   }
   .min-h-\[280px\] {
     min-height: 280px;
@@ -6524,6 +6536,9 @@
     .hover\:bg-neutral-50:hover {
       background-color: var(--color-neutral-50);
     }
+    .hover\:bg-purple-100:hover {
+      background-color: var(--color-purple-100);
+    }
     .hover\:bg-rose-50:hover {
       background-color: var(--color-rose-50);
     }
@@ -8168,8 +8183,55 @@
       box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
     }
   }
+  .\[\&_b\]\:font-bold b {
+    --tw-font-weight: var(--font-weight-bold);
+    font-weight: var(--font-weight-bold);
+  }
+  .\[\&_b\]\:text-rich-black b {
+    color: var(--color-rich-black);
+  }
+  .\[\&_em\]\:italic em {
+    font-style: italic;
+  }
+  .\[\&_i\]\:italic i {
+    font-style: italic;
+  }
+  .\[\&_li\]\:my-0\.5 li {
+    margin-block: calc(var(--spacing) * 0.5);
+  }
   .\[\&_li\]\:my-1 li {
     margin-block: var(--spacing);
+  }
+  .\[\&_ol\]\:mb-2\.5 ol {
+    margin-bottom: calc(var(--spacing) * 2.5);
+  }
+  .\[\&_ol\]\:list-decimal ol {
+    list-style-type: decimal;
+  }
+  .\[\&_ol\]\:pl-5 ol {
+    padding-left: calc(var(--spacing) * 5);
+  }
+  .\[\&_p\]\:mb-2 p {
+    margin-bottom: calc(var(--spacing) * 2);
+  }
+  .\[\&_p\]\:mb-2\.5 p {
+    margin-bottom: calc(var(--spacing) * 2.5);
+  }
+  .\[\&_p\:last-child\]\:mb-0 p:last-child {
+    margin-bottom: 0px;
+  }
+  .\[\&_strong\]\:font-bold strong {
+    --tw-font-weight: var(--font-weight-bold);
+    font-weight: var(--font-weight-bold);
+  }
+  .\[\&_strong\]\:text-rich-black strong {
+    color: var(--color-rich-black);
+  }
+  .\[\&_ul\]\:mb-2 ul {
+    margin-bottom: calc(var(--spacing) * 2);
+  }
+  .\[\&_ul\]\:mb-2\.5 ul {
+    margin-bottom: calc(var(--spacing) * 2.5);
   }
   .\[\&_ul\]\:list-disc ul {
     list-style-type: disc;
