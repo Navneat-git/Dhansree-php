@@ -82,6 +82,8 @@ class AdminAiProductGeneratorController extends Controller
             'bedsheetSlugs' => AiProductSchemaRegistry::allowedCategorySlugs(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
             'womenSections' => AiProductSchemaRegistry::sectionGroups(AiProductSchemaRegistry::CATEGORY_WOMEN),
             'bedsheetSections' => AiProductSchemaRegistry::sectionGroups(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
+            'womenMarketplaceSection' => AiProductSchemaRegistry::marketplaceSectionConfig(AiProductSchemaRegistry::CATEGORY_WOMEN),
+            'bedsheetMarketplaceSection' => AiProductSchemaRegistry::marketplaceSectionConfig(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
             'womenHeaders' => AiProductSchemaRegistry::csvHeaders(AiProductSchemaRegistry::CATEGORY_WOMEN),
             'bedsheetHeaders' => AiProductSchemaRegistry::csvHeaders(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
             'defaultGstRateBps' => $store->default_gst_rate_bps ?? 500,
@@ -200,7 +202,7 @@ class AdminAiProductGeneratorController extends Controller
             'batch_token' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_-]{8,64}$/'],
             'image_order' => ['nullable', 'array', 'max:' . self::MAX_IMAGES_PER_BATCH],
             'image_order.*' => ['string', 'regex:/^[A-Za-z0-9._-]+$/'],
-            'target_section' => ['nullable', 'string', 'in:all,basic,description,seo,options,specs,faqs'],
+            'target_section' => ['nullable', 'string', 'in:all,basic,description,seo,options,specs,faqs,marketplace'],
             'existing_draft' => ['nullable', 'array'],
             'optional' => ['nullable', 'array'],
             'optional.selling_price' => ['nullable', 'string', 'max:32'],
@@ -260,6 +262,7 @@ class AdminAiProductGeneratorController extends Controller
                 'model' => $result['model'],
                 'learned_examples_count' => $result['learned_examples_count'] ?? 0,
                 'product' => $result['product'],
+                'marketplace' => $result['marketplace'] ?? [],
             ]);
         } catch (InvalidArgumentException $e) {
             return response()->json([
@@ -322,6 +325,7 @@ class AdminAiProductGeneratorController extends Controller
         $validated = $request->validate([
             'category' => ['required', 'string'],
             'product' => ['required', 'array'],
+            'marketplace' => ['nullable', 'array'],
             'initial_product' => ['nullable', 'array'],
             'supplier_description' => ['nullable', 'string', 'max:15000'],
             'learn_from_edits' => ['nullable', 'boolean'],
@@ -340,6 +344,10 @@ class AdminAiProductGeneratorController extends Controller
         try {
             $category = AiProductSchemaRegistry::normalizeCategory($validated['category']);
             $normalized = AiProductSchemaRegistry::validateAndNormalizeProduct($category, $validated['product']);
+            $normalizedMarketplace = AiProductSchemaRegistry::validateAndNormalizeMarketplaceFields(
+                $category,
+                is_array($validated['marketplace'] ?? null) ? $validated['marketplace'] : []
+            );
 
             if ($normalized['name'] === '') {
                 return response()->json([
@@ -362,7 +370,7 @@ class AdminAiProductGeneratorController extends Controller
 
             $categoryModel = $this->resolveStoreCategory($category, $normalized['category_slug']);
 
-            $product = DB::transaction(function () use ($category, $normalized, $categoryModel, $sellingPrice, $mrp, $optional, $adminId, $request) {
+            $product = DB::transaction(function () use ($category, $normalized, $normalizedMarketplace, $categoryModel, $sellingPrice, $mrp, $optional, $adminId, $request) {
                 $sku = strtoupper(trim((string) ($optional['sku'] ?? '')));
                 $desiredSlug = $normalized['slug'] !== '' ? $normalized['slug'] : SlugService::slugify($normalized['name']);
                 $uniqueSlug = $this->ensureUniqueSlug($desiredSlug);
@@ -392,10 +400,16 @@ class AdminAiProductGeneratorController extends Controller
                     'seo_description' => $normalized['seo_description'] !== '' ? $normalized['seo_description'] : null,
                 ]);
 
-                // Map Specifications -> ProductAttribute rows
+                // Map Specifications + Meesho/Flipkart/Amazon Marketplace Fields -> ProductAttribute rows
                 $attributes = [];
                 foreach (AiProductSchemaRegistry::specLabelMap($category) as $specKey => $label) {
                     $val = trim($normalized[$specKey] ?? '');
+                    if ($val !== '') {
+                        $attributes[] = ['label' => $label, 'value' => $val];
+                    }
+                }
+                foreach (AiProductSchemaRegistry::marketplaceAttributeLabelMap($category) as $mktKey => $label) {
+                    $val = trim($normalizedMarketplace[$mktKey] ?? '');
                     if ($val !== '') {
                         $attributes[] = ['label' => $label, 'value' => $val];
                     }

@@ -176,22 +176,65 @@ Route::get('/media/{path}', function (string $path) {
         ]);
     }
 
-    // 1b. If .jpeg/.jpg requested but only .webp exists on disk (Marketplace compatibility)
+    // 1b. If .jpeg/.jpg requested, check local storage, media_local_directory, and CDN .webp fallback (Marketplace compatibility)
     if (in_array($requestedExt, ['jpeg', 'jpg'], true)) {
-        $webpPath = preg_replace('/\.(jpeg|jpg)$/i', '.webp', $path);
-        $webpFile = storage_path('app/public/media/' . $webpPath);
-        if (file_exists($webpFile) && function_exists('imagecreatefromwebp')) {
-            $im = @imagecreatefromwebp($webpFile);
+        $webpPath = preg_replace('/\.(jpeg|jpg)$/i', '.webp', $path) ?? $path;
+        $webpCandidates = [storage_path('app/public/media/' . $webpPath)];
+
+        $mediaDirCfg = config('store.media_local_directory');
+        if ($mediaDirCfg) {
+            $webpCandidates[] = rtrim((string) $mediaDirCfg, '/') . '/' . ltrim((string) $webpPath, '/');
+        }
+        if (is_dir('/home/dhansree/files/ds-assets/ds-web')) {
+            $webpCandidates[] = '/home/dhansree/files/ds-assets/ds-web/' . ltrim((string) $webpPath, '/');
+        }
+
+        $resolvedWebp = null;
+        foreach ($webpCandidates as $candidate) {
+            if ($candidate && file_exists($candidate)) {
+                $resolvedWebp = $candidate;
+                break;
+            }
+        }
+
+        if ($resolvedWebp && function_exists('imagecreatefromwebp')) {
+            $im = @imagecreatefromwebp($resolvedWebp);
             if ($im) {
+                @mkdir(dirname($localFile), 0775, true);
                 @imagejpeg($im, $localFile, 92);
                 ob_start();
                 imagejpeg($im, null, 92);
                 imagedestroy($im);
                 $jpegData = ob_get_clean();
-                return response($jpegData, 200, [
+                return response((string) $jpegData, 200, [
                     'Content-Type' => 'image/jpeg',
                     'Cache-Control' => 'public, max-age=31536000',
                 ]);
+            }
+        }
+
+        // If .webp exists on external CDN, fetch once, convert to JPEG, cache locally, and serve 200 OK
+        $cdnBase = rtrim((string) config('store.media_base_url', 'https://assets.dhansree.com/ds-web'), '/');
+        if ($cdnBase !== '' && function_exists('imagecreatefromstring')) {
+            try {
+                $cdnRes = \Illuminate\Support\Facades\Http::timeout(8)->get($cdnBase . '/' . ltrim((string) $webpPath, '/'));
+                if ($cdnRes->successful() && $cdnRes->body() !== '') {
+                    $im = @imagecreatefromstring($cdnRes->body());
+                    if ($im) {
+                        @mkdir(dirname($localFile), 0775, true);
+                        @imagejpeg($im, $localFile, 92);
+                        ob_start();
+                        imagejpeg($im, null, 92);
+                        imagedestroy($im);
+                        $jpegData = ob_get_clean();
+                        return response((string) $jpegData, 200, [
+                            'Content-Type' => 'image/jpeg',
+                            'Cache-Control' => 'public, max-age=31536000',
+                        ]);
+                    }
+                }
+            } catch (\Throwable) {
+                // Fall through cleanly
             }
         }
     }
@@ -340,6 +383,8 @@ Route::prefix('admin')->group(function () {
             Route::get('/export', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'export'])->name('export');
             Route::get('/flipkart-template', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'downloadFlipkartTemplate'])->name('flipkart-template');
             Route::post('/flipkart-populate', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'populateFlipkartTemplate'])->name('flipkart-populate');
+            Route::get('/meesho-template', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'downloadMeeshoTemplate'])->name('meesho-template');
+            Route::post('/meesho-populate', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'populateMeeshoTemplate'])->name('meesho-populate');
             Route::get('/copy', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'copyTsv'])->name('copy');
             Route::post('/products/{product}/values', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'saveProductValues'])->name('products.values');
         });

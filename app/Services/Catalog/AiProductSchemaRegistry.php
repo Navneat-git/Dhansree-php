@@ -224,6 +224,41 @@ class AiProductSchemaRegistry
     }
 
     /**
+     * Build combined strict JSON Schema containing BOTH:
+     * - `product`: the canonical 31-field (Women) / 29-field (Bedsheets) Dhansree CSV schema
+     * - `marketplace`: additional Meesho, Flipkart, and Amazon fields generated in the same call
+     *
+     * @return array<string, mixed>
+     */
+    public static function buildCombinedStrictJsonSchema(string $category): array
+    {
+        $mktDefs = self::marketplaceFieldDefinitions($category);
+        $mktKeys = array_keys($mktDefs);
+        $mktProps = [];
+        foreach ($mktDefs as $key => $meta) {
+            $mktProps[$key] = [
+                'type' => 'string',
+                'description' => $meta['description'],
+            ];
+        }
+
+        return [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'required' => ['product', 'marketplace'],
+            'properties' => [
+                'product' => self::buildStrictJsonSchema($category),
+                'marketplace' => [
+                    'type' => 'object',
+                    'additionalProperties' => false,
+                    'required' => $mktKeys,
+                    'properties' => $mktProps,
+                ],
+            ],
+        ];
+    }
+
+    /**
      * Category-specific system instructions enforcing Dhansree anti-hallucination & formatting rules.
      */
     public static function buildSystemPrompt(string $category, string $targetSection = 'all'): string
@@ -239,10 +274,12 @@ class AiProductSchemaRegistry
         $categorySpecificRules = $cat === self::CATEGORY_WOMEN
             ? "- Focus on women ethnic apparel details visible in images or supplied in notes (garment pieces such as kurta/top, bottom/pant/salwar/palazzo, dupatta if visible/mentioned, neckline, sleeve length, print/embroidery pattern, silhouette/style, occasion).\n"
               . "- Populate color_options (comma-separated colors) and size_options (comma-separated sizes) strictly from supplied details or visible single color; if sizes are not provided, leave size_options as empty string \"\".\n"
-              . "- Use card_shape as \"PORTRAIT\" unless supplier notes specify square."
+              . "- Use card_shape as \"PORTRAIT\" unless supplier notes specify square.\n"
+              . "- In the 'marketplace' object, populate Meesho/Flipkart/Amazon helpers from verified/visible details: marketplace_generic_name (e.g. \"Kurti With Dupatta & Bottomwear\"), package_contents, net_quantity (e.g. \"Single\"), ideal_for (\"Women\"), kurta_length, stitch_type, sleeve_styling, ornamentation, set_type, bottom_fabric, dupatta_fabric, bottom_color, dupatta_color, marketplace_keywords (5 '::' separated keywords), marketplace_key_features (3-5 '::' separated factual highlights)."
             : "- Focus on bedding details supplied in notes or visible in images (print motifs/design style, visible design count/names, bedsheet dimensions if provided, pillow cover count/size if provided).\n"
               . "- Populate design_options (comma-separated designs/variants if supplied or multiple designs visible) and size_options strictly from supplied info; leave unavailable fields as empty string \"\".\n"
-              . "- Use card_shape as \"PORTRAIT\" unless supplier notes specify square.";
+              . "- Use card_shape as \"PORTRAIT\" unless supplier notes specify square.\n"
+              . "- In the 'marketplace' object, populate Meesho/Flipkart/Amazon helpers from verified/visible details: marketplace_generic_name (\"Bedsheets\"), package_contents, net_quantity (e.g. \"1\"), ideal_for (\"Adult\"), bedsheet_variation (King/Queen/Double/Single), bedsheet_dimensions_inches, bedsheet_length, bedsheet_width, thread_count (ONLY if stated, else \"\"), ideal_season, quality, secondary_color, marketplace_keywords (5 '::' separated keywords), marketplace_key_features (3-5 '::' separated factual highlights).";
 
         $sectionNote = $targetSection !== 'all'
             ? "\nREGENERATION MODE:\nYou are regenerating the '{$targetSection}' section based on the supplier notes, images, and the current product draft context provided by the admin. Return ALL schema fields accurately; preserve existing verified values in untouched sections unless improving consistency, and refresh the '{$targetSection}' fields freshly."
@@ -250,16 +287,16 @@ class AiProductSchemaRegistry
 
         return <<<PROMPT
 You are an expert Indian ecommerce merchandising copywriter for Dhansree (brand name: "Dhansree").
-Generate structured {$label} product listing data strictly adhering to the JSON schema.
+Generate structured {$label} product listing data strictly adhering to the JSON schema (both `product` and `marketplace` objects).
 
 MANDATORY FACTUAL ACCURACY RULES:
 1. Use ONLY facts explicitly supplied by the admin (supplier description / optional details) or reliably visible in the uploaded product images.
-2. NEVER invent product measurements, dimensions, fabric composition, embroidery/work type, sizes, weight, or package contents.
-3. NEVER assume or guess estimated_weight_grams, hsn_code, gst_rate_bps, or country_of_origin. If not supplied by the admin, return "" (empty string).
+2. NEVER invent product measurements, dimensions, thread count, fabric composition, embroidery/work type, sizes, weight, or package contents.
+3. NEVER assume or guess estimated_weight_grams, hsn_code, gst_rate_bps, thread_count, or country_of_origin. If not supplied by the admin, return "" (empty string).
 4. NEVER invent washing instructions (spec_wash_care). Return "" unless explicitly provided.
 5. NEVER invent shipping speed, free delivery, Cash on Delivery (COD), or return/exchange policies anywhere in descriptions, SEO fields, or FAQs.
 6. AVOID unsupported marketing claims such as "handmade", "handcrafted", "pure cotton", "100% cotton", "colour-fast", "breathable", or "Jaipuri handblock" UNLESS explicitly stated in the supplier description or optional fields.
-7. NEVER include the ™ trademark symbol inside product names, descriptions, SEO fields, specs, or FAQs.
+7. NEVER include the ™ trademark symbol inside product names, descriptions, SEO fields, specs, marketplace fields, or FAQs.
 8. NEVER use LaTeX math syntax ($...$). Write normal measurements like "3.5 meter" or "100 x 108 inches".
 9. Correct supplier spelling, capitalization, and grammar cleanly into natural, persuasive Indian ecommerce English.
 10. Return ALL fields in the strict JSON schema as strings. Any unknown or unavailable field MUST be "" (empty string), NEVER "N/A", "Unknown", "null", or "0" for missing numbers.
@@ -337,13 +374,44 @@ PROMPT;
 
         if ($targetSection !== 'all' && !empty($existingDraft)) {
             $groups = self::sectionGroups($category);
-            $sectionFields = $groups[$targetSection]['fields'] ?? [];
+            $sectionFields = $targetSection === 'marketplace'
+                ? array_keys(self::marketplaceFieldDefinitions($category))
+                : ($groups[$targetSection]['fields'] ?? []);
             $textPrompt .= "\nSection to Regenerate: {$targetSection} (" . implode(', ', $sectionFields) . ")\n";
             $textPrompt .= "Current Edited Draft Context (preserve verified values in untouched fields):\n"
                 . json_encode($existingDraft, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
 
         return $textPrompt;
+    }
+
+    /**
+     * Validate and normalize combined `{ "product": {...}, "marketplace": {...} }` AI payload,
+     * while staying 100% compatible with flat legacy product-only payloads.
+     *
+     * @param array<string, mixed> $decoded
+     * @return array{product: array<string, string>, marketplace: array<string, string>}
+     */
+    public static function validateCombinedPayload(string $category, array $decoded, string $providerName = 'AI'): array
+    {
+        if (isset($decoded['product']) && is_array($decoded['product'])) {
+            $productRaw = $decoded['product'];
+            $marketplaceRaw = is_array($decoded['marketplace'] ?? null) ? $decoded['marketplace'] : [];
+        } else {
+            $productRaw = $decoded;
+            $marketplaceRaw = [];
+        }
+
+        $expectedKeys = self::csvHeaders($category);
+        $extraKeys = array_diff(array_keys($productRaw), $expectedKeys);
+        if (!empty($extraKeys)) {
+            throw new RuntimeException("{$providerName} returned unexpected fields outside the schema (" . implode(', ', $extraKeys) . ').');
+        }
+
+        return [
+            'product' => self::validateAndNormalizeProduct($category, $productRaw),
+            'marketplace' => self::validateAndNormalizeMarketplaceFields($category, $marketplaceRaw),
+        ];
     }
 
     /**
@@ -404,6 +472,13 @@ PROMPT;
      */
     public static function mergeRegeneratedSection(string $category, array $existingDraft, array $freshProduct, string $targetSection): array
     {
+        if ($targetSection === 'marketplace') {
+            return self::validateAndNormalizeProduct(
+                $category,
+                array_merge($freshProduct, array_intersect_key($existingDraft, array_flip(self::csvHeaders($category))))
+            );
+        }
+
         $groups = self::sectionGroups($category);
         if (!isset($groups[$targetSection])) {
             return $freshProduct;
@@ -615,6 +690,212 @@ PROMPT;
                 'spec_wash_care' => 'Wash Care',
                 'spec_country_of_origin' => 'Country of Origin',
             ];
+    }
+
+    /**
+     * Marketplace-specific enrichment fields required by Meesho, Flipkart & Amazon
+     * generated alongside the canonical Dhansree CSV listing fields.
+     *
+     * @return array<string, array{label: string, attr_label: string, description: string}>
+     */
+    public static function marketplaceFieldDefinitions(string $category): array
+    {
+        $cat = self::normalizeCategory($category);
+
+        $common = [
+            'marketplace_generic_name' => [
+                'label' => 'Generic Name (Meesho/Amazon)',
+                'attr_label' => 'Generic Name',
+                'description' => $cat === self::CATEGORY_WOMEN
+                    ? 'Generic product type for Meesho/Amazon (e.g. "Kurti With Dupatta & Bottomwear" or "Kurta Set").'
+                    : 'Generic product type for Meesho/Amazon (e.g. "Bedsheets").',
+            ],
+            'package_contents' => [
+                'label' => 'Package Contents (Meesho/Flipkart/Amazon)',
+                'attr_label' => 'Package Contents',
+                'description' => 'Exact items included ONLY from verified facts (e.g. "1 Kurta, 1 Salwar, 1 Dupatta" or "1 Double Bedsheet, 2 Pillow Covers"), else "".',
+            ],
+            'net_quantity' => [
+                'label' => 'Net Quantity (N)',
+                'attr_label' => 'Net Quantity',
+                'description' => $cat === self::CATEGORY_WOMEN
+                    ? 'Meesho Net Quantity ("Single", "Pack of 2", etc.), else "".'
+                    : 'Meesho Bedsheets Net Quantity ("1", "2", etc.), else "".',
+            ],
+            'ideal_for' => [
+                'label' => 'Ideal For / Department',
+                'attr_label' => 'Ideal For',
+                'description' => $cat === self::CATEGORY_WOMEN ? 'Target audience ("Women").' : 'Target audience ("Adult", "Kids", or "Baby").',
+            ],
+            'marketplace_keywords' => [
+                'label' => 'Search Keywords (Flipkart/Amazon)',
+                'attr_label' => 'Search Keywords',
+                'description' => '5-7 relevant search keywords separated by "::" based ONLY on verified facts (no unverified fabric claims).',
+            ],
+            'marketplace_key_features' => [
+                'label' => 'Key Features / Bullet Points (Flipkart/Amazon)',
+                'attr_label' => 'Key Features',
+                'description' => '3-5 concise bullet features separated by "::" grounded ONLY in verified facts.',
+            ],
+        ];
+
+        if ($cat === self::CATEGORY_WOMEN) {
+            return array_merge($common, [
+                'kurta_length' => [
+                    'label' => 'Kurta Length (Meesho)',
+                    'attr_label' => 'Kurta Length',
+                    'description' => 'One of "Above Knee", "Knee length", "Calf Length", "Ankle Length" if clearly visible or stated, else "".',
+                ],
+                'stitch_type' => [
+                    'label' => 'Stitch Type (Meesho)',
+                    'attr_label' => 'Stitch Type',
+                    'description' => 'One of "Stitched", "Semi-Stitched", "Unstitched" if clearly visible or stated, else "".',
+                ],
+                'sleeve_styling' => [
+                    'label' => 'Sleeve Styling (Meesho)',
+                    'attr_label' => 'Sleeve Styling',
+                    'description' => 'Sleeve cut (e.g. "Regular", "Bell", "Puff", "Flared", "Sleeveless") if visible, else "".',
+                ],
+                'ornamentation' => [
+                    'label' => 'Ornamentation / Work (Meesho/Flipkart)',
+                    'attr_label' => 'Ornamentation',
+                    'description' => 'Work style if visible or stated (e.g. "Embroidered", "Pintucks", "Lace border", "Mirror Work", "Gotta Work", "Not Applicable"), else "".',
+                ],
+                'set_type' => [
+                    'label' => 'Set Type (Meesho)',
+                    'attr_label' => 'Set Type',
+                    'description' => 'One of "Kurta with Dupatta and Bottomwear", "Kurta with Bottomwear", "Kurta with Dupatta" if clear, else "".',
+                ],
+                'bottom_fabric' => [
+                    'label' => 'Bottomwear Fabric (Meesho)',
+                    'attr_label' => 'Bottom Fabric',
+                    'description' => 'Bottom fabric ONLY if explicitly stated/confirmed, else "".',
+                ],
+                'dupatta_fabric' => [
+                    'label' => 'Dupatta Fabric (Meesho)',
+                    'attr_label' => 'Dupatta Fabric',
+                    'description' => '"No Dupatta" if clearly a 2-piece set without dupatta, or stated dupatta fabric, else "".',
+                ],
+                'bottom_color' => [
+                    'label' => 'Bottomwear Color (Meesho)',
+                    'attr_label' => 'Bottom Color',
+                    'description' => 'Visible color of bottom wear, else "".',
+                ],
+                'dupatta_color' => [
+                    'label' => 'Dupatta Color (Meesho)',
+                    'attr_label' => 'Dupatta Color',
+                    'description' => 'Visible color of dupatta (or "No Dupatta" if none), else "".',
+                ],
+            ]);
+        }
+
+        return array_merge($common, [
+            'bedsheet_variation' => [
+                'label' => 'Bedsheet Variation (Meesho)',
+                'attr_label' => 'Bedsheet Variation',
+                'description' => 'One of "Single", "Double", "Queen", "King", "Crib" ONLY if size is supplied, else "".',
+            ],
+            'bedsheet_dimensions_inches' => [
+                'label' => 'Dimensions in Inches (Meesho)',
+                'attr_label' => 'Dimensions (Inches)',
+                'description' => 'Dimensions format like "108*108-(King)", "100*90-(Queen)", "90*100-(Double)", or "Others" ONLY if supplied, else "".',
+            ],
+            'bedsheet_length' => [
+                'label' => 'Bedsheet Length in Inches (Meesho)',
+                'attr_label' => 'Bedsheet Length',
+                'description' => 'Numeric length in inches ONLY if supplied, else "".',
+            ],
+            'bedsheet_width' => [
+                'label' => 'Bedsheet Width in Inches (Meesho)',
+                'attr_label' => 'Bedsheet Width',
+                'description' => 'Numeric width in inches ONLY if supplied, else "".',
+            ],
+            'thread_count' => [
+                'label' => 'Thread Count (Meesho/Amazon)',
+                'attr_label' => 'Thread Count',
+                'description' => 'Numeric thread count ONLY if explicitly supplied, else "".',
+            ],
+            'ideal_season' => [
+                'label' => 'Ideal Season (Meesho)',
+                'attr_label' => 'Ideal Season',
+                'description' => 'One of "Summer", "AC Room", "Mild Winter", "Heavy Winter" if stated or clearly suited, else "".',
+            ],
+            'quality' => [
+                'label' => 'Quality (Meesho)',
+                'attr_label' => 'Quality',
+                'description' => 'One of "Fine", "Regular", "Superfine", "Coarse" ONLY if explicitly stated, else "".',
+            ],
+            'secondary_color' => [
+                'label' => 'Secondary Color (Meesho)',
+                'attr_label' => 'Secondary Color',
+                'description' => 'Visible secondary motif/border color on bedsheet, else "".',
+            ],
+        ]);
+    }
+
+    /**
+     * @return array{title: string, fields: string[], labels: array<string, string>}
+     */
+    public static function marketplaceSectionConfig(string $category): array
+    {
+        $defs = self::marketplaceFieldDefinitions($category);
+        $labels = [];
+        foreach ($defs as $key => $meta) {
+            $labels[$key] = $meta['label'];
+        }
+
+        return [
+            'title' => '7. Marketplace Fields (Meesho, Flipkart & Amazon)',
+            'fields' => array_keys($defs),
+            'labels' => $labels,
+        ];
+    }
+
+    /**
+     * Validate and normalize marketplace enrichment fields cleanly as strings.
+     *
+     * @param array<string, mixed> $raw
+     * @return array<string, string>
+     */
+    public static function validateAndNormalizeMarketplaceFields(string $category, array $raw = []): array
+    {
+        $defs = self::marketplaceFieldDefinitions($category);
+        $normalized = [];
+
+        foreach (array_keys($defs) as $key) {
+            $val = $raw[$key] ?? '';
+            if (is_array($val) || is_object($val)) {
+                $val = '';
+            }
+            $str = trim(str_replace('™', '', strip_tags((string) $val)));
+            if (in_array(strtolower($str), ['n/a', 'na', 'null', 'none', 'unknown', 'not specified'], true)) {
+                $str = '';
+            }
+            $normalized[$key] = mb_substr($str, 0, 500);
+        }
+
+        foreach (['bedsheet_length', 'bedsheet_width', 'thread_count'] as $numField) {
+            if (isset($normalized[$numField]) && $normalized[$numField] !== '') {
+                $normalized[$numField] = preg_replace('/[^\d.]/', '', $normalized[$numField]) ?? '';
+            }
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * Map marketplace field keys -> ProductAttribute labels saved on Draft products.
+     *
+     * @return array<string, string>
+     */
+    public static function marketplaceAttributeLabelMap(string $category): array
+    {
+        $map = [];
+        foreach (self::marketplaceFieldDefinitions($category) as $key => $meta) {
+            $map[$key] = $meta['attr_label'];
+        }
+
+        return $map;
     }
 
     /**

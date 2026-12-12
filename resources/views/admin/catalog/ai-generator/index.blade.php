@@ -483,6 +483,45 @@
                                 </div>
                             </div>
                         </template>
+
+                        <!-- 7. Marketplace Fields (Meesho, Flipkart & Amazon) -->
+                        <div class="rounded-xl border border-pink-200 bg-white shadow-xs p-5 space-y-4">
+                            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-pink-100 pb-2.5">
+                                <div>
+                                    <h3 class="text-sm font-bold text-slate-900" x-text="activeMarketplaceSection().title"></h3>
+                                    <p class="text-[11px] text-slate-500 mt-0.5">Saved automatically into product attributes for one-click Meesho (.xlsx), Flipkart (.xls) &amp; Amazon feeds.</p>
+                                </div>
+                                <button type="button"
+                                        @click="generate('marketplace')"
+                                        :disabled="generating"
+                                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-pink-200 bg-pink-50 hover:bg-pink-100 text-pink-800 text-[11px] font-semibold disabled:opacity-50">
+                                    Regenerate Section
+                                </button>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <template x-for="mktKey in activeMarketplaceSection().fields" :key="mktKey">
+                                    <div :class="['marketplace_keywords', 'marketplace_key_features', 'package_contents'].includes(mktKey) ? 'sm:col-span-2' : ''">
+                                        <div class="flex items-center justify-between gap-2 mb-1">
+                                            <label class="block text-xs font-semibold text-slate-700" x-text="activeMarketplaceSection().labels[mktKey] || formatFieldLabel(mktKey)"></label>
+                                            <span class="text-[10px] font-mono text-slate-400" x-text="mktKey"></span>
+                                        </div>
+
+                                        <template x-if="['marketplace_keywords', 'marketplace_key_features'].includes(mktKey)">
+                                            <textarea x-model="marketplace[mktKey]"
+                                                      rows="2"
+                                                      class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs sm:text-sm text-slate-900 focus:outline-none focus:border-amber-500"></textarea>
+                                        </template>
+
+                                        <template x-if="!['marketplace_keywords', 'marketplace_key_features'].includes(mktKey)">
+                                            <input type="text"
+                                                   x-model="marketplace[mktKey]"
+                                                   class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:border-amber-500">
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- TAB 2: STOREFRONT & SEO PREVIEW -->
@@ -574,6 +613,8 @@
 function aiProductGenerator() {
     const womenSections = @js($womenSections);
     const bedsheetSections = @js($bedsheetSections);
+    const womenMarketplaceSection = @js($womenMarketplaceSection);
+    const bedsheetMarketplaceSection = @js($bedsheetMarketplaceSection);
     const womenHeaders = @js($womenHeaders);
     const bedsheetHeaders = @js($bedsheetHeaders);
     const womenSlugs = @js($womenSlugs);
@@ -610,6 +651,7 @@ function aiProductGenerator() {
         errorMessage: '',
         statusMessage: '',
         product: {},
+        marketplace: {},
         initialAiProduct: null,
 
         csrfToken() {
@@ -622,6 +664,10 @@ function aiProductGenerator() {
 
         activeSections() {
             return this.generatedCategory === 'women_clothing' ? womenSections : bedsheetSections;
+        },
+
+        activeMarketplaceSection() {
+            return this.generatedCategory === 'women_clothing' ? womenMarketplaceSection : bedsheetMarketplaceSection;
         },
 
         activeHeaderCount() {
@@ -697,6 +743,7 @@ function aiProductGenerator() {
                 success: true,
                 category: this.generatedCategory,
                 product: this.product,
+                marketplace: this.marketplace,
             }, null, 2);
         },
 
@@ -819,7 +866,10 @@ function aiProductGenerator() {
                 this.generatedCategory = data.category;
                 this.product = data.product;
                 if (section === 'all') {
+                    this.marketplace = data.marketplace || {};
                     this.initialAiProduct = JSON.parse(JSON.stringify(data.product));
+                } else if (section === 'marketplace' && data.marketplace) {
+                    this.marketplace = data.marketplace;
                 }
                 this.hasGenerated = true;
                 this.$nextTick(() => this.syncRichEditor(true));
@@ -828,7 +878,7 @@ function aiProductGenerator() {
                     ? ` Applied ${data.learned_examples_count} learned style example(s).`
                     : '';
                 this.statusMessage = section === 'all'
-                    ? `Generated ${this.activeHeaderCount()} structured fields using ${data.model}.${learnedNote} Review & edit before saving or exporting.`
+                    ? `Generated ${this.activeHeaderCount()} catalog fields + ${Object.keys(this.marketplace || {}).length} marketplace fields using ${data.model}.${learnedNote} Review & edit before saving or exporting.`
                     : `Regenerated '${section}' section while keeping your other edits intact.`;
             } catch (e) {
                 this.errorMessage = 'Request failed or timed out while contacting the server.';
@@ -948,6 +998,7 @@ function aiProductGenerator() {
                     body: JSON.stringify({
                         category: this.generatedCategory,
                         product: this.product,
+                        marketplace: this.marketplace,
                         initial_product: this.initialAiProduct,
                         supplier_description: this.supplierDescription,
                         learn_from_edits: this.learnFromEdits,

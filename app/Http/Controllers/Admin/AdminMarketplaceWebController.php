@@ -10,6 +10,7 @@ use App\Models\Category;
 use App\Models\MarketplaceTemplate;
 use App\Models\Product;
 use App\Models\ProductMarketplaceValue;
+use App\Models\StoreSettings;
 use App\Models\VariantMarketplaceValue;
 use App\Services\Marketplace\MarketplaceListingService;
 use Illuminate\Http\RedirectResponse;
@@ -137,14 +138,7 @@ class AdminMarketplaceWebController extends Controller
             return back()->with('error', 'Please upload a valid Flipkart Excel template (.xls file).');
         }
 
-        $rawProductIds = $request->input('product_ids', []);
-        if (is_string($rawProductIds)) {
-            $rawProductIds = explode(',', $rawProductIds);
-        }
-        if (empty($rawProductIds) && $request->filled('product_id')) {
-            $rawProductIds = [$request->input('product_id')];
-        }
-        $productIds = array_values(array_unique(array_filter(array_map('intval', (array) $rawProductIds))));
+        $productIds = $this->parseProductIds($request);
 
         if (empty($productIds)) {
             return back()->with('error', 'Please select at least one product from your catalogue.');
@@ -155,6 +149,7 @@ class AdminMarketplaceWebController extends Controller
                 'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position')->with(['optionValues.option', 'inventoryLevels']),
                 'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues.optionValue']),
                 'category',
+                'productAttributes',
             ])
             ->get();
 
@@ -162,10 +157,7 @@ class AdminMarketplaceWebController extends Controller
             return back()->with('error', 'The selected products could not be found.');
         }
 
-        $siteUrl = rtrim(config('app.url') ?: 'https://dhansree.com', '/');
-        if (str_contains($siteUrl, 'localhost') || str_contains($siteUrl, '127.0.0.1')) {
-            $siteUrl = 'https://dhansree.com';
-        }
+        $siteUrl = $this->marketplaceSiteUrl();
 
         $allowedColors = [
             'Beige', 'Black', 'Blue', 'Brown', 'Dark Blue', 'Dark Green', 'Gold', 'Green', 'Grey',
@@ -193,31 +185,17 @@ class AdminMarketplaceWebController extends Controller
                 continue;
             }
 
-            // Gather product image URLs (ensuring absolute HTTPS & .jpeg extension for Flipkart)
             $imageUrls = [];
             foreach ($product->images as $img) {
-                $url = $img->url;
-                if (!empty($url)) {
-                    if (!str_starts_with($url, 'http://') && !str_starts_with($url, 'https://')) {
-                        $url = $siteUrl . '/' . ltrim($url, '/');
-                    } elseif (str_contains($url, 'localhost') || str_contains($url, '127.0.0.1')) {
-                        $path = parse_url($url, PHP_URL_PATH);
-                        $url = $siteUrl . ($path ?: '');
-                    }
-                    $url = preg_replace('/\.(webp|png)$/i', '.jpeg', $url);
-                    if (!in_array($url, $imageUrls, true)) {
-                        $imageUrls[] = $url;
-                    }
+                $resolved = MarketplaceListingService::marketplaceImageUrl($img->url, $siteUrl);
+                if ($resolved !== '' && !in_array($resolved, $imageUrls, true)) {
+                    $imageUrls[] = $resolved;
                 }
             }
 
             if (empty($imageUrls)) {
-                $fallback = $product->primary_image_url;
-                if ($fallback) {
-                    if (!str_starts_with($fallback, 'http://') && !str_starts_with($fallback, 'https://')) {
-                        $fallback = $siteUrl . '/' . ltrim($fallback, '/');
-                    }
-                    $fallback = preg_replace('/\.(webp|png)$/i', '.jpeg', $fallback);
+                $fallback = MarketplaceListingService::marketplaceImageUrl($product->primary_image_url, $siteUrl);
+                if ($fallback !== '') {
                     $imageUrls[] = $fallback;
                 }
             }
@@ -312,25 +290,7 @@ class AdminMarketplaceWebController extends Controller
                     $matchedImages = $product->images;
                 }
 
-                $variantImageUrls = [];
-                foreach ($matchedImages as $mImg) {
-                    $mUrl = $mImg->url;
-                    if (!empty($mUrl)) {
-                        if (!str_starts_with($mUrl, 'http://') && !str_starts_with($mUrl, 'https://')) {
-                            $mUrl = $siteUrl . '/' . ltrim($mUrl, '/');
-                        } elseif (str_contains($mUrl, 'localhost') || str_contains($mUrl, '127.0.0.1')) {
-                            $path = parse_url($mUrl, PHP_URL_PATH);
-                            $mUrl = $siteUrl . ($path ?: '');
-                        }
-                        $mUrl = preg_replace('/\.(webp|png)$/i', '.jpeg', $mUrl);
-                        if (!in_array($mUrl, $variantImageUrls, true)) {
-                            $variantImageUrls[] = $mUrl;
-                        }
-                    }
-                }
-                if (empty($variantImageUrls)) {
-                    $variantImageUrls = $imageUrls;
-                }
+                $variantImageUrls = $this->collectVariantImageUrls($product, $matchedImages, $imageUrls, $siteUrl);
 
                 $variantsPayload[] = [
                     'sku' => $sku,
@@ -346,11 +306,10 @@ class AdminMarketplaceWebController extends Controller
                 ];
             }
 
-            $description = strip_tags((string) ($product->description ?: $product->short_description ?: ''));
-            $description = trim(preg_replace('/\s+/', ' ', $description));
-            if (strlen($description) < 50) {
-                $description = "Upgrade your ethnic wardrobe with this elegant {$product->name}, beautifully designed with intricate craftsmanship and premium breathable cotton fabric. Perfect for festive celebrations, family gatherings, and everyday elegance with effortless style.";
-            }
+            $attrs = $this->productAttributeMap($product);
+            $description = $this->plainMarketplaceDescription($product, "Upgrade your ethnic wardrobe with this elegant {$product->name}, crafted with fine detailing and comfortable fabric. Ideal for festive celebrations, family gatherings, and everyday styling.");
+            $keywords = $attrs['search keywords'] ?? 'women kurta set::anarkali suit set with dupatta::cotton printed kurta pant set::dhansree ethnic wear::festive party wear suit set';
+            $keyFeatures = $attrs['key features'] ?? 'Authentic Jaipur Craftsmanship & Detailing::Comfortable All-Day Fit with Matching Bottom::Dupatta with Graceful Styling::Ideal for Festive, Casual and Everyday Wear';
 
             $productsPayload[] = [
                 'product' => [
@@ -362,8 +321,8 @@ class AdminMarketplaceWebController extends Controller
                     'style_code' => $baseStyleCode,
                     'hsn' => $product->hsn_code ?: '6204',
                     'description' => $description,
-                    'keywords' => 'women kurta set::anarkali suit set with dupatta::cotton printed kurta pant set::dhansree ethnic wear::festive party wear suit set',
-                    'key_features' => 'Premium Pure Cotton 60x60 Breathable Fabric::Authentic Jaipur Handcrafted Detailing::Comfortable All-Day Fit with Matching Bottom::Dupatta with Elegant Borders and Styling::Ideal for Festive, Casual and Everyday Wear',
+                    'keywords' => $keywords,
+                    'key_features' => $keyFeatures,
                 ],
                 'variants' => $variantsPayload,
                 'images' => $imageUrls,
@@ -376,7 +335,6 @@ class AdminMarketplaceWebController extends Controller
 
         $payload = [
             'products' => $productsPayload,
-            // Backwards compatibility for single product consumers
             'product' => $productsPayload[0]['product'],
             'variants' => $productsPayload[0]['variants'],
             'images' => $productsPayload[0]['images'],
@@ -389,33 +347,221 @@ class AdminMarketplaceWebController extends Controller
 
         $uniquePrefix = 'fk_' . time() . '_' . uniqid();
         $tempExcelPath = $tempDir . '/' . $uniquePrefix . '_' . $originalFilename;
-        $tempJsonPath = $tempDir . '/' . $uniquePrefix . '.json';
-
         $file->move($tempDir, basename($tempExcelPath));
-        file_put_contents($tempJsonPath, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
-        $scriptPath = base_path('app/Services/Marketplace/scripts/populate_flipkart_template.py');
-        $command = "python3 " . escapeshellarg($scriptPath) . " " . escapeshellarg($tempExcelPath) . " " . escapeshellarg($tempJsonPath) . " 2>&1";
-
-        $output = [];
-        $returnCode = 0;
-        exec($command, $output, $returnCode);
-        $outputStr = implode("\n", $output);
-
-        @unlink($tempJsonPath);
-
-        if ($returnCode !== 0 || !str_contains($outputStr, 'SUCCESS')) {
-            Log::error('Flipkart Template Auto-Populate Error', [
-                'output' => $outputStr,
-                'return_code' => $returnCode,
-                'product_ids' => $productIds,
-            ]);
+        $err = $this->runPythonPopulator('populate_flipkart_template.py', $tempExcelPath, $payload, $productIds);
+        if ($err !== null) {
             @unlink($tempExcelPath);
-            return back()->with('error', 'Failed to populate Flipkart template: ' . ($outputStr ?: 'Execution failed'));
+            return back()->with('error', 'Failed to populate Flipkart template: ' . $err);
         }
 
         return response()->download($tempExcelPath, $originalFilename, [
             'Content-Type' => 'application/vnd.ms-excel',
+        ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * Download blank official Meesho bulk listing template (.xlsx) for Kurtis or Bedsheets.
+     */
+    public function downloadMeeshoTemplate(Request $request): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    {
+        $kind = strtolower((string) $request->input('type', 'kurti')) === 'bedsheet' ? 'bedsheet' : 'kurti';
+        [$path, $downloadName] = $this->resolveMeeshoTemplateFile($kind);
+
+        if ($path === null || !file_exists($path)) {
+            abort(404, 'Meesho bulk template file not found.');
+        }
+
+        return response()->download($path, $downloadName, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    /**
+     * Auto-populate and download an official Meesho bulk listing template (.xlsx) for selected products.
+     */
+    public function populateMeeshoTemplate(Request $request)
+    {
+        $request->validate([
+            'template_kind' => 'required|in:kurti,bedsheet',
+            'product_id' => 'nullable|integer|exists:products,id',
+            'product_ids' => 'nullable',
+            'return_discount' => 'nullable|numeric|min:0|max:500',
+            'template_file' => 'nullable|file|max:30720',
+        ]);
+
+        $kind = $request->input('template_kind', 'kurti');
+        $productIds = $this->parseProductIds($request);
+        if (empty($productIds)) {
+            return back()->with('error', 'Please select at least one product to generate the Meesho feed.');
+        }
+
+        $products = Product::whereIn('id', $productIds)
+            ->with([
+                'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position')->with(['optionValues.option', 'inventoryLevels']),
+                'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues.optionValue']),
+                'category',
+                'productAttributes',
+            ])
+            ->get();
+
+        if ($products->isEmpty()) {
+            return back()->with('error', 'The selected products could not be found.');
+        }
+
+        $tempDir = storage_path('app/temp');
+        if (!is_dir($tempDir)) {
+            @mkdir($tempDir, 0777, true);
+        }
+
+        $uniquePrefix = 'meesho_' . $kind . '_' . time() . '_' . uniqid();
+        $date = now()->format('Y-m-d');
+        $downloadName = $kind === 'bedsheet'
+            ? "Dhansree-Meesho-Bedsheets-12776-{$date}.xlsx"
+            : "Dhansree-Meesho-Kurti-Set-11217-{$date}.xlsx";
+
+        if ($request->hasFile('template_file')) {
+            $uploaded = $request->file('template_file');
+            if (strtolower($uploaded->getClientOriginalExtension()) !== 'xlsx') {
+                return back()->with('error', 'Meesho bulk templates must be in .xlsx format.');
+            }
+            $downloadName = $uploaded->getClientOriginalName() ?: $downloadName;
+            $tempExcelPath = $tempDir . '/' . $uniquePrefix . '.xlsx';
+            $uploaded->move($tempDir, basename($tempExcelPath));
+        } else {
+            [$builtInPath] = $this->resolveMeeshoTemplateFile($kind);
+            if ($builtInPath === null || !file_exists($builtInPath)) {
+                return back()->with('error', 'Built-in Meesho .xlsx template file is missing on the server.');
+            }
+            $tempExcelPath = $tempDir . '/' . $uniquePrefix . '.xlsx';
+            if (!@copy($builtInPath, $tempExcelPath)) {
+                return back()->with('error', 'Unable to prepare temporary Meesho Excel file.');
+            }
+        }
+
+        $siteUrl = $this->marketplaceSiteUrl();
+        $storeSettings = StoreSettings::current();
+        $sellerAddr = trim((string) ($storeSettings->address_line1 ?: 'C-197 Murlipura Scheme, Jaipur, Rajasthan'));
+        $sellerPin = trim((string) ($storeSettings->postal_code ?: '302039'));
+        $defaultDiscount = $request->filled('return_discount')
+            ? (float) $request->input('return_discount')
+            : ($kind === 'bedsheet' ? 16.0 : 36.0);
+
+        $productsPayload = [];
+
+        foreach ($products as $product) {
+            if ($product->variants->isEmpty()) {
+                continue;
+            }
+
+            $attrs = $this->productAttributeMap($product);
+            $imageUrls = [];
+            foreach ($product->images as $img) {
+                $resolved = MarketplaceListingService::marketplaceImageUrl($img->url, $siteUrl);
+                if ($resolved !== '' && !in_array($resolved, $imageUrls, true)) {
+                    $imageUrls[] = $resolved;
+                }
+            }
+            if (empty($imageUrls)) {
+                $fallback = MarketplaceListingService::marketplaceImageUrl($product->primary_image_url, $siteUrl);
+                if ($fallback !== '') {
+                    $imageUrls[] = $fallback;
+                }
+            }
+
+            $firstSku = $product->variants->first()?->sku;
+            $baseStyleCode = $firstSku
+                ? preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|FREE)$/i', '', $firstSku)
+                : ('DS-' . $product->id);
+            $gstPercent = (string) round((($product->gst_rate_bps ?? $storeSettings->default_gst_rate_bps ?? 500) / 100));
+
+            $variantsPayload = [];
+            foreach ($product->variants as $variant) {
+                $size = $variant->size_option ?: $variant->display_option_label ?: 'Free Size';
+                $colorName = $this->resolveVariantColorName($variant) ?: ($attrs['color'] ?? 'Multicolor');
+
+                $matchedImages = $product->images->filter(function ($img) use ($variant, $colorName) {
+                    if ($img->productImageVariants->contains('variant_id', $variant->id)) {
+                        return true;
+                    }
+                    return $colorName !== '' && $img->productImageOptionValues->contains(
+                        fn($iov) => strcasecmp($iov->optionValue?->value ?? '', $colorName) === 0
+                    );
+                })->values();
+                if ($matchedImages->isEmpty()) {
+                    $matchedImages = $product->images;
+                }
+
+                $variantImages = $this->collectVariantImageUrls($product, $matchedImages, $imageUrls, $siteUrl);
+                $sp = $variant->price_rupees > 0 ? $variant->price_rupees : ($kind === 'bedsheet' ? 799.0 : 1299.0);
+                $mrp = $variant->mrp_rupees > $sp ? $variant->mrp_rupees : round($sp * 1.4);
+
+                $variantsPayload[] = [
+                    'sku' => $variant->sku ?: ('DS-' . $product->id . '-' . $variant->id),
+                    'size' => $size,
+                    'color' => $colorName,
+                    'style_code' => $baseStyleCode,
+                    'price' => (float) $sp,
+                    'mrp' => (float) $mrp,
+                    'stock' => max(1, (int) $variant->stock_on_hand),
+                    'weight_grams' => $variant->weight_grams ?: ($kind === 'bedsheet' ? 850 : 350),
+                    'return_discount' => $defaultDiscount,
+                    'images' => $variantImages,
+                ];
+            }
+
+            $description = $this->plainMarketplaceDescription(
+                $product,
+                $kind === 'bedsheet'
+                    ? "{$product->name} crafted by Dhansree in Jaipur. Soft, durable everyday comfort for your bedroom."
+                    : "{$product->name} crafted by Dhansree in Jaipur. Comfortable ethnic wear tailored for festive & daily occasions."
+            );
+
+            $brand = trim((string) ($product->brand ?: 'Dhansree'));
+            if (in_array(strtolower($brand), ['generic', 'dhanshree', 'dhansree trends', 'dhanshree trends'], true)) {
+                $brand = 'Dhansree';
+            }
+
+            $productsPayload[] = [
+                'product' => [
+                    'id' => $product->id,
+                    'name' => mb_substr($product->name, 0, 150),
+                    'brand' => $brand,
+                    'gst_percent' => $gstPercent,
+                    'hsn' => $product->hsn_code ?: ($kind === 'bedsheet' ? '6304' : '6204'),
+                    'color' => $attrs['color'] ?? 'Multicolor',
+                    'style_code' => $baseStyleCode,
+                    'description' => $description,
+                ],
+                'attributes' => (object) $attrs,
+                'variants' => $variantsPayload,
+                'images' => $imageUrls,
+            ];
+        }
+
+        if (empty($productsPayload)) {
+            @unlink($tempExcelPath);
+            return back()->with('error', 'None of the selected products have active variants.');
+        }
+
+        $payload = [
+            'template_kind' => $kind,
+            'seller' => [
+                'company_name' => $storeSettings->store_name ?: 'Dhansree',
+                'address' => $sellerAddr,
+                'pincode' => $sellerPin,
+            ],
+            'products' => $productsPayload,
+        ];
+
+        $err = $this->runPythonPopulator('populate_meesho_template.py', $tempExcelPath, $payload, $productIds);
+        if ($err !== null) {
+            @unlink($tempExcelPath);
+            return back()->with('error', 'Failed to populate Meesho template: ' . $err);
+        }
+
+        return response()->download($tempExcelPath, $downloadName, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ])->deleteFileAfterSend(true);
     }
 
@@ -515,5 +661,156 @@ class AdminMarketplaceWebController extends Controller
         if (str_contains($c, 'purple') || str_contains($c, 'lavender')) return 'Purple';
 
         return in_array($defaultColor, $allowed, true) ? $defaultColor : 'Multicolor';
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function parseProductIds(Request $request): array
+    {
+        $rawProductIds = $request->input('product_ids', []);
+        if (is_string($rawProductIds)) {
+            $rawProductIds = explode(',', $rawProductIds);
+        }
+        if (empty($rawProductIds) && $request->filled('product_id')) {
+            $rawProductIds = [$request->input('product_id')];
+        }
+
+        return array_values(array_unique(array_filter(array_map('intval', (array) $rawProductIds))));
+    }
+
+    private function marketplaceSiteUrl(): string
+    {
+        $siteUrl = rtrim((string) (config('app.url') ?: 'https://dhansree.com'), '/');
+        if (str_contains($siteUrl, 'localhost') || str_contains($siteUrl, '127.0.0.1')) {
+            return 'https://dhansree.com';
+        }
+        return $siteUrl;
+    }
+
+    /**
+     * @return array{0: ?string, 1: string}
+     */
+    private function resolveMeeshoTemplateFile(string $kind): array
+    {
+        $isBedsheet = $kind === 'bedsheet';
+        $downloadName = $isBedsheet
+            ? 'Bedsheets-12776-EXTERNAL-MeeshoTemplate2PricesGSTIN.xlsx'
+            : 'Kurti-With-Dupatta---Bottomwear-11217-EXTERNAL-MeeshoTemplate2PricesGSTIN.xlsx';
+
+        $candidates = $isBedsheet
+            ? [
+                storage_path('app/marketplace/meesho_bedsheets_template.xlsx'),
+                resource_path('templates/marketplace/bedsheets_meesho.xlsx'),
+            ]
+            : [
+                storage_path('app/marketplace/meesho_kurti_dupatta_bottomwear_template.xlsx'),
+                resource_path('templates/marketplace/kurti_dupatta_bottomwear_meesho.xlsx'),
+            ];
+
+        foreach ($candidates as $candidate) {
+            if (file_exists($candidate)) {
+                return [$candidate, $downloadName];
+            }
+        }
+
+        return [null, $downloadName];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function productAttributeMap(Product $product): array
+    {
+        $map = [];
+        foreach ($product->productAttributes as $attr) {
+            $k = strtolower(trim((string) $attr->label));
+            $v = trim((string) $attr->value);
+            if ($k !== '' && $v !== '') {
+                $map[$k] = $v;
+            }
+        }
+        return $map;
+    }
+
+    private function plainMarketplaceDescription(Product $product, string $fallback): string
+    {
+        $raw = (string) ($product->description ?: $product->short_description ?: '');
+        $plain = trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags(str_replace(
+            ['<br>', '<br/>', '<br />', '</p>', '</li>'],
+            [" ", " ", " ", " ", " "],
+            $raw
+        )))));
+
+        return mb_strlen($plain) >= 35 ? $plain : $fallback;
+    }
+
+    /**
+     * @param \Illuminate\Support\Collection<int, \App\Models\ProductImage> $matchedImages
+     * @param array<int, string> $fallbackUrls
+     * @return array<int, string>
+     */
+    private function collectVariantImageUrls(Product $product, $matchedImages, array $fallbackUrls, string $siteUrl): array
+    {
+        $variantImageUrls = [];
+        foreach ($matchedImages as $mImg) {
+            $resolved = MarketplaceListingService::marketplaceImageUrl($mImg->url, $siteUrl);
+            if ($resolved !== '' && !in_array($resolved, $variantImageUrls, true)) {
+                $variantImageUrls[] = $resolved;
+            }
+        }
+
+        return !empty($variantImageUrls) ? $variantImageUrls : $fallbackUrls;
+    }
+
+    private function resolveVariantColorName(\App\Models\ProductVariant $variant): ?string
+    {
+        foreach ($variant->optionValues as $ov) {
+            $optName = strtolower($ov->option?->name ?? '');
+            if (in_array($optName, ['color', 'colour', 'shade'], true)) {
+                return $ov->value;
+            }
+        }
+
+        $standardSizes = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL', '5XL', 'FREE', 'FREE SIZE', 'SINGLE', 'DOUBLE', 'QUEEN', 'KING'];
+        foreach ($variant->optionValues as $ov) {
+            if (!in_array(strtoupper((string) $ov->value), $standardSizes, true)) {
+                return $ov->value;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<int, int> $productIds
+     */
+    private function runPythonPopulator(string $scriptName, string $excelPath, array $payload, array $productIds): ?string
+    {
+        $tempJsonPath = preg_replace('/\.(xlsx|xls)$/i', '', $excelPath) . '.json';
+        file_put_contents($tempJsonPath, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+        $scriptPath = base_path('app/Services/Marketplace/scripts/' . $scriptName);
+        $command = 'python3 ' . escapeshellarg($scriptPath) . ' ' . escapeshellarg($excelPath) . ' ' . escapeshellarg($tempJsonPath) . ' 2>&1';
+
+        $output = [];
+        $returnCode = 0;
+        exec($command, $output, $returnCode);
+        $outputStr = implode("\n", $output);
+
+        @unlink($tempJsonPath);
+
+        if ($returnCode !== 0 || !str_contains($outputStr, 'SUCCESS')) {
+            Log::error('Marketplace Template Auto-Populate Error', [
+                'script' => $scriptName,
+                'output' => $outputStr,
+                'return_code' => $returnCode,
+                'product_ids' => $productIds,
+            ]);
+            return $outputStr ?: 'Execution failed';
+        }
+
+        return null;
     }
 }

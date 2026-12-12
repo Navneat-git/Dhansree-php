@@ -872,4 +872,103 @@ class AiProductListingGeneratorTest extends TestCase
             ->assertOk()
             ->assertJsonPath('counts.bedsheets', 0);
     }
+
+    public function test_combined_gemini_generates_marketplace_fields_and_saves_to_product_attributes(): void
+    {
+        Config::set('services.ai_generator.provider', 'gemini');
+        Config::set('services.gemini.api_key', 'AIzaSyTestCombinedMktKey');
+        Config::set('services.gemini.model', 'gemini-3.5-flash-lite');
+
+        Category::firstOrCreate(
+            ['slug' => 'women-suit-set'],
+            ['name' => 'Women Suit Set', 'is_visible' => true]
+        );
+
+        $productPayload = array_fill_keys(AiProductSchemaRegistry::csvHeaders('women_clothing'), '');
+        $productPayload['name'] = 'Jaipur Block Print Cotton Kurta Pant & Dupatta Set | Dhansree';
+        $productPayload['slug'] = 'jaipur-block-print-cotton-kurta-set-' . uniqid();
+        $productPayload['category_slug'] = 'women-suit-set';
+        $productPayload['brand'] = 'Dhansree';
+        $productPayload['card_shape'] = 'PORTRAIT';
+        $productPayload['color_options'] = 'Pink';
+        $productPayload['size_options'] = 'M, L, XL';
+        $productPayload['short_description'] = 'Cotton kurta set with pant and matching dupatta.';
+        $productPayload['description'] = '<p>Handcrafted cotton kurta set with matching pant and dupatta.</p>';
+        $productPayload['seo_title'] = 'Jaipur Cotton Kurta Set | Dhansree';
+        $productPayload['seo_description'] = 'Shop Jaipur cotton kurta set online at Dhansree.';
+        $productPayload['spec_fabric'] = 'Cotton';
+
+        $marketplacePayload = [
+            'marketplace_generic_name' => 'Kurti With Dupatta & Bottomwear',
+            'package_contents' => '1 Kurta, 1 Pant, 1 Dupatta',
+            'net_quantity' => 'Single',
+            'ideal_for' => 'Women',
+            'marketplace_keywords' => 'cotton kurta set::jaipuri kurta pant dupatta::women ethnic suit set',
+            'marketplace_key_features' => 'Pure Cotton Comfort::Calf Length Straight Kurta::Includes Matching Dupatta',
+            'kurta_length' => 'Calf Length',
+            'stitch_type' => 'Stitched',
+            'sleeve_styling' => 'Regular',
+            'ornamentation' => 'Not Applicable',
+            'set_type' => 'Kurta with Dupatta and Bottomwear',
+            'bottom_fabric' => 'Cotton',
+            'dupatta_fabric' => 'Cotton',
+            'bottom_color' => 'Pink',
+            'dupatta_color' => 'Pink',
+        ];
+
+        $capturedPayload = null;
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent' => function ($request) use (&$capturedPayload, $productPayload, $marketplacePayload) {
+                $capturedPayload = $request->data();
+                return Http::response([
+                    'candidates' => [
+                        [
+                            'content' => [
+                                'parts' => [
+                                    ['text' => json_encode([
+                                        'product' => $productPayload,
+                                        'marketplace' => $marketplacePayload,
+                                    ], JSON_THROW_ON_ERROR)],
+                                ],
+                            ],
+                            'finishReason' => 'STOP',
+                        ],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        $genRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate'), [
+            'category' => 'women_clothing',
+            'supplier_description' => 'Jaipur cotton printed kurta with pant and dupatta, sizes M L XL',
+        ]);
+
+        $genRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('marketplace.kurta_length', 'Calf Length')
+            ->assertJsonPath('marketplace.package_contents', '1 Kurta, 1 Pant, 1 Dupatta');
+
+        // Schema sent to Gemini must request both `product` and `marketplace` objects
+        $schemaProps = $capturedPayload['generationConfig']['responseJsonSchema']['properties'] ?? [];
+        $this->assertArrayHasKey('product', $schemaProps);
+        $this->assertArrayHasKey('marketplace', $schemaProps);
+
+        // Save Draft and verify marketplace attributes persist as ProductAttribute rows
+        $saveRes = $this->asAdmin()->postJson(route('admin.ai-generator.save-draft'), [
+            'category' => 'women_clothing',
+            'product' => $productPayload,
+            'marketplace' => $marketplacePayload,
+            'optional' => ['selling_price' => '1299', 'mrp' => '1999', 'sku' => 'DS-MKT-101'],
+        ]);
+
+        $saveRes->assertOk()->assertJsonPath('success', true);
+        $savedId = (int) $saveRes->json('product_id');
+        $savedProduct = Product::with('productAttributes')->findOrFail($savedId);
+        $attrMap = $savedProduct->productAttributes->pluck('value', 'label');
+
+        $this->assertSame('1 Kurta, 1 Pant, 1 Dupatta', $attrMap->get('Package Contents'));
+        $this->assertSame('Calf Length', $attrMap->get('Kurta Length'));
+        $this->assertSame('Stitched', $attrMap->get('Stitch Type'));
+        $this->assertSame('cotton kurta set::jaipuri kurta pant dupatta::women ethnic suit set', $attrMap->get('Search Keywords'));
+    }
 }

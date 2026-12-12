@@ -8,6 +8,9 @@
     selectedProductIds: {{ \Illuminate\Support\Js::from($products->take(1)->pluck('id')->map(fn($id) => (string)$id)->values()) }},
     productSearch: '',
     fileName: '',
+    meeshoFileName: '',
+    meeshoKind: {{ \Illuminate\Support\Js::from(str_contains(strtolower($selectedTemplate?->name ?? ''), 'bedsheet') ? 'bedsheet' : 'kurti') }},
+    meeshoReturnDiscount: {{ str_contains(strtolower($selectedTemplate?->name ?? ''), 'bedsheet') ? 16 : 36 }},
     isSubmitting: false,
     downloadDone: false,
     products: {{ \Illuminate\Support\Js::from($products->map(fn($p) => [
@@ -70,8 +73,13 @@
         this.fileName = f ? f.name : '';
         this.downloadDone = false;
     },
+    onMeeshoFileChange(e) {
+        const f = e.target.files[0];
+        this.meeshoFileName = f ? f.name : '';
+        this.downloadDone = false;
+    },
     scrollToTemplate() {
-        const el = document.getElementById('flipkart-template-card');
+        const el = document.getElementById('flipkart-template-card') || document.getElementById('meesho-template-card');
         if (el) {
             el.scrollIntoView({ behavior: 'smooth' });
         }
@@ -103,7 +111,7 @@
             </p>
         </div>
 
-        <div class="flex items-center gap-2.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
             <!-- Copy TSV Button -->
             <button type="button" @click="copyTable()"
                     class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition-all">
@@ -127,6 +135,17 @@
                    class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-all">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                     <span>Download Flipkart Excel (.xls)</span>
+                </a>
+            @elseif($selectedTemplate?->platform === 'MEESHO')
+                <a href="{{ route('admin.marketplace.meesho-template', ['type' => 'kurti']) }}"
+                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-pink-600 hover:bg-pink-700 text-white text-xs font-semibold shadow-xs transition-all">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    <span>Blank Kurti Template (.xlsx)</span>
+                </a>
+                <a href="{{ route('admin.marketplace.meesho-template', ['type' => 'bedsheet']) }}"
+                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-fuchsia-700 hover:bg-fuchsia-800 text-white text-xs font-semibold shadow-xs transition-all">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    <span>Blank Bedsheet Template (.xlsx)</span>
                 </a>
             @endif
 
@@ -444,6 +463,218 @@
             </div>
 
         </div>
+    @elseif($selectedTemplate?->platform === 'MEESHO')
+        <div id="meesho-template-card" class="rounded-2xl border-2 border-pink-200 bg-gradient-to-br from-pink-50/60 via-white to-fuchsia-50/40 p-5 shadow-xs space-y-5">
+
+            <!-- Header -->
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-pink-100 pb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-pink-600 text-white flex items-center justify-center font-black text-base shadow-sm shrink-0">
+                        MS
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                            <span>Meesho Bulk Catalog Auto-Populate</span>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                Official .xlsx (11217 &amp; 12776)
+                            </span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            Generate QC-compliant Meesho bulk upload Excel files (.xlsx) for <strong>Kurtis With Dupatta &amp; Bottomwear (11217)</strong> and <strong>Bedsheets (12776)</strong> using your saved AI &amp; catalog attributes, JPEG image URLs, and Validation Sheet values.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 text-[11px] font-semibold text-pink-800 bg-pink-100/70 px-3 py-1.5 rounded-lg shrink-0">
+                    <span>Strict Meesho Validation Matched</span>
+                </div>
+            </div>
+
+            <!-- Form -->
+            <form method="POST" action="{{ route('admin.marketplace.meesho-populate') }}" enctype="multipart/form-data"
+                  @submit="isSubmitting = true; setTimeout(() => { isSubmitting = false; downloadDone = true; }, 4500)">
+                @csrf
+                <input type="hidden" name="template_kind" :value="meeshoKind">
+                <template x-for="pid in selectedProductIds" :key="pid">
+                    <input type="hidden" name="product_ids[]" :value="pid">
+                </template>
+                <input type="hidden" name="product_id" :value="selectedProductIds[0] || ''">
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+                    <!-- Left: Inputs (7 cols) -->
+                    <div class="lg:col-span-7 space-y-4">
+                        <!-- Step 1: Select Meesho Category Template -->
+                        <div>
+                            <label class="block text-xs font-bold text-slate-800 mb-1.5">
+                                Step 1: Select Meesho Template Category <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <button type="button"
+                                        @click="meeshoKind = 'kurti'; meeshoReturnDiscount = 36"
+                                        :class="meeshoKind === 'kurti' ? 'border-pink-600 bg-pink-50 text-pink-900 ring-2 ring-pink-200' : 'border-slate-200 bg-white text-slate-700 hover:border-pink-300'"
+                                        class="text-left p-3 rounded-xl border transition-all">
+                                    <div class="text-xs font-bold">Kurti With Dupatta &amp; Bottomwear</div>
+                                    <div class="text-[10px] text-slate-500 mt-0.5">Meesho Template ID: 11217 &bull; Size Chart + Bottom + Dupatta</div>
+                                </button>
+                                <button type="button"
+                                        @click="meeshoKind = 'bedsheet'; meeshoReturnDiscount = 16"
+                                        :class="meeshoKind === 'bedsheet' ? 'border-pink-600 bg-pink-50 text-pink-900 ring-2 ring-pink-200' : 'border-slate-200 bg-white text-slate-700 hover:border-pink-300'"
+                                        class="text-left p-3 rounded-xl border transition-all">
+                                    <div class="text-xs font-bold">Bedsheets</div>
+                                    <div class="text-[10px] text-slate-500 mt-0.5">Meesho Template ID: 12776 &bull; Thread Count + Dimensions + Pillows</div>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Step 2: Select Products -->
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between">
+                                <label class="block text-xs font-bold text-slate-800">
+                                    Step 2: Select Product(s) from Catalogue <span class="text-rose-500">*</span>
+                                    <span class="ml-1 text-[11px] font-semibold text-pink-700 bg-pink-100/70 px-2 py-0.5 rounded-full"
+                                          x-text="selectedProductIds.length + ' of ' + products.length + ' selected'"></span>
+                                </label>
+                                <div class="flex items-center gap-2 text-xs">
+                                    <button type="button" @click="selectAllFiltered()" class="text-pink-700 hover:text-pink-900 font-semibold hover:underline text-[11px]">
+                                        Select All
+                                    </button>
+                                    <span class="text-slate-300">&bull;</span>
+                                    <button type="button" @click="deselectAllFiltered()" class="text-slate-500 hover:text-slate-800 font-semibold hover:underline text-[11px]">
+                                        Clear
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="relative">
+                                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                                <input type="text" x-model="productSearch" placeholder="Filter by product name, SKU or #ID..."
+                                       class="w-full pl-9 pr-8 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-pink-500 focus:border-pink-500 shadow-2xs">
+                                <button type="button" x-show="productSearch" @click="productSearch = ''" class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold">&times;</button>
+                            </div>
+
+                            <div class="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 bg-white shadow-2xs">
+                                <template x-for="prod in filteredProducts" :key="prod.id">
+                                    <label class="flex items-center gap-3 p-2.5 hover:bg-pink-50/50 cursor-pointer transition-colors"
+                                           :class="isSelected(prod.id) ? 'bg-pink-50/70 border-l-4 border-l-pink-600 pl-2' : ''">
+                                        <input type="checkbox"
+                                               :value="prod.id"
+                                               :checked="isSelected(prod.id)"
+                                               @change="toggleProduct(prod.id)"
+                                               class="rounded border-slate-300 text-pink-600 focus:ring-pink-500 w-4 h-4 cursor-pointer">
+                                        <img :src="prod.image" :alt="prod.name"
+                                             class="w-9 h-9 object-cover rounded-md border border-slate-200 shrink-0 bg-slate-50">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center gap-1.5">
+                                                <span class="text-[10px] font-mono font-bold text-slate-400" x-text="'#' + prod.id"></span>
+                                                <span class="text-xs font-bold text-slate-800 truncate" x-text="prod.name"></span>
+                                            </div>
+                                            <div class="flex items-center gap-2 text-[10px] text-slate-500 mt-0.5">
+                                                <span class="font-mono" x-text="prod.sku"></span>
+                                                <span>&bull;</span>
+                                                <span class="font-bold text-emerald-700" x-text="prod.price"></span>
+                                            </div>
+                                        </div>
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-pink-100 text-pink-800 shrink-0"
+                                              x-text="prod.variants_count + ' variants'"></span>
+                                    </label>
+                                </template>
+                                <div x-show="filteredProducts.length === 0" class="p-6 text-center text-xs text-slate-400">
+                                    No products found matching "<span x-text="productSearch"></span>".
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Step 3: Pricing & Optional Template Override -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-800 mb-1">
+                                    Wrong/Defective Return Discount (₹)
+                                </label>
+                                <input type="number" name="return_discount" min="0" max="500" step="1"
+                                       x-model="meeshoReturnDiscount"
+                                       class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-pink-500 focus:border-pink-500">
+                                <p class="text-[10px] text-slate-500 mt-1">Subtracted from Meesho Price for the 2nd return price column.</p>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-800 mb-1">
+                                    Optional: Custom Blank Meesho .xlsx
+                                </label>
+                                <div class="relative border border-dashed border-pink-300 hover:border-pink-500 rounded-lg bg-white px-3 py-2 text-center cursor-pointer">
+                                    <input type="file" name="template_file" accept=".xlsx"
+                                           @change="onMeeshoFileChange($event)"
+                                           class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+                                    <div class="text-[11px] font-semibold text-slate-700 truncate pointer-events-none">
+                                        <span x-show="!meeshoFileName" class="text-pink-700">Use built-in official .xlsx (or drop custom)</span>
+                                        <span x-show="meeshoFileName" class="text-emerald-700 font-bold" x-text="meeshoFileName"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Submit Button -->
+                        <div class="pt-1">
+                            <button type="submit" :disabled="isSubmitting || selectedProductIds.length === 0"
+                                    class="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all disabled:opacity-60 disabled:cursor-not-allowed">
+                                <template x-if="!isSubmitting">
+                                    <span class="inline-flex items-center gap-2">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                                        <span x-show="selectedProductIds.length > 0">
+                                            Auto-Fill &amp; Download Meesho Excel (.xlsx) (<span x-text="selectedProductIds.length"></span> Products &bull; <span x-text="totalSelectedVariants"></span> Variants)
+                                        </span>
+                                        <span x-show="selectedProductIds.length === 0">
+                                            Select Products Above to Download (.xlsx)
+                                        </span>
+                                    </span>
+                                </template>
+                                <template x-if="isSubmitting">
+                                    <span class="inline-flex items-center gap-2">
+                                        <svg class="animate-spin w-4 h-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                        <span>Populating Official Meesho .xlsx...</span>
+                                    </span>
+                                </template>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Right: Summary Card (5 cols) -->
+                    <div class="lg:col-span-5 bg-white rounded-xl border border-pink-100 p-4 shadow-2xs space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                Meesho Feed Preview &amp; QC Checklist
+                            </div>
+                            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-pink-50 text-pink-700"
+                                  x-text="selectedProductIds.length + ' Product(s) &bull; ' + totalSelectedVariants + ' Variants'"></span>
+                        </div>
+
+                        <div x-show="selectedProductIds.length > 0" class="rounded-lg bg-slate-50 p-3 text-[11px] text-slate-700 space-y-1.5 border border-slate-200/70">
+                            <div class="font-bold text-slate-900">Automatically Validated Against Meesho Rules:</div>
+                            <div>&bull; <strong>Images:</strong> Direct HTTPS <code class="bg-slate-200/70 px-1 rounded">.jpeg</code> links (auto-converted on server)</div>
+                            <div>&bull; <strong>Brand Name:</strong> Set cleanly to <span class="font-bold">Dhansree</span> (unrestricted free-text column)</div>
+                            <div>&bull; <strong>Dropdowns:</strong> GST %, HSN ID (<span x-text="meeshoKind === 'bedsheet' ? '6304' : '6204'"></span>), Size Chart, Net Quantity &amp; Colors matched verbatim to <code>Validation Sheet</code></div>
+                            <div>&bull; <strong>Manufacturer / Packer / Importer:</strong> Jaipur store details &amp; pincode <code>302039</code> auto-filled</div>
+                        </div>
+
+                        <div x-show="selectedProductIds.length > 0" class="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                            <template x-for="prod in selectedProductsList" :key="prod.id">
+                                <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-pink-50/40 border border-pink-100">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <img :src="prod.image" class="w-8 h-8 rounded object-cover border border-slate-200 shrink-0">
+                                        <div class="min-w-0">
+                                            <div class="text-xs font-bold text-slate-800 truncate" x-text="prod.name"></div>
+                                            <div class="text-[10px] text-slate-500 font-mono" x-text="prod.sku + ' • ' + prod.price"></div>
+                                        </div>
+                                    </div>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-white text-pink-700 border border-pink-200 shrink-0" x-text="prod.variants_count + 'v'"></span>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+
+                </div>
+            </form>
+
+        </div>
     @endif
 
     <!-- Stats & Filter Bar -->
@@ -516,6 +747,12 @@
                         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-blue-700 hover:bg-blue-50 text-xs font-bold shadow-xs transition-colors">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
                     <span>Attach Flipkart Template & Download (.xls)</span>
+                </button>
+            @elseif($selectedTemplate?->platform === 'MEESHO')
+                <button type="button" @click="scrollToTemplate()"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-pink-700 hover:bg-pink-50 text-xs font-bold shadow-xs transition-colors">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
+                    <span>Generate Meesho Bulk Excel (.xlsx)</span>
                 </button>
             @endif
             <button type="button" @click="deselectAll()"

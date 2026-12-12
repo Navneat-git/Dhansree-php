@@ -113,7 +113,7 @@ class OpenAiProductListingService
                     'type' => 'json_schema',
                     'name' => 'dhansree_' . $cat . '_listing',
                     'strict' => true,
-                    'schema' => AiProductSchemaRegistry::buildStrictJsonSchema($cat),
+                    'schema' => AiProductSchemaRegistry::buildCombinedStrictJsonSchema($cat),
                 ],
             ],
         ];
@@ -157,21 +157,23 @@ class OpenAiProductListingService
             throw new RuntimeException('OpenAI returned an unreadable response format. Please retry.');
         }
 
-        $parsed = $this->extractAndValidateStructuredJson($cat, $body, $model);
+        $validated = $this->extractAndValidateStructuredJson($cat, $body, $model);
 
         // Enforce explicit optional inputs if provided and AI omitted/altered them
-        $parsed = AiProductSchemaRegistry::applyExplicitOptionalOverrides($cat, $parsed, $optionalDetails);
+        $parsedProduct = AiProductSchemaRegistry::applyExplicitOptionalOverrides($cat, $validated['product'], $optionalDetails);
+        $parsedMarketplace = $validated['marketplace'];
 
         // If regenerating a specific section, keep all manually edited fields in other sections intact
         if ($targetSection !== 'all' && !empty($existingDraft)) {
-            $parsed = AiProductSchemaRegistry::mergeRegeneratedSection($cat, $existingDraft, $parsed, $targetSection);
+            $parsedProduct = AiProductSchemaRegistry::mergeRegeneratedSection($cat, $existingDraft, $parsedProduct, $targetSection);
         }
 
         return [
             'category' => $cat,
             'model' => $model,
             'learned_examples_count' => $learnedExamples->count(),
-            'product' => $parsed,
+            'product' => $parsedProduct,
+            'marketplace' => $parsedMarketplace,
         ];
     }
 
@@ -311,14 +313,7 @@ class OpenAiProductListingService
             throw new RuntimeException('OpenAI returned unexpected JSON structure.');
         }
 
-        // Verify strict schema keys match expected fields exactly (reject unexpected keys)
-        $expectedKeys = AiProductSchemaRegistry::csvHeaders($category);
-        $extraKeys = array_diff(array_keys($decoded), $expectedKeys);
-        if (!empty($extraKeys)) {
-            throw new RuntimeException('OpenAI returned unexpected fields outside the schema (' . implode(', ', $extraKeys) . ').');
-        }
-
-        return AiProductSchemaRegistry::validateAndNormalizeProduct($category, $decoded);
+        return AiProductSchemaRegistry::validateCombinedPayload($category, $decoded, 'OpenAI');
     }
 
     /**

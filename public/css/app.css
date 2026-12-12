@@ -98,16 +98,20 @@
     --color-purple-800: oklch(43.8% 0.218 303.724);
     --color-purple-900: oklch(38.1% 0.176 304.987);
     --color-purple-950: oklch(29.1% 0.149 302.717);
+    --color-fuchsia-50: oklch(97.7% 0.017 320.058);
     --color-fuchsia-100: oklch(95.2% 0.037 318.852);
     --color-fuchsia-200: oklch(90.3% 0.076 319.62);
+    --color-fuchsia-700: oklch(51.8% 0.253 323.949);
     --color-fuchsia-800: oklch(45.2% 0.211 324.591);
     --color-pink-50: oklch(97.1% 0.014 343.198);
     --color-pink-100: oklch(94.8% 0.028 342.258);
     --color-pink-200: oklch(89.9% 0.061 343.231);
+    --color-pink-300: oklch(82.3% 0.12 346.018);
     --color-pink-500: oklch(65.6% 0.241 354.308);
     --color-pink-600: oklch(59.2% 0.249 0.584);
     --color-pink-700: oklch(52.5% 0.223 3.958);
     --color-pink-800: oklch(45.9% 0.187 3.815);
+    --color-pink-900: oklch(40.8% 0.153 2.432);
     --color-rose-50: oklch(96.9% 0.015 12.422);
     --color-rose-100: oklch(94.1% 0.03 12.58);
     --color-rose-200: oklch(89.2% 0.058 10.001);
@@ -2436,8 +2440,17 @@
   .border-orange-200 {
     border-color: var(--color-orange-200);
   }
+  .border-pink-100 {
+    border-color: var(--color-pink-100);
+  }
   .border-pink-200 {
     border-color: var(--color-pink-200);
+  }
+  .border-pink-300 {
+    border-color: var(--color-pink-300);
+  }
+  .border-pink-600 {
+    border-color: var(--color-pink-600);
   }
   .border-purple-100 {
     border-color: var(--color-purple-100);
@@ -2702,6 +2715,9 @@
   }
   .border-l-blue-600 {
     border-left-color: var(--color-blue-600);
+  }
+  .border-l-pink-600 {
+    border-left-color: var(--color-pink-600);
   }
   .\!bg-blue-100\/70 {
     background-color: color-mix(in srgb, oklch(93.2% 0.032 255.585) 70%, transparent) !important;
@@ -3120,6 +3136,9 @@
   .bg-fuchsia-100 {
     background-color: var(--color-fuchsia-100);
   }
+  .bg-fuchsia-700 {
+    background-color: var(--color-fuchsia-700);
+  }
   .bg-gold-100 {
     background-color: var(--color-gold-100);
   }
@@ -3312,11 +3331,32 @@
   .bg-pink-50 {
     background-color: var(--color-pink-50);
   }
+  .bg-pink-50\/40 {
+    background-color: color-mix(in srgb, oklch(97.1% 0.014 343.198) 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-pink-50) 40%, transparent);
+    }
+  }
+  .bg-pink-50\/70 {
+    background-color: color-mix(in srgb, oklch(97.1% 0.014 343.198) 70%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-pink-50) 70%, transparent);
+    }
+  }
   .bg-pink-100 {
     background-color: var(--color-pink-100);
   }
+  .bg-pink-100\/70 {
+    background-color: color-mix(in srgb, oklch(94.8% 0.028 342.258) 70%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-pink-100) 70%, transparent);
+    }
+  }
   .bg-pink-500 {
     background-color: var(--color-pink-500);
+  }
+  .bg-pink-600 {
+    background-color: var(--color-pink-600);
   }
   .bg-purple-50 {
     background-color: var(--color-purple-50);
@@ -3996,6 +4036,13 @@
     --tw-gradient-from: var(--color-maroon-900);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
+  .from-pink-50\/60 {
+    --tw-gradient-from: color-mix(in srgb, oklch(97.1% 0.014 343.198) 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --tw-gradient-from: color-mix(in oklab, var(--color-pink-50) 60%, transparent);
+    }
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
   .from-rich-black {
     --tw-gradient-from: var(--color-rich-black);
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
@@ -4188,6 +4235,13 @@
     --tw-gradient-to: color-mix(in srgb, #000 40%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
       --tw-gradient-to: color-mix(in oklab, var(--color-black) 40%, transparent);
+    }
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+  .to-fuchsia-50\/40 {
+    --tw-gradient-to: color-mix(in srgb, oklch(97.7% 0.017 320.058) 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --tw-gradient-to: color-mix(in oklab, var(--color-fuchsia-50) 40%, transparent);
     }
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
@@ -5087,11 +5141,17 @@
   .text-orange-800 {
     color: var(--color-orange-800);
   }
+  .text-pink-600 {
+    color: var(--color-pink-600);
+  }
   .text-pink-700 {
     color: var(--color-pink-700);
   }
   .text-pink-800 {
     color: var(--color-pink-800);
+  }
+  .text-pink-900 {
+    color: var(--color-pink-900);
   }
   .text-purple-300 {
     color: var(--color-purple-300);
@@ -5603,6 +5663,9 @@
     @supports (color: color-mix(in lab, red, red)) {
       --tw-ring-color: color-mix(in oklab, var(--color-maroon-800) 40%, transparent);
     }
+  }
+  .ring-pink-200 {
+    --tw-ring-color: var(--color-pink-200);
   }
   .ring-purple-500\/30 {
     --tw-ring-color: color-mix(in srgb, oklch(62.7% 0.265 303.9) 30%, transparent);
@@ -6279,6 +6342,12 @@
         border-color: color-mix(in oklab, var(--color-maroon-800) 80%, transparent);
       }
     }
+    .hover\:border-pink-300:hover {
+      border-color: var(--color-pink-300);
+    }
+    .hover\:border-pink-500:hover {
+      border-color: var(--color-pink-500);
+    }
     .hover\:border-rich-black\/30:hover {
       border-color: color-mix(in srgb, #1A0808 30%, transparent);
     }
@@ -6487,6 +6556,9 @@
     .hover\:bg-emerald-800:hover {
       background-color: var(--color-emerald-800);
     }
+    .hover\:bg-fuchsia-800:hover {
+      background-color: var(--color-fuchsia-800);
+    }
     .hover\:bg-gold-200:hover {
       background-color: var(--color-gold-200);
     }
@@ -6535,6 +6607,23 @@
     }
     .hover\:bg-neutral-50:hover {
       background-color: var(--color-neutral-50);
+    }
+    .hover\:bg-pink-50:hover {
+      background-color: var(--color-pink-50);
+    }
+    .hover\:bg-pink-50\/50:hover {
+      background-color: color-mix(in srgb, oklch(97.1% 0.014 343.198) 50%, transparent);
+    }
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:bg-pink-50\/50:hover {
+        background-color: color-mix(in oklab, var(--color-pink-50) 50%, transparent);
+      }
+    }
+    .hover\:bg-pink-100:hover {
+      background-color: var(--color-pink-100);
+    }
+    .hover\:bg-pink-700:hover {
+      background-color: var(--color-pink-700);
     }
     .hover\:bg-purple-100:hover {
       background-color: var(--color-purple-100);
@@ -6872,6 +6961,9 @@
     .hover\:text-maroon-900:hover {
       color: var(--color-maroon-900);
     }
+    .hover\:text-pink-900:hover {
+      color: var(--color-pink-900);
+    }
     .hover\:text-purple-900:hover {
       color: var(--color-purple-900);
     }
@@ -7006,6 +7098,9 @@
   .focus\:border-maroon-800:focus {
     border-color: var(--color-maroon-800);
   }
+  .focus\:border-pink-500:focus {
+    border-color: var(--color-pink-500);
+  }
   .focus\:border-purple-500:focus {
     border-color: var(--color-purple-500);
   }
@@ -7075,6 +7170,9 @@
     @supports (color: color-mix(in lab, red, red)) {
       --tw-ring-color: color-mix(in oklab, var(--color-maroon-800) 20%, transparent);
     }
+  }
+  .focus\:ring-pink-500:focus {
+    --tw-ring-color: var(--color-pink-500);
   }
   .focus\:ring-purple-500:focus {
     --tw-ring-color: var(--color-purple-500);

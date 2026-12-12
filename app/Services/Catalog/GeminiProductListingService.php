@@ -144,7 +144,7 @@ class GeminiProductListingService
             'generationConfig' => [
                 'temperature' => 0.25,
                 'responseMimeType' => 'application/json',
-                'responseJsonSchema' => AiProductSchemaRegistry::buildStrictJsonSchema($cat),
+                'responseJsonSchema' => AiProductSchemaRegistry::buildCombinedStrictJsonSchema($cat),
             ],
         ];
 
@@ -179,18 +179,20 @@ class GeminiProductListingService
             throw $lastTransientException ?? new RuntimeException('Gemini failed to return a valid response.');
         }
 
-        $parsed = $this->extractAndValidateStructuredJson($cat, $body, $usedModel);
-        $parsed = AiProductSchemaRegistry::applyExplicitOptionalOverrides($cat, $parsed, $optionalDetails);
+        $validated = $this->extractAndValidateStructuredJson($cat, $body, $usedModel);
+        $parsedProduct = AiProductSchemaRegistry::applyExplicitOptionalOverrides($cat, $validated['product'], $optionalDetails);
+        $parsedMarketplace = $validated['marketplace'];
 
         if ($targetSection !== 'all' && !empty($existingDraft)) {
-            $parsed = AiProductSchemaRegistry::mergeRegeneratedSection($cat, $existingDraft, $parsed, $targetSection);
+            $parsedProduct = AiProductSchemaRegistry::mergeRegeneratedSection($cat, $existingDraft, $parsedProduct, $targetSection);
         }
 
         return [
             'category' => $cat,
             'model' => $usedModel,
             'learned_examples_count' => $learnedExamples->count(),
-            'product' => $parsed,
+            'product' => $parsedProduct,
+            'marketplace' => $parsedMarketplace,
         ];
     }
 
@@ -421,13 +423,7 @@ class GeminiProductListingService
             throw new RuntimeException('Gemini returned unexpected JSON structure.');
         }
 
-        $expectedKeys = AiProductSchemaRegistry::csvHeaders($category);
-        $extraKeys = array_diff(array_keys($decoded), $expectedKeys);
-        if (!empty($extraKeys)) {
-            throw new RuntimeException('Gemini returned unexpected fields outside the schema (' . implode(', ', $extraKeys) . ').');
-        }
-
-        return AiProductSchemaRegistry::validateAndNormalizeProduct($category, $decoded);
+        return AiProductSchemaRegistry::validateCombinedPayload($category, $decoded, 'Gemini');
     }
 
     /**
