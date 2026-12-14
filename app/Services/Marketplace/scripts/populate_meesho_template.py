@@ -347,6 +347,7 @@ def populate_meesho_template(excel_path, json_path):
         mfr_pin = str(seller.get('pincode') or '302039')
 
         style_registry = {}
+        group_registry = {}
 
         for prod_idx, item in enumerate(product_list):
             prod = item.get('product', {})
@@ -357,7 +358,6 @@ def populate_meesho_template(excel_path, json_path):
             if not variants:
                 continue
 
-            group_label = f"Group {(prod_idx % 30) + 1:02d}"
             product_name = sanitize_meesho_text(prod.get('name', 'Dhansree Product'), is_title=True) or 'Dhansree Product'
             brand_text = str(prod.get('brand', 'Dhansree') or 'Dhansree')
             desc_text = sanitize_meesho_text(prod.get('description', '') or product_name, is_title=False) or product_name
@@ -425,11 +425,18 @@ def populate_meesho_template(excel_path, json_path):
                     p_wid = re.sub(r'[^\d.]', '', str(attrs.get('bedsheet width') or '')) or (str(dim_w) if dim_w else ('108' if variation_val == 'King' else '90'))
 
                     row_attr_sig = (variation_val.lower(), main_color_val.lower(), sec_color_val.lower(), dim_val.lower(), size_col_val.lower(), str(p_len), str(p_wid))
+                    row_group_key = (prod_idx, dim_val.lower(), size_col_val.lower(), str(p_len), str(p_wid))
                 else:
                     var_idx_col = col_map.get('variation')
                     variation_val = resolve_kurti_variation(valid_lists.get(var_idx_col, []), var.get('size') or 'Free Size')
                     kurta_color_raw = var.get('color') or attrs.get('color') or prod.get('color') or 'Multicolor'
                     row_attr_sig = (kurta_color_raw.lower(),)
+                    row_group_key = (prod_idx,)
+
+                if row_group_key not in group_registry:
+                    next_group_num = len(group_registry) + 1
+                    group_registry[row_group_key] = f"Group {next_group_num:02d}" if next_group_num <= 30 else ''
+                group_label = group_registry[row_group_key]
 
                 # Ensure every row in a Style ID has a unique Variation AND identical product-level attributes
                 chosen_style_code = base_style_code
@@ -486,7 +493,10 @@ def populate_meesho_template(excel_path, json_path):
                 put('Product ID / Style ID', chosen_style_code)
                 put('SKU ID', sku)
                 put('Brand Name', brand_text)
-                put_valid('Group ID', group_label, fallback='Group 01')
+                if group_label:
+                    put_valid('Group ID', group_label, fallback='Group 01')
+                else:
+                    put('Group ID', '')
                 put('Product Description', desc_text)
 
                 # Registered brand dropdown: only fill if brand exists verbatim in Meesho's Brand dropdown

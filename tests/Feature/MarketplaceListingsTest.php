@@ -297,10 +297,10 @@ class MarketplaceListingsTest extends TestCase
             $this->assertStringNotContainsStringIgnoringCase('gajraj', (string) $rows[2]['desc']);
             $this->assertStringContainsString('Royal Elephant', (string) $rows[2]['name']);
 
-            // King vs Queen must NOT share Style ID with mismatched Dimensions/Size, while sharing Group ID
+            // King vs Queen have different Dimensions/Size so Meesho requires distinct Style ID AND distinct Group ID
             $this->assertSame('King', $rows[0]['var']);
             $this->assertSame('Queen', $rows[1]['var']);
-            $this->assertSame($rows[0]['grp'], $rows[1]['grp']);
+            $this->assertNotSame($rows[0]['grp'], $rows[1]['grp']);
             $this->assertNotSame($rows[0]['pid'], $rows[1]['pid']);
 
             // Jumbo 120x120 maps to King + length 120, width 120, distinct Style IDs for D1 and D2, same Group ID
