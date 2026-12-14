@@ -410,7 +410,8 @@ class SalesGstReportTest extends TestCase
             ->assertSee('Sales, GST Filing (GSTR-1 / 3B)')
             ->assertSee('07AAACD1234E1Z5')
             ->assertSee('996812')
-            ->assertSee('Download Complete CS GST Pack (.ZIP)');
+            ->assertSee('Complete Audit PDF')
+            ->assertSee('CS GST Pack (.ZIP + PDFs)');
 
         // Verify CSV & JSON exports
         foreach (['gstr1-b2b', 'gstr1-b2cs', 'gstr1-hsn', 'gstr1-docs', 'gstr3b', 'sales-register', 'pnl-summary', 'sku-profitability', 'wholesale-purchases'] as $type) {
@@ -421,6 +422,18 @@ class SalesGstReportTest extends TestCase
             ]));
             $expRes->assertOk();
             $this->assertStringContainsString('text/csv', (string) $expRes->headers->get('Content-Type'));
+        }
+
+        // Verify all 4 PDF exports render valid PDF binaries
+        foreach (['complete-report-pdf', 'gstr1-gst-pdf', 'pnl-pdf', 'sales-register-pdf'] as $pdfType) {
+            $pdfRes = $this->asAdmin()->get(route('admin.reports.sales-gst.export', [
+                'type' => $pdfType,
+                'from' => '2025-05-01',
+                'to' => '2025-05-15',
+            ]));
+            $pdfRes->assertOk();
+            $this->assertSame('application/pdf', (string) $pdfRes->headers->get('Content-Type'));
+            $this->assertStringStartsWith('%PDF-', (string) $pdfRes->getContent());
         }
 
         // Verify GSTR-1 JSON export
@@ -437,7 +450,7 @@ class SalesGstReportTest extends TestCase
         $this->assertCount(2, $decoded['b2cs']);
         $this->assertCount(2, $decoded['hsn']['data']);
 
-        // Verify CS ZIP Pack export contains all 13 files
+        // Verify CS ZIP Pack export contains all 16 files (3 PDFs + 12 CSVs + 1 JSON)
         $zipRes = $this->asAdmin()->get(route('admin.reports.sales-gst.export', [
             'type' => 'gstr1-pack-zip',
             'from' => '2025-05-01',
@@ -448,7 +461,7 @@ class SalesGstReportTest extends TestCase
         file_put_contents($tmpZip, $zipRes->getContent());
         $zip = new ZipArchive();
         $this->assertTrue($zip->open($tmpZip) === true);
-        $this->assertSame(13, $zip->numFiles);
+        $this->assertSame(16, $zip->numFiles);
         $zip->close();
         @unlink($tmpZip);
     }

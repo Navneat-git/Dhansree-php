@@ -13,6 +13,10 @@ use Illuminate\View\View;
 class AdminSalesGstReportController extends Controller
 {
     private const ALLOWED_EXPORTS = [
+        'complete-report-pdf',
+        'gstr1-gst-pdf',
+        'pnl-pdf',
+        'sales-register-pdf',
         'gstr1-pack-zip',
         'gstr1-b2b',
         'gstr1-b2cs',

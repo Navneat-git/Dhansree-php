@@ -14,6 +14,8 @@ use App\Models\StoreSettings;
 use App\Models\WholesalePurchase;
 use App\Support\Commerce\IndianStates;
 use Carbon\Carbon;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 use Illuminate\Support\Collection;
 use RuntimeException;
 use ZipArchive;
@@ -571,6 +573,26 @@ class SalesGstReportService
                 'filename' => "dhansree_gstr1_{$suffix}.json",
                 'content_type' => 'application/json; charset=UTF-8',
                 'content' => json_encode($this->buildGstr1JsonPayload($report), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) ?: '{}',
+            ],
+            'complete-report-pdf' => [
+                'filename' => "Dhansree_Complete_GST_and_PnL_Report_{$suffix}.pdf",
+                'content_type' => 'application/pdf',
+                'content' => $this->renderPdf($report, 'complete', 'landscape'),
+            ],
+            'gstr1-gst-pdf' => [
+                'filename' => "Dhansree_GSTR1_and_GSTR3B_CS_Report_{$suffix}.pdf",
+                'content_type' => 'application/pdf',
+                'content' => $this->renderPdf($report, 'gst', 'portrait'),
+            ],
+            'pnl-pdf' => [
+                'filename' => "Dhansree_Profit_and_Loss_Report_{$suffix}.pdf",
+                'content_type' => 'application/pdf',
+                'content' => $this->renderPdf($report, 'pnl', 'portrait'),
+            ],
+            'sales-register-pdf' => [
+                'filename' => "Dhansree_Sales_Register_{$suffix}.pdf",
+                'content_type' => 'application/pdf',
+                'content' => $this->renderPdf($report, 'sales_register', 'landscape'),
             ],
             'gstr1-pack-zip' => $this->buildCsZipBundle($report, $suffix),
             default => throw new RuntimeException("Unsupported export report type: {$type}"),
@@ -1388,6 +1410,9 @@ class SalesGstReportService
         }
 
         $files = [
+            "00_Complete_GST_and_PnL_Report_{$suffix}.pdf" => $this->renderPdf($report, 'complete', 'landscape'),
+            "00_GSTR1_and_GSTR3B_CS_Report_{$suffix}.pdf" => $this->renderPdf($report, 'gst', 'portrait'),
+            "00_Profit_and_Loss_Report_{$suffix}.pdf" => $this->renderPdf($report, 'pnl', 'portrait'),
             "01_GSTR1_B2B_Invoices_{$suffix}.csv" => $this->csvFromRows(...$this->tableGstr1B2b($report)),
             "02_GSTR1_B2CS_Summary_{$suffix}.csv" => $this->csvFromRows(...$this->tableGstr1B2cs($report)),
             "03_GSTR1_B2CL_Large_{$suffix}.csv" => $this->csvFromRows(...$this->tableGstr1B2cl($report)),
@@ -1416,6 +1441,37 @@ class SalesGstReportService
             'content_type' => 'application/zip',
             'content' => $binary !== false ? $binary : '',
         ];
+    }
+
+    /**
+     * Render printable A4 PDF binary using DomPDF.
+     */
+    private function renderPdf(array $report, string $section, string $orientation = 'portrait'): string
+    {
+        $html = view('admin.reports.pdf.sales-gst-pdf', [
+            'section' => $section,
+            'report' => $report,
+            'filters' => $report['filters'],
+            'kpi' => $report['kpi'],
+        ])->render();
+
+        $options = new Options();
+        $options->set('defaultFont', 'DejaVu Sans');
+        $options->set('isHtml5ParserEnabled', true);
+        $options->set('isRemoteEnabled', false);
+
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->setPaper('A4', $orientation);
+        $dompdf->render();
+
+        $canvas = $dompdf->getCanvas();
+        $font = $dompdf->getFontMetrics()->getFont('DejaVu Sans', 'normal');
+        $w = $canvas->get_width();
+        $h = $canvas->get_height();
+        $canvas->page_text($w - 75, $h - 24, 'Page {PAGE_NUM} of {PAGE_COUNT}', $font, 7.5, [0.39, 0.45, 0.55]);
+
+        return $dompdf->output();
     }
 
     private function fmt(int $paise): string

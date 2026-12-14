@@ -61,26 +61,37 @@
             </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <a href="{{ $exportUrl('complete-report-pdf') }}"
+               class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-all">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+                <span>Complete Audit PDF</span>
+            </a>
+
+            <a href="{{ $exportUrl('gstr1-gst-pdf') }}"
+               class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold shadow-2xs transition-all">
+                <span>GSTR-1 / 3B PDF</span>
+            </a>
+
+            <a href="{{ $exportUrl('pnl-pdf') }}"
+               class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold shadow-2xs transition-all">
+                <span>P&amp;L PDF</span>
+            </a>
+
             <a href="{{ $exportUrl('gstr1-pack-zip') }}"
-               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-all">
+               class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-all">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                <span>Download Complete CS GST Pack (.ZIP)</span>
+                <span>CS GST Pack (.ZIP + PDFs)</span>
             </a>
 
             <a href="{{ $exportUrl('gstr1-json') }}"
-               class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-all">
+               class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-all">
                 <span>GSTR-1 JSON</span>
             </a>
 
             <a href="{{ $exportUrl('sales-register') }}"
-               class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs transition-all">
-                <span>Sales Register CSV</span>
-            </a>
-
-            <a href="{{ $exportUrl('pnl-summary') }}"
-               class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs transition-all">
-                <span>P&amp;L Statement CSV</span>
+               class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs transition-all">
+                <span>Sales CSV</span>
             </a>
         </div>
     </div>
@@ -227,7 +238,10 @@
                         <h2 class="text-sm font-bold text-slate-900">Profit &amp; Loss (P&amp;L) Summary Statement</h2>
                         <p class="text-[11px] text-slate-500">Tax-exclusive revenue vs COGS, courier expenses &amp; refunds</p>
                     </div>
-                    <a href="{{ $exportUrl('pnl-summary') }}" class="text-xs font-semibold text-amber-700 hover:underline">Export CSV</a>
+                    <div class="flex items-center gap-3">
+                        <a href="{{ $exportUrl('pnl-pdf') }}" class="text-xs font-bold text-rose-700 hover:underline">Download PDF</a>
+                        <a href="{{ $exportUrl('pnl-summary') }}" class="text-xs font-semibold text-amber-700 hover:underline">Export CSV</a>
+                    </div>
                 </div>
                 <table class="w-full text-xs">
                     <tbody class="divide-y divide-slate-100">
@@ -392,7 +406,8 @@
                 <p class="text-xs text-slate-600 mt-0.5">All CSV files include UTF-8 encoding and match GST Offline Tool / Tally / ClearTax column conventions.</p>
             </div>
             <div class="flex flex-wrap gap-2">
-                <a href="{{ $exportUrl('gstr1-pack-zip') }}" class="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs">All-in-One CS Pack (.ZIP)</a>
+                <a href="{{ $exportUrl('gstr1-gst-pdf') }}" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs">GSTR-1 &amp; 3B PDF</a>
+                <a href="{{ $exportUrl('gstr1-pack-zip') }}" class="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs">All-in-One CS Pack (.ZIP + PDFs)</a>
                 <a href="{{ $exportUrl('gstr1-b2b') }}" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800">B2B CSV</a>
                 <a href="{{ $exportUrl('gstr1-b2cs') }}" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800">B2CS CSV</a>
                 <a href="{{ $exportUrl('gstr1-hsn') }}" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800">HSN Summary CSV</a>
@@ -663,6 +678,7 @@
             <div class="flex flex-wrap items-center gap-2">
                 <input type="text" x-model="registerSearch" placeholder="Search invoice #, order #, customer, GSTIN..."
                        class="px-3 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900 bg-white w-64">
+                <a href="{{ $exportUrl('sales-register-pdf') }}" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Register PDF</a>
                 <a href="{{ $exportUrl('sales-register') }}" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Invoice CSV</a>
                 <a href="{{ $exportUrl('item-sales-register') }}" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold">Line-Item CSV</a>
             </div>
