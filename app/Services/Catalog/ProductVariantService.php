@@ -67,7 +67,7 @@ class ProductVariantService
 
                 $option = $existingOptionMap->get($name) ?? ProductOption::create([
                     'product_id' => $product->id,
-                    'name' => Str::limit($name, 40),
+                    'name' => Str::limit($name, 40, ''),
                     'position' => $optPos++,
                 ]);
 
@@ -83,7 +83,7 @@ class ProductVariantService
 
                     $val = $existingValuesMap->get($valStr) ?? ProductOptionValue::create([
                         'option_id' => $option->id,
-                        'value' => Str::limit($valStr, 50),
+                        'value' => Str::limit($valStr, 50, ''),
                         'position' => $valPos++,
                     ]);
 

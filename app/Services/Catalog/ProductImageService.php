@@ -76,7 +76,7 @@ class ProductImageService
             $image = ProductImage::create([
                 'product_id' => $product->id,
                 'storage_key' => $storageKey,
-                'alt_text' => Str::limit(trim($altText ?: $product->name), 160),
+                'alt_text' => Str::limit(trim($altText ?: $product->name), 157, '...'),
                 'position' => $position,
                 'width' => $processed['width'],
                 'height' => $processed['height'],
@@ -392,7 +392,7 @@ class ProductImageService
     ): ProductImage {
         return DB::transaction(function () use ($image, $altText, $variantIds, $optionValueIds, $adminUserId, $request, $isActualProductImage) {
             $image->update([
-                'alt_text' => Str::limit(trim($altText), 160),
+                'alt_text' => Str::limit(trim($altText), 157, '...'),
                 'is_actual_product_image' => $isActualProductImage,
             ]);
 

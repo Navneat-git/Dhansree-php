@@ -211,24 +211,26 @@ class ProductService
             // Resolve SKU first so the product URL includes SKU to avoid duplicate-name collisions
             $sku = strtoupper(trim($data['sku'] ?? ''));
             if (empty($sku)) {
-                $sku = strtoupper(Str::slug($name, '')) . '-' . strtoupper(Str::random(4));
+                $prefix = Str::limit(strtoupper(Str::slug($name, '')), 50, '');
+                $sku = ($prefix !== '' ? $prefix : 'DS') . '-' . strtoupper(Str::random(4));
             }
+            $sku = Str::limit($sku, 64, '');
             if (ProductVariant::where('sku', $sku)->exists()) {
                 throw new InvalidArgumentException("SKU '{$sku}' is already taken by another product or variant.");
             }
 
             // Explicit slug must be unique; auto slug embeds SKU cleanly
             if (!empty($data['slug'])) {
-                $slug = SlugService::slugify($data['slug']);
+                $slug = Str::limit(SlugService::slugify($data['slug']), 100, '');
                 if (Product::where('slug', $slug)->exists()) {
                     throw new InvalidArgumentException("The product URL '/product/{$slug}' is already taken by another product. Please enter a unique URL slug.");
                 }
             } else {
-                $slug = SlugService::generateUniqueWithSku(
+                $slug = Str::limit(SlugService::generateUniqueWithSku(
                     $name,
                     $sku,
                     fn(string $s) => Product::where('slug', $s)->exists()
-                );
+                ), 100, '');
             }
 
             $pricePaise = (int) round(($data['price_rupees'] ?? 0) * 100);
@@ -244,17 +246,23 @@ class ProductService
             }
 
             $productData = [
-                'name' => $name,
+                'name' => Str::limit($name, 150, ''),
                 'slug' => $slug,
                 'status' => ProductStatus::DRAFT,
                 'category_id' => !empty($data['category_id']) ? (int) $data['category_id'] : null,
-                'brand' => !empty($data['brand']) ? trim($data['brand']) : null,
-                'short_description' => $data['short_description'] ?? null,
+                'brand' => !empty($data['brand']) ? Str::limit(trim($data['brand']), 80, '') : null,
+                'short_description' => isset($data['short_description']) && trim((string) $data['short_description']) !== ''
+                    ? Str::limit(trim((string) $data['short_description']), 300, '')
+                    : null,
                 'description' => $data['description'] ?? null,
-                'hsn_code' => !empty($data['hsn_code']) ? trim($data['hsn_code']) : null,
+                'hsn_code' => !empty($data['hsn_code']) ? Str::limit(trim($data['hsn_code']), 8, '') : null,
                 'gst_rate_bps' => array_key_exists('gst_rate_bps', $data) && $data['gst_rate_bps'] !== null ? (int) $data['gst_rate_bps'] : null,
-                'seo_title' => $data['seo_title'] ?? null,
-                'seo_description' => $data['seo_description'] ?? null,
+                'seo_title' => isset($data['seo_title']) && trim((string) $data['seo_title']) !== ''
+                    ? Str::limit(trim((string) $data['seo_title']), 120, '')
+                    : null,
+                'seo_description' => isset($data['seo_description']) && trim((string) $data['seo_description']) !== ''
+                    ? Str::limit(trim((string) $data['seo_description']), 320, '')
+                    : null,
                 'version' => 0,
             ];
             if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'ranking')) {
@@ -516,8 +524,8 @@ class ProductService
                 if ($label !== '' && $value !== '') {
                     $insertData[] = [
                         'product_id' => $product->id,
-                        'label' => Str::limit($label, 40),
-                        'value' => Str::limit($value, 120),
+                        'label' => Str::limit($label, 80, ''),
+                        'value' => Str::limit($value, 1000, ''),
                         'position' => $pos++,
                     ];
                 }

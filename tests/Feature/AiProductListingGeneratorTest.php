@@ -971,4 +971,67 @@ class AiProductListingGeneratorTest extends TestCase
         $this->assertSame('Stitched', $attrMap->get('Stitch Type'));
         $this->assertSame('cotton kurta set::jaipuri kurta pant dupatta::women ethnic suit set', $attrMap->get('Search Keywords'));
     }
+
+    public function test_save_draft_handles_long_marketplace_key_features_without_truncation_error(): void
+    {
+        $longKeyFeatures = 'Traditional royal elephant motif design::Includes 1 double bedsheet with 2 pillow covers::Measures 90 x 108 inches for spacious king/double coverage::Soft 144 TC cotton fabric ideal for all seasons';
+        $longKeywords = 'Bedsheet::Double Bedsheet::Elephant Print Bedsheet::Pink Bedsheet::Dhansree Bedsheet::Jaipur Cotton Double Bedsheet With Pillow Covers';
+
+        $saveRes = $this->asAdmin()->postJson(route('admin.ai-generator.save-draft'), [
+            'category' => 'bedsheets',
+            'product' => [
+                'name' => 'Dhansree Traditional Pink Royal Elephant Motif Double Bedsheet Set',
+                'slug' => 'dhansree-traditional-pink-royal-elephant-motif-double-bedsheet-' . uniqid(),
+                'category_slug' => 'jaipuri-bedsheets',
+                'brand' => 'Dhansree',
+                'card_shape' => 'PORTRAIT',
+                'hsn_code' => '63022190',
+                'gst_rate_bps' => '500',
+                'estimated_weight_grams' => '950',
+                'short_description' => 'Traditional pink royal elephant motif double bedsheet with two matching pillow covers.',
+                'description' => '<p>Traditional pink royal elephant motif double bedsheet.</p>',
+                'seo_title' => 'Dhansree Traditional Pink Royal Elephant Motif Double Bedsheet',
+                'seo_description' => 'Shop Dhansree traditional pink royal elephant motif double bedsheet set.',
+                'design_options' => 'Pink',
+                'size_options' => '90 x 108 Inches',
+                'spec_fabric' => 'Cotton',
+                'spec_craft_print' => 'Royal Elephant Motif Print',
+                'spec_bedsheet_size' => '90 x 108 inches',
+                'spec_bedsheet_type' => 'Flat Bedsheet',
+                'spec_pillow_covers' => '2 Pillow Covers',
+                'spec_set_includes' => '1 Double Bedsheet, 2 Pillow Covers',
+                'spec_usage' => 'Bedroom bedding',
+                'spec_wash_care' => 'Simple Hand Wash',
+                'spec_country_of_origin' => 'India',
+                'faq_1_question' => str_repeat('What are the exact fabric, washing care instructions, dimensions, and package contents included in this royal elephant motif cotton double bedsheet set? ', 2),
+                'faq_1_answer' => '1 Double Bedsheet (90 x 108 inches) and 2 Pillow Covers.',
+                'faq_2_question' => '',
+                'faq_2_answer' => '',
+                'faq_3_question' => '',
+                'faq_3_answer' => '',
+            ],
+            'marketplace' => [
+                'marketplace_keywords' => $longKeywords,
+                'marketplace_key_features' => $longKeyFeatures,
+                'bedsheet_variation' => 'Double',
+                'bedsheet_dimensions_inches' => '90*108-(Double)',
+                'thread_count' => '144',
+                'ideal_season' => 'All Season',
+            ],
+            'optional' => [
+                'selling_price' => '799',
+                'mrp' => '1299',
+                'sku' => '',
+            ],
+        ]);
+
+        $saveRes->assertOk()->assertJsonPath('success', true);
+        $productId = (int) $saveRes->json('product_id');
+        $saved = Product::with(['productAttributes', 'faqEntries'])->findOrFail($productId);
+        $attrMap = $saved->productAttributes->pluck('value', 'label');
+
+        $this->assertSame($longKeyFeatures, $attrMap->get('Key Features'));
+        $this->assertSame($longKeywords, $attrMap->get('Search Keywords'));
+        $this->assertLessThanOrEqual(200, mb_strlen($saved->faqEntries->first()->question));
+    }
 }

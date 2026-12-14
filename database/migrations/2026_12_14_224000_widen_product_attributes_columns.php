@@ -1,0 +1,24 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('product_attributes', function (Blueprint $table) {
+            $table->string('label', 80)->change();
+            $table->string('value', 1000)->change();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('product_attributes', function (Blueprint $table) {
+            $table->string('label', 40)->change();
+            $table->string('value', 120)->change();
+        });
+    }
+};

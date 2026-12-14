@@ -396,8 +396,8 @@ class AdminAiProductGeneratorController extends Controller
                 // Ensure SEO fields persisted (create() stores seo_title & seo_description too, enforce clean sync)
                 $created->update([
                     'status' => ProductStatus::DRAFT,
-                    'seo_title' => $normalized['seo_title'] !== '' ? $normalized['seo_title'] : null,
-                    'seo_description' => $normalized['seo_description'] !== '' ? $normalized['seo_description'] : null,
+                    'seo_title' => $normalized['seo_title'] !== '' ? Str::limit($normalized['seo_title'], 120, '') : null,
+                    'seo_description' => $normalized['seo_description'] !== '' ? Str::limit($normalized['seo_description'], 320, '') : null,
                 ]);
 
                 // Map Specifications + Meesho/Flipkart/Amazon Marketplace Fields -> ProductAttribute rows
@@ -452,7 +452,7 @@ class AdminAiProductGeneratorController extends Controller
                         FaqEntry::create([
                             'product_id' => $created->id,
                             'group_id' => null,
-                            'question' => Str::limit($pair['question'], 200),
+                            'question' => Str::limit($pair['question'], 197, '...'),
                             'answer' => $pair['answer'],
                             'position' => $pos,
                             'is_visible' => true,
