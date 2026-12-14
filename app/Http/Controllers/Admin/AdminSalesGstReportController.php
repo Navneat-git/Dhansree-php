@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\BulkInvoiceItem;
+use App\Models\ProductVariant;
 use App\Services\Reports\SalesGstReportService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\View\View;
@@ -17,6 +20,8 @@ class AdminSalesGstReportController extends Controller
         'gstr1-gst-pdf',
         'pnl-pdf',
         'sales-register-pdf',
+        'ca-gst-pack-zip',
+        'ca-gst-sales-register',
         'gstr1-pack-zip',
         'gstr1-b2b',
         'gstr1-b2cs',
@@ -52,7 +57,57 @@ class AdminSalesGstReportController extends Controller
     }
 
     /**
-     * Export CSV, GSTR-1 JSON, or complete CS ZIP pack.
+     * Save missing per-unit purchase costs (COGS) directly onto B2B invoice items & Product variants.
+     */
+    public function updateCosts(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'costs' => 'required|array',
+            'costs.*.cost_rupees' => 'nullable|numeric|min:0',
+            'costs.*.bulk_invoice_item_id' => 'nullable|integer',
+            'costs.*.variant_id' => 'nullable|integer',
+            'costs.*.product_id' => 'nullable|integer',
+        ]);
+
+        $updatedCount = 0;
+        foreach ($validated['costs'] as $row) {
+            if (!isset($row['cost_rupees']) || $row['cost_rupees'] === '' || $row['cost_rupees'] === null) {
+                continue;
+            }
+            $costPaise = (int) round(((float) $row['cost_rupees']) * 100);
+            if ($costPaise <= 0) {
+                continue;
+            }
+
+            if (!empty($row['bulk_invoice_item_id'])) {
+                $bItem = BulkInvoiceItem::find((int) $row['bulk_invoice_item_id']);
+                if ($bItem) {
+                    $bItem->update(['cost_price_paise' => $costPaise]);
+                    $updatedCount++;
+                }
+            }
+
+            if (!empty($row['variant_id'])) {
+                $variant = ProductVariant::find((int) $row['variant_id']);
+                if ($variant && ($variant->cost_paise === null || $variant->cost_paise === 0)) {
+                    $variant->update(['cost_paise' => $costPaise]);
+                    $updatedCount++;
+                }
+            } elseif (!empty($row['product_id']) && empty($row['bulk_invoice_item_id'])) {
+                ProductVariant::where('product_id', (int) $row['product_id'])
+                    ->where(fn($q) => $q->whereNull('cost_paise')->orWhere('cost_paise', 0))
+                    ->update(['cost_paise' => $costPaise]);
+                $updatedCount++;
+            }
+        }
+
+        return back()->with('success', $updatedCount > 0
+            ? "Updated purchase cost on {$updatedCount} item(s). P&L profit has been recalculated."
+            : 'No purchase costs entered to update.');
+    }
+
+    /**
+     * Export CSV, GSTR-1 JSON, PDF, or CA/Owner ZIP pack.
      */
     public function export(Request $request, string $type): Response
     {

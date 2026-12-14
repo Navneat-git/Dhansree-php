@@ -78,19 +78,7 @@ class AdminBulkInvoiceWebController extends Controller
         $states = IndianStates::STATES;
 
         // Fetch active catalog products for fast line-item picker
-        $products = Product::where('status', 'ACTIVE')
-            ->with('defaultVariant:id,product_id,price_paise')
-            ->orderBy('name')
-            ->get(['id', 'name', 'hsn_code', 'gst_rate_bps'])
-            ->map(function ($p) {
-                return [
-                    'id' => $p->id,
-                    'name' => $p->name,
-                    'price_paise' => $p->defaultVariant?->price_paise ?? 0,
-                    'hsn_code' => $p->hsn_code ?? '6204',
-                    'gst_rate' => $p->gst_rate_bps ? ($p->gst_rate_bps / 100) : 5,
-                ];
-            });
+        $products = $this->catalogProductsForPicker();
 
         return view('admin.bulk-invoices.create', [
             'store' => $store,
@@ -179,19 +167,7 @@ class AdminBulkInvoiceWebController extends Controller
         $bulkInvoice->load('items');
         $store = StoreSettings::current();
         $states = IndianStates::STATES;
-        $products = Product::where('status', 'ACTIVE')
-            ->with('defaultVariant:id,product_id,price_paise')
-            ->orderBy('name')
-            ->get(['id', 'name', 'hsn_code', 'gst_rate_bps'])
-            ->map(function ($p) {
-                return [
-                    'id' => $p->id,
-                    'name' => $p->name,
-                    'price_paise' => $p->defaultVariant?->price_paise ?? 0,
-                    'hsn_code' => $p->hsn_code ?? '6204',
-                    'gst_rate' => $p->gst_rate_bps ? ($p->gst_rate_bps / 100) : 5,
-                ];
-            });
+        $products = $this->catalogProductsForPicker();
 
         return view('admin.bulk-invoices.edit', [
             'invoice' => $bulkInvoice,
@@ -343,6 +319,7 @@ class AdminBulkInvoiceWebController extends Controller
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.unit' => 'nullable|string|max:20',
             'items.*.unit_price' => 'required|numeric|min:0',
+            'items.*.cost_price' => 'nullable|numeric|min:0',
             'items.*.discount' => 'nullable|numeric|min:0',
             'items.*.gst_rate' => 'required|numeric|min:0|max:100',
             'items.*.product_id' => 'nullable|integer',
@@ -375,6 +352,9 @@ class AdminBulkInvoiceWebController extends Controller
         foreach ($validated['items'] as $index => $row) {
             $qty = (int) $row['quantity'];
             $unitPricePaise = (int) round(((float) $row['unit_price']) * 100);
+            $costPricePaise = (isset($row['cost_price']) && $row['cost_price'] !== '' && $row['cost_price'] !== null)
+                ? (int) round(((float) $row['cost_price']) * 100)
+                : null;
             $discountPaise = (int) round(((float) ($row['discount'] ?? 0)) * 100);
             $taxablePaise = max(0, ($unitPricePaise * $qty) - $discountPaise);
 
@@ -416,6 +396,7 @@ class AdminBulkInvoiceWebController extends Controller
                 'quantity' => $qty,
                 'unit' => !empty($row['unit']) ? trim($row['unit']) : 'PCS',
                 'unit_price_paise' => $unitPricePaise,
+                'cost_price_paise' => $costPricePaise,
                 'discount_paise' => $discountPaise,
                 'taxable_amount_paise' => $taxablePaise,
                 'gst_rate_bps' => $gstRateBps,
@@ -557,5 +538,29 @@ class AdminBulkInvoiceWebController extends Controller
         }
 
         return $invoice;
+    }
+
+    /**
+     * Load active products with default selling price and purchase cost for bulk invoice item picker.
+     */
+    private function catalogProductsForPicker()
+    {
+        return Product::where('status', 'ACTIVE')
+            ->with(['defaultVariant:id,product_id,price_paise,cost_paise', 'variants:id,product_id,cost_paise'])
+            ->orderBy('name')
+            ->get(['id', 'name', 'hsn_code', 'gst_rate_bps'])
+            ->map(function ($p) {
+                $variantCost = $p->defaultVariant?->cost_paise
+                    ?: ($p->variants->first(fn($v) => ($v->cost_paise ?? 0) > 0)?->cost_paise ?? null);
+
+                return [
+                    'id' => $p->id,
+                    'name' => $p->name,
+                    'price_paise' => $p->defaultVariant?->price_paise ?? 0,
+                    'cost_paise' => $variantCost,
+                    'hsn_code' => $p->hsn_code ?? '6204',
+                    'gst_rate' => $p->gst_rate_bps ? ($p->gst_rate_bps / 100) : 5,
+                ];
+            });
     }
 }

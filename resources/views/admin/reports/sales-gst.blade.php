@@ -62,15 +62,20 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <a href="{{ $exportUrl('complete-report-pdf') }}"
-               class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-all">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
-                <span>Complete Audit PDF</span>
+            <a href="{{ $exportUrl('ca-gst-pack-zip') }}"
+               class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-all">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                <span>CA / CS GST Pack (.ZIP)</span>
             </a>
 
             <a href="{{ $exportUrl('gstr1-gst-pdf') }}"
-               class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold shadow-2xs transition-all">
+               class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-all">
                 <span>GSTR-1 / 3B PDF</span>
+            </a>
+
+            <a href="{{ $exportUrl('complete-report-pdf') }}"
+               class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-bold shadow-2xs transition-all">
+                <span>Complete Audit PDF</span>
             </a>
 
             <a href="{{ $exportUrl('pnl-pdf') }}"
@@ -79,19 +84,13 @@
             </a>
 
             <a href="{{ $exportUrl('gstr1-pack-zip') }}"
-               class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-all">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                <span>CS GST Pack (.ZIP + PDFs)</span>
+               class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition-all">
+                <span>Owner Full Pack (.ZIP)</span>
             </a>
 
             <a href="{{ $exportUrl('gstr1-json') }}"
                class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-all">
                 <span>GSTR-1 JSON</span>
-            </a>
-
-            <a href="{{ $exportUrl('sales-register') }}"
-               class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs transition-all">
-                <span>Sales CSV</span>
             </a>
         </div>
     </div>
@@ -189,12 +188,81 @@
         </div>
     </div>
 
+    @if(session('success'))
+        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 font-medium flex items-center gap-2">
+            <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
+            <span>{{ session('success') }}</span>
+        </div>
+    @endif
+
     @if($kpi['cost_missing_units'] > 0)
-        <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex items-start gap-2.5">
-            <svg class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
-            <div>
-                <strong>COGS Tracking Note:</strong> Cost price is tracked on <strong>{{ $kpi['cost_tracked_units'] }}</strong> of <strong>{{ $kpi['total_sold_units'] }}</strong> sold units (via Product Variant Cost or Wholesale Purchases). <strong>{{ $kpi['cost_missing_units'] }}</strong> unit(s) have ₹0 cost recorded in the database, which increases calculated profit for those SKUs until you enter their cost price in Product Variants or Wholesale Purchases.
+        @php $missingCostEntries = $report['missing_cost_entries'] ?? []; @endphp
+        <div x-data="{ showCostForm: {{ count($missingCostEntries) > 0 && count($missingCostEntries) <= 12 ? 'true' : 'false' }} }" class="rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-900 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
+                <div class="flex items-start gap-2.5">
+                    <svg class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
+                    <div>
+                        <strong>COGS Tracking Note:</strong> Cost price is tracked on <strong>{{ $kpi['cost_tracked_units'] }}</strong> of <strong>{{ $kpi['total_sold_units'] }}</strong> sold units (via Bulk Invoice Cost, Product Variant Cost, or Wholesale Purchases). <strong>{{ $kpi['cost_missing_units'] }}</strong> unit(s) currently have ₹0 purchase cost recorded, which overstates profit until their wholesale purchase cost is entered.
+                    </div>
+                </div>
+                @if(count($missingCostEntries) > 0)
+                    <button type="button" @click="showCostForm = !showCostForm" class="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold shadow-xs transition">
+                        <span x-show="!showCostForm">Enter Missing Purchase Costs ({{ count($missingCostEntries) }})</span>
+                        <span x-show="showCostForm" x-cloak>Hide Cost Form</span>
+                    </button>
+                @endif
             </div>
+
+            @if(count($missingCostEntries) > 0)
+                <form x-show="showCostForm" x-cloak method="POST" action="{{ route('admin.reports.sales-gst.update-costs') }}" class="bg-white rounded-lg border border-amber-200 overflow-hidden">
+                    @csrf
+                    <div class="px-3 py-2 bg-amber-100/60 border-b border-amber-200 flex items-center justify-between gap-2">
+                        <span class="font-bold text-amber-950">Quick Purchase Cost Entry (Per Unit ₹ Excl. / Landed Cost)</span>
+                        <span class="text-[11px] text-amber-800">Updates Product Variant Cost &amp; B2B Invoice Item Cost directly for accurate P&amp;L.</span>
+                    </div>
+                    <div class="overflow-x-auto max-h-72 overflow-y-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead class="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-600 sticky top-0">
+                                <tr>
+                                    <th class="px-3 py-2">Channel</th>
+                                    <th class="px-3 py-2">Invoice / SKU</th>
+                                    <th class="px-3 py-2">Item Name</th>
+                                    <th class="px-3 py-2 text-right">Qty</th>
+                                    <th class="px-3 py-2 text-right">Sale Value</th>
+                                    <th class="px-3 py-2 text-right w-36">Unit Purchase Cost (₹)</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 text-xs">
+                                @foreach($missingCostEntries as $idx => $mc)
+                                    <tr>
+                                        <td class="px-3 py-2">
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $mc['channel'] === 'B2B' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700' }}">{{ $mc['channel'] }}</span>
+                                        </td>
+                                        <td class="px-3 py-2 font-mono text-[11px] text-slate-700">
+                                            <div>{{ $mc['invoice_number'] }}</div>
+                                            <div class="text-slate-400">{{ $mc['sku'] !== '' ? $mc['sku'] : '—' }}</div>
+                                        </td>
+                                        <td class="px-3 py-2 text-slate-800 font-medium">{{ $mc['item_name'] }}</td>
+                                        <td class="px-3 py-2 text-right font-medium">{{ $mc['qty'] }}</td>
+                                        <td class="px-3 py-2 text-right text-slate-700">₹{{ number_format(($mc['taxable_paise'] ?? 0) / 100, 2) }}</td>
+                                        <td class="px-3 py-2 text-right">
+                                            <input type="hidden" name="costs[{{ $idx }}][bulk_invoice_item_id]" value="{{ $mc['bulk_invoice_item_id'] ?? '' }}">
+                                            <input type="hidden" name="costs[{{ $idx }}][variant_id]" value="{{ $mc['variant_id'] ?? '' }}">
+                                            <input type="hidden" name="costs[{{ $idx }}][product_id]" value="{{ $mc['product_id'] ?? '' }}">
+                                            <input type="number" step="0.01" min="0" name="costs[{{ $idx }}][cost_rupees]" placeholder="e.g. 450" class="w-28 px-2 py-1 text-right text-xs rounded border border-slate-300 focus:border-amber-500 focus:ring-amber-500">
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="px-3 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+                        <button type="submit" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
+                            Save Purchase Costs &amp; Recalculate P&amp;L
+                        </button>
+                    </div>
+                </form>
+            @endif
         </div>
     @endif
 
@@ -399,6 +467,35 @@
 
     <!-- TAB 2: GSTR-1 & GSTR-3B FILING PACK -->
     <div x-show="activeTab === 'gstr1'" x-cloak class="space-y-6">
+        <!-- CA / CS Filing Guidance Card -->
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-950 space-y-2">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <h2 class="text-sm font-bold text-emerald-950">What to Send Your CA / CS for GST Return Filing (GSTR-1 &amp; GSTR-3B)</h2>
+                <a href="{{ $exportUrl('ca-gst-pack-zip') }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs shrink-0">
+                    Download CA / CS GST Pack (.ZIP) — Recommended
+                </a>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] leading-relaxed">
+                <div class="bg-white/90 rounded-lg border border-emerald-100 p-3">
+                    <div class="font-bold text-emerald-900 mb-1">1. Outward Sales &amp; Tax (100% Covered in CA GST Pack .ZIP)</div>
+                    <ul class="list-disc pl-4 space-y-0.5 text-slate-700">
+                        <li><strong>GSTR-1 B2B Invoices CSV</strong> &amp; <strong>GSTR-1 B2CS State-wise Summary CSV</strong> (Retail + Marketplace).</li>
+                        <li><strong>GSTR-1 B2CL Large CSV</strong>, <strong>HSN-wise Summary CSV</strong>, <strong>Documents Issued CSV</strong> &amp; <strong>Cancelled/Refunds CSV</strong>.</li>
+                        <li><strong>GSTR-3B Table 3.1(a) / 3.2 Tax Liability Summary CSV</strong> &amp; <strong>GSTR-1 &amp; 3B CA PDF</strong>.</li>
+                        <li><strong>GST Sales Invoice Register CSV</strong> (invoice numbers, GSTIN, taxable value, CGST/SGST/IGST — excludes internal purchase cost &amp; profit) + <strong>GSTR-1 Portal JSON</strong>.</li>
+                    </ul>
+                </div>
+                <div class="bg-white/90 rounded-lg border border-emerald-100 p-3">
+                    <div class="font-bold text-emerald-900 mb-1">2. Also Send Your CA Outside Website (If Applicable)</div>
+                    <ul class="list-disc pl-4 space-y-0.5 text-slate-700">
+                        <li><strong>Purchase Bills / GSTR-2B Invoices</strong> from suppliers &amp; courier/packaging GST bills (for Input Tax Credit claim in GSTR-3B).</li>
+                        <li><strong>Meesho / Flipkart / Amazon TCS &amp; Monthly Tax Statements</strong> (if you sold on marketplaces outside this website).</li>
+                        <li><em>Note: The CA GST Pack intentionally excludes your private Profit &amp; Loss and Purchase Cost sheets. Use <strong>Owner Full Pack (.ZIP)</strong> for internal accounting.</em></li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
         <!-- Quick CS Download Bar -->
         <div class="rounded-2xl border-2 border-amber-200 bg-gradient-to-r from-amber-50/80 via-white to-orange-50/50 p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             <div>
@@ -406,14 +503,16 @@
                 <p class="text-xs text-slate-600 mt-0.5">All CSV files include UTF-8 encoding and match GST Offline Tool / Tally / ClearTax column conventions.</p>
             </div>
             <div class="flex flex-wrap gap-2">
+                <a href="{{ $exportUrl('ca-gst-pack-zip') }}" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">CA / CS GST Pack (.ZIP)</a>
                 <a href="{{ $exportUrl('gstr1-gst-pdf') }}" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs">GSTR-1 &amp; 3B PDF</a>
-                <a href="{{ $exportUrl('gstr1-pack-zip') }}" class="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs">All-in-One CS Pack (.ZIP + PDFs)</a>
+                <a href="{{ $exportUrl('ca-gst-sales-register') }}" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800">GST Sales Register CSV</a>
                 <a href="{{ $exportUrl('gstr1-b2b') }}" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800">B2B CSV</a>
                 <a href="{{ $exportUrl('gstr1-b2cs') }}" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800">B2CS CSV</a>
                 <a href="{{ $exportUrl('gstr1-hsn') }}" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800">HSN Summary CSV</a>
                 <a href="{{ $exportUrl('gstr1-docs') }}" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800">Docs Issued CSV</a>
                 <a href="{{ $exportUrl('gstr3b') }}" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-800">GSTR-3B CSV</a>
                 <a href="{{ $exportUrl('gstr1-json') }}" class="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">GSTR-1 JSON</a>
+                <a href="{{ $exportUrl('gstr1-pack-zip') }}" class="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs">Owner Full Pack (.ZIP)</a>
             </div>
         </div>
 

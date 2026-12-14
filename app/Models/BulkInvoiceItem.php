@@ -16,6 +16,7 @@ class BulkInvoiceItem extends Model
     protected $casts = [
         'quantity' => 'integer',
         'unit_price_paise' => 'integer',
+        'cost_price_paise' => 'integer',
         'discount_paise' => 'integer',
         'taxable_amount_paise' => 'integer',
         'gst_rate_bps' => 'integer',
@@ -49,6 +50,11 @@ class BulkInvoiceItem extends Model
     public function getUnitPriceRupeesAttribute(): float
     {
         return round($this->unit_price_paise / 100, 2);
+    }
+
+    public function getCostPriceRupeesAttribute(): ?float
+    {
+        return $this->cost_price_paise !== null ? round($this->cost_price_paise / 100, 2) : null;
     }
 
     public function getDiscountRupeesAttribute(): float

@@ -411,10 +411,11 @@ class SalesGstReportTest extends TestCase
             ->assertSee('07AAACD1234E1Z5')
             ->assertSee('996812')
             ->assertSee('Complete Audit PDF')
-            ->assertSee('CS GST Pack (.ZIP + PDFs)');
+            ->assertSee('CA / CS GST Pack (.ZIP)')
+            ->assertSee('Owner Full Pack (.ZIP)');
 
         // Verify CSV & JSON exports
-        foreach (['gstr1-b2b', 'gstr1-b2cs', 'gstr1-hsn', 'gstr1-docs', 'gstr3b', 'sales-register', 'pnl-summary', 'sku-profitability', 'wholesale-purchases'] as $type) {
+        foreach (['gstr1-b2b', 'gstr1-b2cs', 'gstr1-hsn', 'gstr1-docs', 'gstr3b', 'sales-register', 'ca-gst-sales-register', 'pnl-summary', 'sku-profitability', 'wholesale-purchases'] as $type) {
             $expRes = $this->asAdmin()->get(route('admin.reports.sales-gst.export', [
                 'type' => $type,
                 'from' => '2025-05-01',
@@ -422,6 +423,12 @@ class SalesGstReportTest extends TestCase
             ]));
             $expRes->assertOk();
             $this->assertStringContainsString('text/csv', (string) $expRes->headers->get('Content-Type'));
+            if ($type === 'ca-gst-sales-register') {
+                $csvBody = (string) $expRes->getContent();
+                $this->assertStringContainsString('Invoice Number', $csvBody);
+                $this->assertStringNotContainsString('COGS / Product Cost', $csvBody);
+                $this->assertStringNotContainsString('Net Profit', $csvBody);
+            }
         }
 
         // Verify all 4 PDF exports render valid PDF binaries
@@ -450,7 +457,7 @@ class SalesGstReportTest extends TestCase
         $this->assertCount(2, $decoded['b2cs']);
         $this->assertCount(2, $decoded['hsn']['data']);
 
-        // Verify CS ZIP Pack export contains all 16 files (3 PDFs + 12 CSVs + 1 JSON)
+        // Verify Owner Full ZIP Pack export contains all 16 files (3 PDFs + 12 CSVs + 1 JSON)
         $zipRes = $this->asAdmin()->get(route('admin.reports.sales-gst.export', [
             'type' => 'gstr1-pack-zip',
             'from' => '2025-05-01',
@@ -464,5 +471,304 @@ class SalesGstReportTest extends TestCase
         $this->assertSame(16, $zip->numFiles);
         $zip->close();
         @unlink($tmpZip);
+
+        // Verify CA / CS GST Filing ZIP Pack contains ONLY the 10 GST files (excludes Profit & Loss / COGS)
+        $caZipRes = $this->asAdmin()->get(route('admin.reports.sales-gst.export', [
+            'type' => 'ca-gst-pack-zip',
+            'from' => '2025-05-01',
+            'to' => '2025-05-15',
+        ]));
+        $caZipRes->assertOk();
+        $tmpCaZip = tempnam(sys_get_temp_dir(), 'test_ca_gst_zip_');
+        file_put_contents($tmpCaZip, $caZipRes->getContent());
+        $caZip = new ZipArchive();
+        $this->assertTrue($caZip->open($tmpCaZip) === true);
+        $this->assertSame(10, $caZip->numFiles);
+        $caZipNames = [];
+        for ($i = 0; $i < $caZip->numFiles; $i++) {
+            $caZipNames[] = $caZip->getNameIndex($i);
+        }
+        $caZip->close();
+        @unlink($tmpCaZip);
+
+        $this->assertContains('01_GSTR1_and_GSTR3B_Summary_2025-05-01_to_2025-05-15.pdf', $caZipNames);
+        $this->assertContains('09_GST_Sales_Invoice_Register_2025-05-01_to_2025-05-15.csv', $caZipNames);
+        $this->assertContains('10_GSTR1_Portal_Import_2025-05-01_to_2025-05-15.json', $caZipNames);
+        foreach ($caZipNames as $name) {
+            $this->assertStringNotContainsString('Profit_and_Loss', $name);
+            $this->assertStringNotContainsString('SKU_Profitability', $name);
+            $this->assertStringNotContainsString('Wholesale_Purchases', $name);
+        }
+    }
+
+    public function test_b2b_cost_price_paise_wholesale_serial_fallback_and_inline_cost_update(): void
+    {
+        $cat = Category::firstOrCreate(
+            ['slug' => 'gst-b2b-cost-' . uniqid()],
+            ['name' => 'GST B2B Cost', 'is_visible' => true]
+        );
+
+        // Product A: Variants have NULL cost, matched via WholesalePurchase SKU serial fallback
+        $prodSerial = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Serial Match Anarkali Suit',
+            'slug' => 'serial-match-anarkali-' . uniqid(),
+            'brand' => 'Dhansree',
+            'hsn_code' => '6204',
+            'status' => 'ACTIVE',
+            'published_at' => now(),
+        ]);
+
+        $variantSerial = ProductVariant::create([
+            'product_id' => $prodSerial->id,
+            'sku' => 'DSGES-S2-11102602-RED-S',
+            'price_paise' => 149900,
+            'mrp_paise' => 199900,
+            'cost_paise' => null,
+            'option_signature' => 'Red / S',
+            'weight_grams' => 450,
+            'position' => 1,
+        ]);
+
+        WholesalePurchase::create([
+            'purchase_type' => WholesalePurchase::TYPE_WOMEN_FASHION,
+            'sku' => 'DSGES11102602-S2-RED-M',
+            'product_name' => 'Different Label Wholesale Suit',
+            'status' => 'RECEIVED',
+            'purchase_date' => '2025-06-01',
+            'category_name' => '3 SUIT SET',
+            'cost' => 700.00,
+            'gst_percent' => 5.00,
+            'gst_amount' => 35.00,
+            'total_cost' => 735.00,
+            'stock_qty' => 20,
+            'supplier' => 'Jaipur Wholesaler',
+        ]);
+
+        // Product B: Variants have NULL cost AND no wholesale purchase (for B2B missing cost + inline update)
+        $prodB2bMissing = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Unrecorded Cost B2B Suit',
+            'slug' => 'unrecorded-b2b-suit-' . uniqid(),
+            'brand' => 'Dhansree',
+            'hsn_code' => '6204',
+            'status' => 'ACTIVE',
+            'published_at' => now(),
+        ]);
+
+        $variantMissing = ProductVariant::create([
+            'product_id' => $prodB2bMissing->id,
+            'sku' => 'DS-NOCOST-' . strtoupper(uniqid()),
+            'price_paise' => 120000,
+            'mrp_paise' => 150000,
+            'cost_paise' => null,
+            'option_signature' => 'Blue / M',
+            'weight_grams' => 400,
+            'position' => 1,
+        ]);
+
+        // Retail Order using Wholesale Serial Fallback (₹700) + Missing Cost Variant (for inline update)
+        $retailOrd = Order::create([
+            'order_number' => OrderNumber::generate(),
+            'checkout_key_hash' => hash('sha256', uniqid('', true)),
+            'request_hash' => hash('sha256', uniqid('', true)),
+            'status' => OrderStatus::DELIVERED,
+            'payment_status' => PaymentStatus::PAID,
+            'payment_method' => PaymentMethod::ONLINE,
+            'customer_name' => 'Kavita Jaipur',
+            'customer_email' => 'kavita@example.test',
+            'customer_phone' => '+919900223344',
+            'currency' => 'INR',
+            'prices_include_tax' => true,
+            'gst_registration_type' => GstRegistrationType::REGULAR,
+            'store_state_code' => '08',
+            'place_of_supply_state_code' => '08',
+            'supply_type' => GstSupplyType::INTRA_STATE,
+            'item_count' => 2,
+            'subtotal_paise' => 269900,
+            'discount_paise' => 0,
+            'shipping_paise' => 0,
+            'shipping_gst_rate_bps' => 0,
+            'shipping_taxable_paise' => 0,
+            'shipping_tax_paise' => 0,
+            'taxable_paise' => 257048,
+            'cgst_paise' => 6426,
+            'sgst_paise' => 6426,
+            'igst_paise' => 0,
+            'tax_paise' => 12852,
+            'total_paise' => 269900,
+            'placed_at' => '2025-06-05 12:00:00',
+            'payment_due_at' => '2025-06-05 12:30:00',
+            'invoice_number' => 'INV-SER-001',
+        ]);
+
+        OrderItem::create([
+            'order_id' => $retailOrd->id,
+            'product_id' => $prodSerial->id,
+            'variant_id' => $variantSerial->id,
+            'product_name' => $prodSerial->name,
+            'variant_title' => 'Red / S',
+            'option_values' => ['Size' => 'S'],
+            'sku' => $variantSerial->sku,
+            'hsn_code' => '6204',
+            'quantity' => 1,
+            'unit_price_paise' => 149900,
+            'mrp_paise' => 199900,
+            'discount_paise' => 0,
+            'gst_rate_bps' => 500,
+            'taxable_paise' => 142762,
+            'cgst_paise' => 3569,
+            'sgst_paise' => 3569,
+            'igst_paise' => 0,
+            'tax_paise' => 7138,
+            'line_total_paise' => 149900,
+            'position' => 1,
+        ]);
+
+        OrderItem::create([
+            'order_id' => $retailOrd->id,
+            'product_id' => $prodB2bMissing->id,
+            'variant_id' => $variantMissing->id,
+            'product_name' => $prodB2bMissing->name,
+            'variant_title' => 'Blue / M',
+            'option_values' => ['Size' => 'M'],
+            'sku' => $variantMissing->sku,
+            'hsn_code' => '6204',
+            'quantity' => 1,
+            'unit_price_paise' => 120000,
+            'mrp_paise' => 150000,
+            'discount_paise' => 0,
+            'gst_rate_bps' => 500,
+            'taxable_paise' => 114286,
+            'cgst_paise' => 2857,
+            'sgst_paise' => 2857,
+            'igst_paise' => 0,
+            'tax_paise' => 5714,
+            'line_total_paise' => 120000,
+            'position' => 2,
+        ]);
+
+        // B2B BulkInvoice with product_variant_id = NULL:
+        // Item 1 has explicit cost_price_paise = 55000 (₹550 * 4 = ₹2200)
+        // Item 2 has null cost_price_paise (should appear in missing_cost_entries)
+        $b2b = BulkInvoice::create([
+            'invoice_number' => 'INV-B2B-COST-' . random_int(1000, 9999),
+            'invoice_date' => '2025-06-06',
+            'payment_status' => 'PAID',
+            'payment_method' => 'BANK_TRANSFER',
+            'paid_amount_paise' => 630000,
+            'seller_name' => 'Dhansree Trends',
+            'seller_gstin' => '08CCUPS2872J1ZO',
+            'seller_state_code' => '08',
+            'seller_state_name' => 'Rajasthan',
+            'customer_name' => 'Suresh Wholesaler',
+            'business_name' => 'Jaipur Wholesale Mart',
+            'customer_gstin' => '08AABCS1234E1Z5',
+            'billing_line1' => 'Johari Bazar',
+            'billing_city' => 'Jaipur',
+            'billing_state_code' => '08',
+            'billing_state_name' => 'Rajasthan',
+            'billing_postal_code' => '302003',
+            'place_of_supply_state_code' => '08',
+            'place_of_supply_state_name' => 'Rajasthan',
+            'supply_type' => 'INTRA_STATE',
+            'reverse_charge' => false,
+            'subtotal_taxable_paise' => 600000,
+            'total_discount_paise' => 0,
+            'cgst_paise' => 15000,
+            'sgst_paise' => 15000,
+            'igst_paise' => 0,
+            'total_tax_paise' => 30000,
+            'grand_total_paise' => 630000,
+        ]);
+
+        $explicitB2bItem = BulkInvoiceItem::create([
+            'bulk_invoice_id' => $b2b->id,
+            'product_id' => $prodB2bMissing->id,
+            'product_variant_id' => null,
+            'item_name' => 'Explicit Cost B2B Lot',
+            'hsn_code' => '6204',
+            'quantity' => 4,
+            'unit' => 'PCS',
+            'unit_price_paise' => 100000,
+            'cost_price_paise' => 55000,
+            'discount_paise' => 0,
+            'taxable_amount_paise' => 400000,
+            'gst_rate_bps' => 500,
+            'cgst_rate_bps' => 250,
+            'sgst_rate_bps' => 250,
+            'cgst_amount_paise' => 10000,
+            'sgst_amount_paise' => 10000,
+            'total_tax_paise' => 20000,
+            'line_total_paise' => 420000,
+            'position' => 1,
+        ]);
+
+        $missingB2bItem = BulkInvoiceItem::create([
+            'bulk_invoice_id' => $b2b->id,
+            'product_id' => $prodB2bMissing->id,
+            'product_variant_id' => null,
+            'item_name' => 'Missing Cost B2B Lot',
+            'hsn_code' => '6204',
+            'quantity' => 2,
+            'unit' => 'PCS',
+            'unit_price_paise' => 100000,
+            'cost_price_paise' => null,
+            'discount_paise' => 0,
+            'taxable_amount_paise' => 200000,
+            'gst_rate_bps' => 500,
+            'cgst_rate_bps' => 250,
+            'sgst_rate_bps' => 250,
+            'cgst_amount_paise' => 5000,
+            'sgst_amount_paise' => 5000,
+            'total_tax_paise' => 10000,
+            'line_total_paise' => 210000,
+            'position' => 2,
+        ]);
+
+        $service = app(SalesGstReportService::class);
+        $before = $service->buildReport([
+            'from' => '2025-06-01',
+            'to' => '2025-06-10',
+            'channel' => 'all',
+            'scope' => 'confirmed',
+        ]);
+
+        // Initial COGS = 70000 (serial match) + 4*55000 (explicit B2B) = 290000
+        $this->assertSame(290000, $before['kpi']['cogs_paise']);
+        $this->assertSame(5, $before['kpi']['cost_tracked_units']); // 1 retail + 4 b2b
+        $this->assertSame(3, $before['kpi']['cost_missing_units']); // 1 retail + 2 b2b
+        $this->assertCount(2, $before['missing_cost_entries']);
+
+        // Save missing costs via inline update-costs endpoint
+        $res = $this->asAdmin()->post(route('admin.reports.sales-gst.update-costs'), [
+            'costs' => [
+                [
+                    'bulk_invoice_item_id' => $missingB2bItem->id,
+                    'variant_id' => '',
+                    'product_id' => $prodB2bMissing->id,
+                    'cost_rupees' => '450.50',
+                ],
+                [
+                    'bulk_invoice_item_id' => '',
+                    'variant_id' => $variantMissing->id,
+                    'product_id' => $prodB2bMissing->id,
+                    'cost_rupees' => '480',
+                ],
+            ],
+        ]);
+        $res->assertRedirect();
+
+        $after = $service->buildReport([
+            'from' => '2025-06-01',
+            'to' => '2025-06-10',
+            'channel' => 'all',
+            'scope' => 'confirmed',
+        ]);
+
+        // Updated COGS = 70000 (serial) + 48000 (updated variant) + 4*55000 + 2*45050 = 70000 + 48000 + 220000 + 90100 = 428100
+        $this->assertSame(428100, $after['kpi']['cogs_paise']);
+        $this->assertSame(0, $after['kpi']['cost_missing_units']);
+        $this->assertEmpty($after['missing_cost_entries']);
     }
 }

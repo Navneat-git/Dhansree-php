@@ -72,6 +72,7 @@ class SalesGstReportService
         $cancelledDocs = [];
         $skuBuckets = [];
         $monthlyBuckets = [];
+        $missingCostBuckets = [];
 
         $retailActive = collect();
         $b2bActive = collect();
@@ -133,6 +134,21 @@ class SalesGstReportService
                     $orderCogsPaise += $lineCogs;
                 } else {
                     $orderCostMissing += $qty;
+                    $missKey = 'retail_' . ($item->variant_id ?: ($item->sku ?: $item->id));
+                    $missingCostBuckets[$missKey] ??= [
+                        'key' => $missKey,
+                        'channel' => 'Retail',
+                        'invoice_number' => $invNumber,
+                        'item_name' => $item->product_name,
+                        'sku' => $item->sku ?: '-',
+                        'qty' => 0,
+                        'taxable_paise' => 0,
+                        'product_id' => $item->product_id,
+                        'variant_id' => $item->variant_id,
+                        'bulk_invoice_item_id' => null,
+                    ];
+                    $missingCostBuckets[$missKey]['qty'] += $qty;
+                    $missingCostBuckets[$missKey]['taxable_paise'] += (int) ($item->taxable_paise ?? 0);
                 }
 
                 $gstPct = round(((int) ($item->gst_rate_bps ?? 0)) / 100, 2);
@@ -301,6 +317,19 @@ class SalesGstReportService
                     $invCogsPaise += $lineCogs;
                 } else {
                     $invCostMissing += $qty;
+                    $missKey = 'b2b_item_' . $item->id;
+                    $missingCostBuckets[$missKey] = [
+                        'key' => $missKey,
+                        'channel' => 'B2B (' . $inv->invoice_number . ')',
+                        'invoice_number' => $inv->invoice_number,
+                        'item_name' => $item->item_name,
+                        'sku' => $item->variant?->sku ?: ('PROD-' . ($item->product_id ?? $item->id)),
+                        'qty' => $qty,
+                        'taxable_paise' => (int) ($item->taxable_amount_paise ?? 0),
+                        'product_id' => $item->product_id,
+                        'variant_id' => $item->product_variant_id,
+                        'bulk_invoice_item_id' => $item->id,
+                    ];
                 }
 
                 $gstPct = round(((int) ($item->gst_rate_bps ?? 0)) / 100, 2);
@@ -493,11 +522,12 @@ class SalesGstReportService
             'sku_profitability' => $skuProfitability,
             'monthly_breakdown' => array_values($monthlyBuckets),
             'purchases' => $this->formatPurchases($purchases),
+            'missing_cost_entries' => array_values($missingCostBuckets),
         ];
     }
 
     /**
-     * Build downloadable export payload (`csv`, `json`, or `zip`) for CS / Accounting.
+     * Build downloadable export payload (`csv`, `json`, `pdf`, or `zip`) for CS / Accounting.
      *
      * @param array<string, mixed> $report
      * @return array{filename: string, content_type: string, content: string}
@@ -543,6 +573,11 @@ class SalesGstReportService
                 'filename' => "dhansree_gstr3b_summary_{$suffix}.csv",
                 'content_type' => 'text/csv; charset=UTF-8',
                 'content' => $this->csvFromRows(...$this->tableGstr3b($report)),
+            ],
+            'ca-gst-sales-register' => [
+                'filename' => "dhansree_gst_sales_invoice_register_{$suffix}.csv",
+                'content_type' => 'text/csv; charset=UTF-8',
+                'content' => $this->csvFromRows(...$this->tableCaGstSalesRegister($report)),
             ],
             'sales-register' => [
                 'filename' => "dhansree_sales_register_{$suffix}.csv",
@@ -594,6 +629,7 @@ class SalesGstReportService
                 'content_type' => 'application/pdf',
                 'content' => $this->renderPdf($report, 'sales_register', 'landscape'),
             ],
+            'ca-gst-pack-zip' => $this->buildCaGstFilingZip($report, $suffix),
             'gstr1-pack-zip' => $this->buildCsZipBundle($report, $suffix),
             default => throw new RuntimeException("Unsupported export report type: {$type}"),
         };
@@ -676,7 +712,7 @@ class SalesGstReportService
             return collect();
         }
 
-        $q = Order::with(['items.variant', 'shippingAddress', 'shipments', 'payments'])
+        $q = Order::with(['items.variant', 'items.product.variants', 'shippingAddress', 'shipments', 'payments'])
             ->orderByDesc('placed_at');
 
         if ($filters['from_utc'] && $filters['to_utc']) {
@@ -695,7 +731,7 @@ class SalesGstReportService
             return collect();
         }
 
-        $q = BulkInvoice::with(['items.variant'])
+        $q = BulkInvoice::with(['items.variant', 'items.product.variants'])
             ->orderByDesc('invoice_date')
             ->orderByDesc('id');
 
@@ -759,33 +795,55 @@ class SalesGstReportService
     }
 
     /**
-     * Build SKU => cost_paise map from latest WholesalePurchase rows as a fallback if variant.cost_paise is unset.
+     * Build multi-key cost_paise maps (SKU, base SKU, 6-10 digit design serial, and normalized product name)
+     * from WholesalePurchase records.
      *
-     * @return array<string, int>
+     * @return array{sku: array<string, int>, serial: array<string, int>, name: array<string, int>}
      */
     private function buildWholesaleCostLookup(): array
     {
-        $map = [];
-        $rows = WholesalePurchase::orderByDesc('purchase_date')->orderByDesc('id')->get(['sku', 'cost', 'cost_price']);
+        $skuMap = [];
+        $serialMap = [];
+        $nameMap = [];
+
+        $rows = WholesalePurchase::orderByDesc('purchase_date')
+            ->orderByDesc('id')
+            ->get(['sku', 'product_name', 'cost', 'cost_price']);
+
         foreach ($rows as $r) {
             $rawCost = (float) ($r->cost ?: $r->cost_price ?: 0);
-            if ($rawCost <= 0 || empty($r->sku)) {
+            if ($rawCost <= 0) {
                 continue;
             }
-            $skuUpper = strtoupper(trim((string) $r->sku));
             $costPaise = (int) round($rawCost * 100);
-            $map[$skuUpper] ??= $costPaise;
 
-            $base = preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|FREE)$/i', '', $skuUpper);
-            if ($base && $base !== $skuUpper) {
-                $map[$base] ??= $costPaise;
+            if (!empty($r->sku)) {
+                $skuUpper = strtoupper(trim((string) $r->sku));
+                $skuMap[$skuUpper] ??= $costPaise;
+
+                $base = preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|FREE)$/i', '', $skuUpper);
+                if ($base && $base !== $skuUpper) {
+                    $skuMap[$base] ??= $costPaise;
+                }
+
+                if (preg_match('/(\d{6,10})/', $skuUpper, $m)) {
+                    $serialMap[$m[1]] ??= $costPaise;
+                }
+            }
+
+            if (!empty($r->product_name)) {
+                $normName = $this->normalizeCostLookupName((string) $r->product_name);
+                if ($normName !== '') {
+                    $nameMap[$normName] ??= $costPaise;
+                }
             }
         }
-        return $map;
+
+        return ['sku' => $skuMap, 'serial' => $serialMap, 'name' => $nameMap];
     }
 
     /**
-     * @param array<string, int> $wholesaleLookup
+     * @param array{sku: array<string, int>, serial: array<string, int>, name: array<string, int>} $wholesaleLookup
      * @return array{0: ?int, 1: string}
      */
     private function resolveItemUnitCost(object $item, array $wholesaleLookup): array
@@ -794,33 +852,95 @@ class SalesGstReportService
             return [(int) $item->variant->cost_paise, 'variant'];
         }
 
-        $skuUpper = strtoupper(trim((string) ($item->sku ?? '')));
-        if ($skuUpper !== '' && isset($wholesaleLookup[$skuUpper])) {
-            return [$wholesaleLookup[$skuUpper], 'wholesale'];
+        $matched = $this->matchWholesaleCost($item->sku ?? null, $item->product_name ?? ($item->product?->name ?? null), $wholesaleLookup);
+        if ($matched !== null) {
+            return [$matched[0], $matched[1]];
         }
-        $base = preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|FREE)$/i', '', $skuUpper);
-        if ($base && isset($wholesaleLookup[$base])) {
-            return [$wholesaleLookup[$base], 'wholesale_base'];
+
+        if ($item->product && $item->product->relationLoaded('variants')) {
+            foreach ($item->product->variants as $v) {
+                if (($v->cost_paise ?? 0) > 0) {
+                    return [(int) $v->cost_paise, 'product_variant'];
+                }
+            }
         }
 
         return [null, 'missing'];
     }
 
     /**
-     * @param array<string, int> $wholesaleLookup
+     * @param array{sku: array<string, int>, serial: array<string, int>, name: array<string, int>} $wholesaleLookup
      * @return array{0: ?int, 1: string}
      */
     private function resolveB2bItemUnitCost(object $item, array $wholesaleLookup): array
     {
+        if (($item->cost_price_paise ?? 0) > 0) {
+            return [(int) $item->cost_price_paise, 'b2b_invoice'];
+        }
+
         if ($item->variant && $item->variant->cost_paise !== null && $item->variant->cost_paise > 0) {
             return [(int) $item->variant->cost_paise, 'variant'];
         }
-        $skuUpper = strtoupper(trim((string) ($item->variant?->sku ?? '')));
-        if ($skuUpper !== '' && isset($wholesaleLookup[$skuUpper])) {
-            return [$wholesaleLookup[$skuUpper], 'wholesale'];
+
+        // Check sibling variants on the linked catalog Product (bulk invoice items often link product_id without product_variant_id)
+        if ($item->product && $item->product->relationLoaded('variants')) {
+            foreach ($item->product->variants as $v) {
+                if (($v->cost_paise ?? 0) > 0) {
+                    return [(int) $v->cost_paise, 'product_variant'];
+                }
+                $matchedVar = $this->matchWholesaleCost($v->sku ?? null, null, $wholesaleLookup);
+                if ($matchedVar !== null) {
+                    return [$matchedVar[0], 'wholesale_product'];
+                }
+            }
+        }
+
+        $matched = $this->matchWholesaleCost(
+            $item->variant?->sku ?? null,
+            $item->item_name ?? ($item->product?->name ?? null),
+            $wholesaleLookup
+        );
+        if ($matched !== null) {
+            return [$matched[0], $matched[1]];
         }
 
         return [null, 'missing'];
+    }
+
+    /**
+     * @param array{sku: array<string, int>, serial: array<string, int>, name: array<string, int>} $lookup
+     * @return ?array{0: int, 1: string}
+     */
+    private function matchWholesaleCost(?string $sku, ?string $name, array $lookup): ?array
+    {
+        $skuUpper = strtoupper(trim((string) $sku));
+        if ($skuUpper !== '') {
+            if (isset($lookup['sku'][$skuUpper])) {
+                return [$lookup['sku'][$skuUpper], 'wholesale'];
+            }
+            $base = preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|FREE)$/i', '', $skuUpper);
+            if ($base && isset($lookup['sku'][$base])) {
+                return [$lookup['sku'][$base], 'wholesale_base'];
+            }
+            if (preg_match('/(\d{6,10})/', $skuUpper, $m) && isset($lookup['serial'][$m[1]])) {
+                return [$lookup['serial'][$m[1]], 'wholesale_serial'];
+            }
+        }
+
+        $normName = $this->normalizeCostLookupName((string) $name);
+        if ($normName !== '' && isset($lookup['name'][$normName])) {
+            return [$lookup['name'][$normName], 'wholesale_name'];
+        }
+
+        return null;
+    }
+
+    private function normalizeCostLookupName(string $name): string
+    {
+        $clean = strtolower(trim($name));
+        $clean = preg_replace('/\([^)]*\)/', ' ', $clean) ?? $clean;
+        $clean = preg_replace('/[^a-z0-9]+/', ' ', $clean) ?? $clean;
+        return trim($clean);
     }
 
     private function resolveRetailCourierCost(Order $order): int
@@ -1394,21 +1514,35 @@ class SalesGstReportService
     }
 
     /**
+     * Strictly GST Return Filing Pack for CA/CS (GSTR-1, GSTR-3B, HSN, GST Invoice Register & PDF — excludes internal COGS/P&L).
+     *
+     * @return array{filename: string, content_type: string, content: string}
+     */
+    private function buildCaGstFilingZip(array $report, string $suffix): array
+    {
+        $files = [
+            "01_GSTR1_and_GSTR3B_Summary_{$suffix}.pdf" => $this->renderPdf($report, 'gst', 'portrait'),
+            "02_GSTR1_B2B_Invoices_{$suffix}.csv" => $this->csvFromRows(...$this->tableGstr1B2b($report)),
+            "03_GSTR1_B2CS_Summary_{$suffix}.csv" => $this->csvFromRows(...$this->tableGstr1B2cs($report)),
+            "04_GSTR1_B2CL_Large_{$suffix}.csv" => $this->csvFromRows(...$this->tableGstr1B2cl($report)),
+            "05_GSTR1_HSN_Summary_{$suffix}.csv" => $this->csvFromRows(...$this->tableGstr1Hsn($report)),
+            "06_GSTR1_Documents_Issued_{$suffix}.csv" => $this->csvFromRows(...$this->tableGstr1Docs($report)),
+            "07_GSTR1_Cancelled_Refunds_{$suffix}.csv" => $this->csvFromRows(...$this->tableCancelledRefunds($report)),
+            "08_GSTR3B_Summary_{$suffix}.csv" => $this->csvFromRows(...$this->tableGstr3b($report)),
+            "09_GST_Sales_Invoice_Register_{$suffix}.csv" => $this->csvFromRows(...$this->tableCaGstSalesRegister($report)),
+            "10_GSTR1_Portal_Import_{$suffix}.json" => json_encode($this->buildGstr1JsonPayload($report), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) ?: '{}',
+        ];
+
+        return $this->createZipResponse($files, "Dhansree_CA_GST_Filing_Pack_{$suffix}.zip");
+    }
+
+    /**
+     * Full Owner + CS Audit Pack (includes P&L, COGS & Wholesale Input GST alongside GSTR-1/3B).
+     *
      * @return array{filename: string, content_type: string, content: string}
      */
     private function buildCsZipBundle(array $report, string $suffix): array
     {
-        $tempZip = tempnam(sys_get_temp_dir(), 'dhansree_gst_');
-        if ($tempZip === false) {
-            throw new RuntimeException('Failed to create temporary ZIP file for GST pack.');
-        }
-
-        $zip = new ZipArchive();
-        if ($zip->open($tempZip, ZipArchive::OVERWRITE) !== true) {
-            @unlink($tempZip);
-            throw new RuntimeException('Unable to open ZIP archive for writing.');
-        }
-
         $files = [
             "00_Complete_GST_and_PnL_Report_{$suffix}.pdf" => $this->renderPdf($report, 'complete', 'landscape'),
             "00_GSTR1_and_GSTR3B_CS_Report_{$suffix}.pdf" => $this->renderPdf($report, 'gst', 'portrait'),
@@ -1428,6 +1562,26 @@ class SalesGstReportService
             "13_GSTR1_Portal_Import_{$suffix}.json" => json_encode($this->buildGstr1JsonPayload($report), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) ?: '{}',
         ];
 
+        return $this->createZipResponse($files, "Dhansree_GST_Return_and_PnL_Pack_{$suffix}.zip");
+    }
+
+    /**
+     * @param array<string, string> $files
+     * @return array{filename: string, content_type: string, content: string}
+     */
+    private function createZipResponse(array $files, string $downloadName): array
+    {
+        $tempZip = tempnam(sys_get_temp_dir(), 'dhansree_gst_');
+        if ($tempZip === false) {
+            throw new RuntimeException('Failed to create temporary ZIP file for GST pack.');
+        }
+
+        $zip = new ZipArchive();
+        if ($zip->open($tempZip, ZipArchive::OVERWRITE) !== true) {
+            @unlink($tempZip);
+            throw new RuntimeException('Unable to open ZIP archive for writing.');
+        }
+
         foreach ($files as $name => $content) {
             $zip->addFromString($name, $content);
         }
@@ -1437,7 +1591,7 @@ class SalesGstReportService
         @unlink($tempZip);
 
         return [
-            'filename' => "Dhansree_GST_Return_and_PnL_Pack_{$suffix}.zip",
+            'filename' => $downloadName,
             'content_type' => 'application/zip',
             'content' => $binary !== false ? $binary : '',
         ];
@@ -1622,6 +1776,31 @@ class SalesGstReportService
                 $this->fmt($u['taxable_paise']), $this->fmt($u['igst_paise']), '0.00', '0.00', '0.00',
             ];
         }
+        return [$headers, $rows];
+    }
+
+    /**
+     * GST-only invoice register for CA/CS filing (excludes internal COGS, courier cost & profit).
+     *
+     * @return array{0: string[], 1: array<int, array<int, mixed>>}
+     */
+    private function tableCaGstSalesRegister(array $report): array
+    {
+        $headers = [
+            'Channel', 'Date', 'Invoice Number', 'Order Number', 'Status', 'Payment Status',
+            'Customer Name', 'Customer GSTIN', 'Place of Supply', 'Supply Type',
+            'Subtotal (₹)', 'Discount (₹)', 'Shipping Collected (₹)', 'Taxable Value (₹)',
+            'CGST (₹)', 'SGST (₹)', 'IGST (₹)', 'Total GST (₹)', 'Invoice Total (₹)',
+        ];
+        $rows = array_map(fn($r) => [
+            $r['channel'], $r['date_iso'], $r['invoice_number'], $r['order_number'], $r['status'],
+            $r['payment_status'], $r['customer_name'], $r['customer_gstin'],
+            $r['place_of_supply'], $r['supply_type'],
+            $this->fmt($r['subtotal_paise']), $this->fmt($r['discount_paise']), $this->fmt($r['shipping_collected_paise']),
+            $this->fmt($r['taxable_paise']), $this->fmt($r['cgst_paise']), $this->fmt($r['sgst_paise']),
+            $this->fmt($r['igst_paise']), $this->fmt($r['tax_paise']), $this->fmt($r['total_paise']),
+        ], $report['sales_register']);
+
         return [$headers, $rows];
     }
 

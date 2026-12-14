@@ -484,14 +484,22 @@
                                     </select>
                                 </td>
 
-                                <!-- Unit Price (Wholesale Rate) -->
-                                <td class="py-3 px-3">
+                                <!-- Unit Price (Wholesale Rate) + Internal Purchase Cost -->
+                                <td class="py-3 px-3 space-y-1">
                                     <input type="number" step="0.01" :name="'items[' + index + '][unit_price]'"
                                            x-model.number="item.unit_price"
                                            @input="recomputeTotals()"
                                            min="0" required
                                            placeholder="0.00"
                                            class="w-full px-2 py-1.5 text-xs text-right font-mono font-semibold rounded-lg border border-slate-200 focus:outline-hidden focus:ring-1 focus:ring-slate-900 bg-white">
+                                    <div class="flex items-center gap-1" title="Internal purchase cost for P&L only (not shown on customer invoice)">
+                                        <span class="text-[9px] text-slate-400 shrink-0">Cost ₹</span>
+                                        <input type="number" step="0.01" :name="'items[' + index + '][cost_price]'"
+                                               x-model.number="item.cost_price"
+                                               min="0"
+                                               placeholder="Opt."
+                                               class="w-full px-1.5 py-0.5 text-[10px] text-right font-mono rounded border border-slate-200 bg-slate-50 text-slate-700 focus:outline-hidden focus:ring-1 focus:ring-amber-500">
+                                    </div>
                                 </td>
 
                                 <!-- Line Discount -->
@@ -853,6 +861,7 @@ function invoiceForm() {
                 quantity: 1,
                 unit: 'PCS',
                 unit_price: 0,
+                cost_price: '',
                 discount: 0,
                 gst_rate: 5
             }
@@ -889,6 +898,7 @@ function invoiceForm() {
                 quantity: 1,
                 unit: 'PCS',
                 unit_price: 0,
+                cost_price: '',
                 discount: 0,
                 gst_rate: 5
             });
@@ -907,6 +917,9 @@ function invoiceForm() {
                 this.items[index].product_id = prod.id;
                 this.items[index].item_name = prod.name;
                 this.items[index].unit_price = prod.price_paise / 100;
+                if (prod.cost_paise) {
+                    this.items[index].cost_price = (prod.cost_paise / 100).toFixed(2);
+                }
             }
         },
 

@@ -170,6 +170,7 @@ class AdminBulkInvoiceTest extends TestCase
                     'quantity' => 20,
                     'unit' => 'PCS',
                     'unit_price' => 450.00, // 450 * 20 = 9000 taxable
+                    'cost_price' => 280.00, // Internal purchase cost
                     'discount' => 0,
                     'gst_rate' => 12.0, // 12% IGST = 1080 Rs = 108000 paise
                 ],
@@ -188,6 +189,7 @@ class AdminBulkInvoiceTest extends TestCase
         $this->assertEquals(0, $invoice->sgst_paise);
         $this->assertEquals(108000, $invoice->igst_paise);
         $this->assertEquals(1008000, $invoice->grand_total_paise);
+        $this->assertEquals(28000, $invoice->items()->first()->cost_price_paise);
     }
 
     public function test_admin_can_view_show_page_and_printable_tax_invoice(): void

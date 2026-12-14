@@ -539,6 +539,7 @@ Route::prefix('admin')->group(function () {
         // Sales, GSTR-1 / GSTR-3B & Profit/Loss Reports
         Route::prefix('reports/sales-gst')->name('admin.reports.sales-gst.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\AdminSalesGstReportController::class, 'index'])->name('index');
+            Route::post('/update-costs', [\App\Http\Controllers\Admin\AdminSalesGstReportController::class, 'updateCosts'])->name('update-costs');
             Route::get('/export/{type}', [\App\Http\Controllers\Admin\AdminSalesGstReportController::class, 'export'])->name('export');
         });
 
