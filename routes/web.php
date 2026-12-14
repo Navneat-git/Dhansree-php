@@ -536,6 +536,12 @@ Route::prefix('admin')->group(function () {
             Route::get('/journeys', [\App\Http\Controllers\Admin\AdminCustomerJourneyWebController::class, 'index'])->name('journeys');
         });
 
+        // Sales, GSTR-1 / GSTR-3B & Profit/Loss Reports
+        Route::prefix('reports/sales-gst')->name('admin.reports.sales-gst.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Admin\AdminSalesGstReportController::class, 'index'])->name('index');
+            Route::get('/export/{type}', [\App\Http\Controllers\Admin\AdminSalesGstReportController::class, 'export'])->name('export');
+        });
+
         // Homepage Sections & Blocks
         Route::prefix('homepage')->name('admin.homepage.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Admin\AdminHomepageWebController::class, 'index'])->name('index');
