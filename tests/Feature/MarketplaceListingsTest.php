@@ -179,10 +179,149 @@ class MarketplaceListingsTest extends TestCase
             $res = $this->get('/media/test_mkt/sample.jpeg');
             $res->assertStatus(200);
             $this->assertSame('image/jpeg', $res->headers->get('Content-Type'));
+            $this->assertNotNull($res->headers->get('Content-Length'));
+            $this->assertEmpty($res->headers->getCookies());
         } finally {
             @unlink($webpPath);
             @unlink($mediaDir . '/sample.jpeg');
             @rmdir($mediaDir);
+        }
+    }
+
+    public function test_meesho_bedsheet_export_avoids_duplicate_variations_attribute_mismatch_and_blocked_keywords(): void
+    {
+        $cat = \App\Models\Category::firstOrCreate(
+            ['slug' => 'test-meesho-bedsheets-' . uniqid()],
+            ['name' => 'Test Bedsheets', 'is_visible' => true]
+        );
+
+        // Product 1: Multi-size (King + Queen) + blocked word "century-old"
+        $pMultiSize = \App\Models\Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Jaipuri Floral Cotton Bedsheet',
+            'slug' => 'jaipuri-floral-bedsheet-' . uniqid(),
+            'brand' => 'Dhansree',
+            'hsn_code' => '6304',
+            'status' => \App\Enums\ProductStatus::ACTIVE,
+            'description' => '<p>Authentic century-old block print cotton bedsheet.</p>',
+            'published_at' => now(),
+        ]);
+        $optSize = \App\Models\ProductOption::create(['product_id' => $pMultiSize->id, 'name' => 'Size', 'position' => 0]);
+        $vKingVal = \App\Models\ProductOptionValue::create(['option_id' => $optSize->id, 'value' => 'King Size (108" x 108")', 'position' => 0]);
+        $vQueenVal = \App\Models\ProductOptionValue::create(['option_id' => $optSize->id, 'value' => 'Queen Size (90" x 100")', 'position' => 1]);
+
+        $uid = strtoupper(substr(uniqid(), -5));
+        $vk = \App\Models\ProductVariant::create([
+            'product_id' => $pMultiSize->id,
+            'sku' => 'DS-TEST-BS-KNG-' . $uid,
+            'price_paise' => 99900,
+            'mrp_paise' => 149900,
+            'option_signature' => 'King Size',
+            'weight_grams' => 900,
+            'position' => 0,
+        ]);
+        $vk->optionValues()->attach($vKingVal->id, ['option_id' => $optSize->id]);
+
+        $vq = \App\Models\ProductVariant::create([
+            'product_id' => $pMultiSize->id,
+            'sku' => 'DS-TEST-BS-QEN-' . $uid,
+            'price_paise' => 89900,
+            'mrp_paise' => 139900,
+            'option_signature' => 'Queen Size',
+            'weight_grams' => 800,
+            'position' => 1,
+        ]);
+        $vq->optionValues()->attach($vQueenVal->id, ['option_id' => $optSize->id]);
+
+        // Product 2: Multi-design (D1, D2) + blocked trademark "Gajraj"
+        $pMultiDesign = \App\Models\Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Gajraj Premium Cotton Super Jumbo Bedsheet (120 x 120 Inches)',
+            'slug' => 'gajraj-jumbo-bedsheet-' . uniqid(),
+            'brand' => 'Dhansree',
+            'hsn_code' => '6304',
+            'status' => \App\Enums\ProductStatus::ACTIVE,
+            'description' => '<p>Beautiful gajraj motif jumbo cotton bedsheet.</p>',
+            'published_at' => now(),
+        ]);
+        $optDesign = \App\Models\ProductOption::create(['product_id' => $pMultiDesign->id, 'name' => 'Design', 'position' => 0]);
+        $vd1Val = \App\Models\ProductOptionValue::create(['option_id' => $optDesign->id, 'value' => 'D1', 'position' => 0]);
+        $vd2Val = \App\Models\ProductOptionValue::create(['option_id' => $optDesign->id, 'value' => 'D2', 'position' => 1]);
+
+        $vd1 = \App\Models\ProductVariant::create([
+            'product_id' => $pMultiDesign->id,
+            'sku' => 'DS-JMB-D1-' . $uid,
+            'price_paise' => 109900,
+            'mrp_paise' => 169900,
+            'option_signature' => 'D1',
+            'weight_grams' => 1100,
+            'position' => 0,
+        ]);
+        $vd1->optionValues()->attach($vd1Val->id, ['option_id' => $optDesign->id]);
+
+        $vd2 = \App\Models\ProductVariant::create([
+            'product_id' => $pMultiDesign->id,
+            'sku' => 'DS-JMB-D2-' . $uid,
+            'price_paise' => 109900,
+            'mrp_paise' => 169900,
+            'option_signature' => 'D2',
+            'weight_grams' => 1100,
+            'position' => 1,
+        ]);
+        $vd2->optionValues()->attach($vd2Val->id, ['option_id' => $optDesign->id]);
+
+        $res = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->post(route('admin.marketplace.meesho-populate'), [
+                'template_kind' => 'bedsheet',
+                'product_ids' => [$pMultiSize->id, $pMultiDesign->id],
+                'return_discount' => 16,
+            ]);
+
+        $res->assertStatus(200);
+        $xlsxPath = $res->getFile()->getPathname();
+
+        try {
+            $cmd = 'python3 -c ' . escapeshellarg(
+                'import json, openpyxl; wb=openpyxl.load_workbook(' . json_encode($xlsxPath, JSON_UNESCAPED_SLASHES) . ', data_only=True); ws=wb["Bedsheets-Fill this"]; ' .
+                'rows=[{"name":ws.cell(r,4).value,"var":ws.cell(r,5).value,"dim":ws.cell(r,25).value,"len":ws.cell(r,35).value,"wid":ws.cell(r,36).value,"size":ws.cell(r,38).value,"pid":ws.cell(r,45).value,"sku":ws.cell(r,46).value,"grp":ws.cell(r,48).value,"desc":ws.cell(r,49).value} for r in range(5,9)]; ' .
+                'print(json.dumps(rows))'
+            );
+            $json = shell_exec($cmd);
+            $rows = json_decode((string) $json, true);
+            $this->assertCount(4, $rows);
+
+            // Blocked keywords sanitized
+            $this->assertStringNotContainsStringIgnoringCase('century', (string) $rows[0]['desc']);
+            $this->assertStringContainsString('heritage', (string) $rows[0]['desc']);
+            $this->assertStringNotContainsStringIgnoringCase('gajraj', (string) $rows[2]['name']);
+            $this->assertStringNotContainsStringIgnoringCase('gajraj', (string) $rows[2]['desc']);
+            $this->assertStringContainsString('Royal Elephant', (string) $rows[2]['name']);
+
+            // King vs Queen must NOT share Style ID with mismatched Dimensions/Size, while sharing Group ID
+            $this->assertSame('King', $rows[0]['var']);
+            $this->assertSame('Queen', $rows[1]['var']);
+            $this->assertSame($rows[0]['grp'], $rows[1]['grp']);
+            $this->assertNotSame($rows[0]['pid'], $rows[1]['pid']);
+
+            // Jumbo 120x120 maps to King + length 120, width 120, distinct Style IDs for D1 and D2, same Group ID
+            $this->assertSame('King', $rows[2]['var']);
+            $this->assertEquals(120, $rows[2]['len']);
+            $this->assertEquals(120, $rows[2]['wid']);
+            $this->assertSame($rows[2]['grp'], $rows[3]['grp']);
+            $this->assertNotSame($rows[2]['pid'], $rows[3]['pid']);
+        } finally {
+            @unlink($xlsxPath);
+            foreach ([$vk, $vq, $vd1, $vd2] as $vDel) {
+                $vDel->optionValues()->detach();
+                $vDel->delete();
+            }
+            $optSize->values()->delete();
+            $optSize->delete();
+            $optDesign->values()->delete();
+            $optDesign->delete();
+            $pMultiSize->delete();
+            $pMultiDesign->delete();
+            $cat->delete();
         }
     }
 }

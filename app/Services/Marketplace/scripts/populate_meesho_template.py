@@ -144,8 +144,39 @@ def resolve_kurti_variation(valid_opts, raw_size):
     return match_valid(valid_opts, s, fallback='Free Size')
 
 
-def resolve_bedsheet_variation(valid_opts, raw_size):
+def sanitize_meesho_text(text, is_title=False):
+    s = str(text or '')
+    s = s.replace('×', 'x').replace('–', '-').replace('—', '-')
+    # Strip emojis / non-ASCII symbols that trigger Meesho warnings/errors
+    s = re.sub(r'[^\x20-\x7E]+', ' ', s)
+    # Replace known Meesho Error/trademark triggers cleanly without changing product meaning
+    replacements = [
+        (r'\bgajraj\b', 'Royal Elephant'),
+        (r'\bcentury[-\s]+old\b', 'heritage'),
+        (r'\bcenturies\b', 'generations'),
+        (r'\bcentury\b', 'heritage'),
+        (r'\b(?:amazon|flipkart|myntra|ajio|meesho|nykaa|tatacliq|jiomart|snapdeal|shopclues|paytm)\b', ''),
+        (r'\b(?:bombay\s+dyeing|raymond|welspun|trident|swayam|fabindia)\b', ''),
+    ]
+    for pattern, repl in replacements:
+        s = re.sub(pattern, repl, s, flags=re.IGNORECASE)
+    s = re.sub(r'\s{2,}', ' ', s).strip(' ,;:-')
+    return s[:150] if is_title else s
+
+
+def parse_bedsheet_dims(*sources):
+    for src in sources:
+        m = re.search(r'(\d{2,3})\s*[x×*]\s*(\d{2,3})', str(src or ''), flags=re.IGNORECASE)
+        if m:
+            a, b = int(m.group(1)), int(m.group(2))
+            if 20 <= a <= 200 and 20 <= b <= 200:
+                return min(a, b), max(a, b)
+    return None, None
+
+
+def resolve_bedsheet_variation(valid_opts, raw_size, product_name=''):
     s = str(raw_size or '').strip().lower()
+    p = str(product_name or '').strip().lower()
     if 'king' in s:
         return match_valid(valid_opts, 'King', fallback='Double')
     if 'queen' in s:
@@ -154,7 +185,50 @@ def resolve_bedsheet_variation(valid_opts, raw_size):
         return match_valid(valid_opts, 'Single', fallback='Double')
     if 'crib' in s or 'baby' in s:
         return match_valid(valid_opts, 'Crib', fallback='Double')
+    if 'double' in s:
+        return match_valid(valid_opts, 'Double', fallback='Double')
+
+    if 'super king' in p or 'king size' in p or 'jumbo' in p:
+        return match_valid(valid_opts, 'King', fallback='Double')
+    if 'queen' in p:
+        return match_valid(valid_opts, 'Queen', fallback='Double')
+    if 'double' in p:
+        return match_valid(valid_opts, 'Double', fallback='Double')
+    if 'single' in p:
+        return match_valid(valid_opts, 'Single', fallback='Double')
+
+    w, l = parse_bedsheet_dims(raw_size, product_name)
+    if l is not None:
+        if l >= 105:
+            return match_valid(valid_opts, 'King', fallback='Double')
+        if l >= 96 and w and w >= 88:
+            return match_valid(valid_opts, 'Queen', fallback='Double')
+        if w and w <= 72:
+            return match_valid(valid_opts, 'Single', fallback='Double')
     return match_valid(valid_opts, 'Double', fallback='Double')
+
+
+def resolve_bedsheet_dimensions(valid_opts, raw_dim, variation, w_num, l_num):
+    if raw_dim and str(raw_dim).strip():
+        matched = match_valid(valid_opts, raw_dim, fallback=None)
+        if matched and (not valid_opts or matched != valid_opts[0] or str(raw_dim).strip().lower() == matched.lower()):
+            return matched
+
+    v = variation.lower()
+    if l_num and l_num >= 112:
+        for pref in ('108*112-(King)', '110*108-(King)', '108*108-(King)'):
+            res = match_valid(valid_opts, pref, fallback=None)
+            if res and res.lower() == pref.lower():
+                return res
+    if v == 'king':
+        return match_valid(valid_opts, '108*108-(King)', fallback='108*108-(King)')
+    if v == 'queen':
+        return match_valid(valid_opts, '100*90-(Queen)', fallback='100*90-(Queen)')
+    if v == 'single':
+        return match_valid(valid_opts, '60*90-(Single)', fallback='60*90-(Single)')
+    if v == 'crib':
+        return match_valid(valid_opts, '44*68-(Single)', fallback='Others')
+    return match_valid(valid_opts, '90*100-(Double)', fallback='90*100-(Double)')
 
 
 def resolve_bedsheet_size_col(valid_opts, variation):
@@ -272,6 +346,8 @@ def populate_meesho_template(excel_path, json_path):
         mfr_addr = seller.get('address') or 'C-197 Murlipura Scheme, Jaipur, Rajasthan'
         mfr_pin = str(seller.get('pincode') or '302039')
 
+        style_registry = {}
+
         for prod_idx, item in enumerate(product_list):
             prod = item.get('product', {})
             variants = item.get('variants', [])
@@ -282,9 +358,9 @@ def populate_meesho_template(excel_path, json_path):
                 continue
 
             group_label = f"Group {(prod_idx % 30) + 1:02d}"
-            product_name = str(prod.get('name', 'Dhansree Product'))[:150]
+            product_name = sanitize_meesho_text(prod.get('name', 'Dhansree Product'), is_title=True) or 'Dhansree Product'
             brand_text = str(prod.get('brand', 'Dhansree') or 'Dhansree')
-            desc_text = str(prod.get('description', '') or product_name)
+            desc_text = sanitize_meesho_text(prod.get('description', '') or product_name, is_title=False) or product_name
             gst_pct = str(int(float(prod.get('gst_percent', 5))))
 
             for var_idx, var in enumerate(variants):
@@ -298,7 +374,7 @@ def populate_meesho_template(excel_path, json_path):
                 weight_gms = max(50, int(round(float(var.get('weight_grams', 350)))))
                 stock = max(1, int(round(float(var.get('stock', 10)))))
                 sku = str(var.get('sku', f"DS-{prod.get('id', 1)}-{var_idx}"))
-                style_code = str(var.get('style_code', prod.get('style_code', f"DS-{prod.get('id', 1)}")))
+                base_style_code = str(var.get('style_code', prod.get('style_code', f"DS-{prod.get('id', 1)}")))
 
                 var_imgs = var.get('images') or global_imgs or []
                 clean_imgs = []
@@ -318,6 +394,66 @@ def populate_meesho_template(excel_path, json_path):
                         set_cell(sheet, idx, r, matched, as_number=False)
                         return matched
                     return raw_val
+
+                # Resolve variation & attribute signature first so Style ID uniqueness/consistency is guaranteed
+                if detected_kind == 'bedsheet':
+                    var_idx_col = col_map.get('variation')
+                    raw_bedsheet_size = var.get('size') or attrs.get('bedsheet size') or product_name
+                    variation_val = resolve_bedsheet_variation(
+                        valid_lists.get(var_idx_col, []),
+                        raw_bedsheet_size,
+                        product_name
+                    )
+
+                    main_color_raw = var.get('color') or attrs.get('color') or prod.get('color') or 'Multicolor'
+                    color_idx = col_map.get('color')
+                    main_color_val = match_valid(valid_lists.get(color_idx, []), main_color_raw, synonyms=COLOR_SYNONYMS, fallback='Multicolor') if color_idx is not None else main_color_raw
+
+                    sec_color_idx = col_map.get('secondary color')
+                    sec_color_raw = attrs.get('secondary color') or main_color_val
+                    sec_color_val = match_valid(valid_lists.get(sec_color_idx, []), sec_color_raw, synonyms=COLOR_SYNONYMS, fallback='White') if sec_color_idx is not None else sec_color_raw
+
+                    dim_idx = col_map.get('dimensions (inches)')
+                    dim_w, dim_l = parse_bedsheet_dims(var.get('size'), attrs.get('dimensions (inches)'), attrs.get('bedsheet size'), product_name)
+                    dim_raw = attrs.get('dimensions (inches)') or ''
+                    dim_val = resolve_bedsheet_dimensions(valid_lists.get(dim_idx, []), dim_raw, variation_val, dim_w, dim_l)
+
+                    sz_idx = col_map.get('size')
+                    size_col_val = resolve_bedsheet_size_col(valid_lists.get(sz_idx, []), variation_val)
+
+                    p_len = re.sub(r'[^\d.]', '', str(attrs.get('bedsheet length') or '')) or (str(dim_l) if dim_l else ('108' if variation_val == 'King' else ('100' if variation_val == 'Queen' else '90')))
+                    p_wid = re.sub(r'[^\d.]', '', str(attrs.get('bedsheet width') or '')) or (str(dim_w) if dim_w else ('108' if variation_val == 'King' else '90'))
+
+                    row_attr_sig = (variation_val.lower(), main_color_val.lower(), sec_color_val.lower(), dim_val.lower(), size_col_val.lower(), str(p_len), str(p_wid))
+                else:
+                    var_idx_col = col_map.get('variation')
+                    variation_val = resolve_kurti_variation(valid_lists.get(var_idx_col, []), var.get('size') or 'Free Size')
+                    kurta_color_raw = var.get('color') or attrs.get('color') or prod.get('color') or 'Multicolor'
+                    row_attr_sig = (kurta_color_raw.lower(),)
+
+                # Ensure every row in a Style ID has a unique Variation AND identical product-level attributes
+                chosen_style_code = base_style_code
+                existing_state = style_registry.get(chosen_style_code)
+                needs_split = existing_state is not None and (
+                    variation_val.lower() in existing_state['vars']
+                    or (detected_kind == 'bedsheet' and existing_state['attr_sig'] != row_attr_sig)
+                )
+                if needs_split:
+                    candidate = sku
+                    cand_state = style_registry.get(candidate)
+                    if cand_state is not None and (
+                        variation_val.lower() in cand_state['vars']
+                        or (detected_kind == 'bedsheet' and cand_state['attr_sig'] != row_attr_sig)
+                    ):
+                        suffix_n = var_idx + 1
+                        while f"{base_style_code}-V{suffix_n}" in style_registry:
+                            suffix_n += 1
+                        candidate = f"{base_style_code}-V{suffix_n}"
+                    chosen_style_code = candidate
+
+                if chosen_style_code not in style_registry:
+                    style_registry[chosen_style_code] = {'vars': set(), 'attr_sig': row_attr_sig}
+                style_registry[chosen_style_code]['vars'].add(variation_val.lower())
 
                 # Common fields across Kurti and Bedsheets
                 put('Product Name', product_name)
@@ -347,7 +483,7 @@ def populate_meesho_template(excel_path, json_path):
                 put('Image 2', clean_imgs[1] if len(clean_imgs) > 1 else '')
                 put('Image 3', clean_imgs[2] if len(clean_imgs) > 2 else '')
                 put('Image 4', clean_imgs[3] if len(clean_imgs) > 3 else '')
-                put('Product ID / Style ID', style_code)
+                put('Product ID / Style ID', chosen_style_code)
                 put('SKU ID', sku)
                 put('Brand Name', brand_text)
                 put_valid('Group ID', group_label, fallback='Group 01')
@@ -361,11 +497,6 @@ def populate_meesho_template(excel_path, json_path):
                     set_cell(sheet, brand_idx, r, exact_brand)
 
                 if detected_kind == 'bedsheet':
-                    var_idx_col = col_map.get('variation')
-                    variation_val = resolve_bedsheet_variation(
-                        valid_lists.get(var_idx_col, []),
-                        attrs.get('bedsheet size') or var.get('size') or product_name
-                    )
                     if var_idx_col is not None:
                         set_cell(sheet, var_idx_col, r, variation_val)
 
@@ -380,13 +511,12 @@ def populate_meesho_template(excel_path, json_path):
                     }
                     put_valid('Care Instructions', care_raw, synonyms=care_syn, fallback='Hand and Machine Wash')
 
-                    main_color = var.get('color') or attrs.get('color') or prod.get('color') or 'Multicolor'
-                    put_valid('Color', main_color, synonyms=COLOR_SYNONYMS, fallback='Multicolor')
-                    put_valid('Secondary Color', attrs.get('secondary color') or main_color, synonyms=COLOR_SYNONYMS, fallback='White')
-
-                    dim_raw = attrs.get('dimensions (inches)') or attrs.get('bedsheet size') or ''
-                    dim_fallback = '108*108-(King)' if variation_val == 'King' else ('100*90-(Queen)' if variation_val == 'Queen' else ('90*100-(Double)' if variation_val == 'Double' else 'Others'))
-                    put_valid('Dimensions (inches)', dim_raw, fallback=dim_fallback)
+                    if color_idx is not None:
+                        set_cell(sheet, color_idx, r, main_color_val)
+                    if sec_color_idx is not None:
+                        set_cell(sheet, sec_color_idx, r, sec_color_val)
+                    if dim_idx is not None:
+                        set_cell(sheet, dim_idx, r, dim_val)
 
                     put_valid('Fabric', attrs.get('fabric') or 'Cotton', synonyms=FABRIC_SYNONYMS, fallback='Cotton')
                     put_valid('Generic Name', attrs.get('generic name') or 'Bedsheets', fallback='Bedsheets')
@@ -405,15 +535,12 @@ def populate_meesho_template(excel_path, json_path):
                     put_valid('Print or Pattern Type', pat_raw, synonyms=pat_syn, fallback='Floral')
 
                     put_valid('Product Dimension Unit', 'inch', fallback='inch')
-                    p_len = re.sub(r'[^\d.]', '', str(attrs.get('bedsheet length') or '')) or ('108' if variation_val == 'King' else ('100' if variation_val == 'Queen' else '90'))
-                    p_wid = re.sub(r'[^\d.]', '', str(attrs.get('bedsheet width') or '')) or ('108' if variation_val == 'King' else '90')
                     put('Product Length', float(p_len), as_number=True)
                     put('Product Width', float(p_wid), as_number=True)
 
                     put_valid('Quality', attrs.get('quality') or 'Fine', fallback='Fine')
-                    sz_idx = col_map.get('size')
                     if sz_idx is not None:
-                        set_cell(sheet, sz_idx, r, resolve_bedsheet_size_col(valid_lists.get(sz_idx, []), variation_val))
+                        set_cell(sheet, sz_idx, r, size_col_val)
 
                     tc_raw = re.sub(r'\D', '', str(attrs.get('thread count') or '180')) or '180'
                     put_valid('Thread Count', tc_raw, fallback='180')
@@ -423,10 +550,9 @@ def populate_meesho_template(excel_path, json_path):
 
                 else:
                     # Kurti With Dupatta & Bottomwear
-                    var_idx_col = col_map.get('variation')
-                    kurti_var = resolve_kurti_variation(valid_lists.get(var_idx_col, []), var.get('size') or 'Free Size')
                     if var_idx_col is not None:
-                        set_cell(sheet, var_idx_col, r, kurti_var)
+                        set_cell(sheet, var_idx_col, r, variation_val)
+                    kurti_var = variation_val
 
                     kurta_color = var.get('color') or attrs.get('color') or prod.get('color') or 'Multicolor'
                     bottom_color = attrs.get('bottom color') or kurta_color

@@ -200,14 +200,18 @@ Route::get('/media/{path}', function (string $path) {
         if ($resolvedWebp && function_exists('imagecreatefromwebp')) {
             $im = @imagecreatefromwebp($resolvedWebp);
             if ($im) {
+                if (function_exists('imageistruecolor') && !imageistruecolor($im) && function_exists('imagepalettetotruecolor')) {
+                    @imagepalettetotruecolor($im);
+                }
                 @mkdir(dirname($localFile), 0775, true);
                 @imagejpeg($im, $localFile, 92);
                 ob_start();
                 imagejpeg($im, null, 92);
                 imagedestroy($im);
-                $jpegData = ob_get_clean();
-                return response((string) $jpegData, 200, [
+                $jpegData = (string) ob_get_clean();
+                return response($jpegData, 200, [
                     'Content-Type' => 'image/jpeg',
+                    'Content-Length' => (string) strlen($jpegData),
                     'Cache-Control' => 'public, max-age=31536000',
                 ]);
             }
@@ -221,14 +225,18 @@ Route::get('/media/{path}', function (string $path) {
                 if ($cdnRes->successful() && $cdnRes->body() !== '') {
                     $im = @imagecreatefromstring($cdnRes->body());
                     if ($im) {
+                        if (function_exists('imageistruecolor') && !imageistruecolor($im) && function_exists('imagepalettetotruecolor')) {
+                            @imagepalettetotruecolor($im);
+                        }
                         @mkdir(dirname($localFile), 0775, true);
                         @imagejpeg($im, $localFile, 92);
                         ob_start();
                         imagejpeg($im, null, 92);
                         imagedestroy($im);
-                        $jpegData = ob_get_clean();
-                        return response((string) $jpegData, 200, [
+                        $jpegData = (string) ob_get_clean();
+                        return response($jpegData, 200, [
                             'Content-Type' => 'image/jpeg',
+                            'Content-Length' => (string) strlen($jpegData),
                             'Cache-Control' => 'public, max-age=31536000',
                         ]);
                     }
@@ -251,7 +259,13 @@ Route::get('/media/{path}', function (string $path) {
     // 3. Fallback redirect to CDN
     $cdn = config('store.media_base_url', 'https://assets.dhansree.com/ds-web');
     return redirect()->away(rtrim($cdn, '/') . '/' . ltrim($path, '/'));
-})->where('path', '.*')->name('media.serve');
+})->withoutMiddleware([
+    \Illuminate\Cookie\Middleware\EncryptCookies::class,
+    \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+    \Illuminate\Session\Middleware\StartSession::class,
+    \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+    \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+])->where('path', '.*')->name('media.serve');
 
 // ─── Admin Web Panel ─────────────────────────────────────────────────────────
 Route::prefix('admin')->group(function () {

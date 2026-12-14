@@ -13,15 +13,20 @@
     meeshoReturnDiscount: {{ str_contains(strtolower($selectedTemplate?->name ?? ''), 'bedsheet') ? 16 : 36 }},
     isSubmitting: false,
     downloadDone: false,
-    products: {{ \Illuminate\Support\Js::from($products->map(fn($p) => [
-        'id' => (string)$p->id,
-        'name' => $p->name,
-        'image' => $p->primary_image_url ?: '/assets/images/placeholder.png',
-        'variants_count' => $p->variants->count(),
-        'sizes' => $p->variants->map(fn($v) => $v->size_option ?: $v->display_option_label)->filter()->values()->all(),
-        'price' => $p->variants->first()?->price_rupees ? '₹' . number_format($p->variants->first()->price_rupees) : '₹1,499',
-        'sku' => $p->variants->first()?->sku ?? ('DSICF-' . $p->id),
-    ])) }},
+    products: {{ \Illuminate\Support\Js::from($products->map(function ($p) {
+        $catText = strtolower(($p->category?->slug ?? '') . ' ' . ($p->category?->name ?? '') . ' ' . $p->name);
+        $isBedsheet = str_contains($catText, 'bedsheet');
+        return [
+            'id' => (string)$p->id,
+            'name' => $p->name,
+            'is_bedsheet' => $isBedsheet,
+            'image' => $p->primary_image_url ?: '/assets/images/placeholder.png',
+            'variants_count' => $p->variants->count(),
+            'sizes' => $p->variants->map(fn($v) => $v->size_option ?: $v->display_option_label)->filter()->values()->all(),
+            'price' => $p->variants->first()?->price_rupees ? '₹' . number_format($p->variants->first()->price_rupees) : '₹1,499',
+            'sku' => $p->variants->first()?->sku ?? ('DSICF-' . $p->id),
+        ];
+    })) }},
     isSelected(id) {
         return this.selectedProductIds.map(String).includes(String(id));
     },
@@ -32,6 +37,12 @@
         } else {
             this.selectedProductIds.push(sId);
         }
+    },
+    selectByType(kind) {
+        const wantBedsheet = kind === 'bedsheet';
+        this.selectedProductIds = this.products
+            .filter(p => Boolean(p.is_bedsheet) === wantBedsheet)
+            .map(p => String(p.id));
     },
     selectAll() {
         this.selectedProductIds = this.products.map(p => String(p.id));
@@ -511,14 +522,14 @@
                             </label>
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <button type="button"
-                                        @click="meeshoKind = 'kurti'; meeshoReturnDiscount = 36"
+                                        @click="meeshoKind = 'kurti'; meeshoReturnDiscount = 36; selectByType('kurti')"
                                         :class="meeshoKind === 'kurti' ? 'border-pink-600 bg-pink-50 text-pink-900 ring-2 ring-pink-200' : 'border-slate-200 bg-white text-slate-700 hover:border-pink-300'"
                                         class="text-left p-3 rounded-xl border transition-all">
                                     <div class="text-xs font-bold">Kurti With Dupatta &amp; Bottomwear</div>
                                     <div class="text-[10px] text-slate-500 mt-0.5">Meesho Template ID: 11217 &bull; Size Chart + Bottom + Dupatta</div>
                                 </button>
                                 <button type="button"
-                                        @click="meeshoKind = 'bedsheet'; meeshoReturnDiscount = 16"
+                                        @click="meeshoKind = 'bedsheet'; meeshoReturnDiscount = 16; selectByType('bedsheet')"
                                         :class="meeshoKind === 'bedsheet' ? 'border-pink-600 bg-pink-50 text-pink-900 ring-2 ring-pink-200' : 'border-slate-200 bg-white text-slate-700 hover:border-pink-300'"
                                         class="text-left p-3 rounded-xl border transition-all">
                                     <div class="text-xs font-bold">Bedsheets</div>
@@ -529,13 +540,20 @@
 
                         <!-- Step 2: Select Products -->
                         <div class="space-y-2">
-                            <div class="flex items-center justify-between">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
                                 <label class="block text-xs font-bold text-slate-800">
                                     Step 2: Select Product(s) from Catalogue <span class="text-rose-500">*</span>
                                     <span class="ml-1 text-[11px] font-semibold text-pink-700 bg-pink-100/70 px-2 py-0.5 rounded-full"
                                           x-text="selectedProductIds.length + ' of ' + products.length + ' selected'"></span>
                                 </label>
-                                <div class="flex items-center gap-2 text-xs">
+                                <div class="flex flex-wrap items-center gap-2 text-xs">
+                                    <button type="button" @click="selectByType('bedsheet')" class="px-2 py-0.5 rounded bg-pink-100 hover:bg-pink-200 text-pink-900 font-semibold text-[11px]">
+                                        Only Bedsheets
+                                    </button>
+                                    <button type="button" @click="selectByType('kurti')" class="px-2 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-semibold text-[11px]">
+                                        Only Kurtis
+                                    </button>
+                                    <span class="text-slate-300">&bull;</span>
                                     <button type="button" @click="selectAllFiltered()" class="text-pink-700 hover:text-pink-900 font-semibold hover:underline text-[11px]">
                                         Select All
                                     </button>

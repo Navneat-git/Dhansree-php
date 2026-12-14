@@ -47,7 +47,7 @@ class AdminMarketplaceWebController extends Controller
 
         $categories = Category::orderBy('name')->get();
         $products = Product::where('status', '!=', ProductStatus::ARCHIVED)
-            ->with(['variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position'), 'images'])
+            ->with(['category', 'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position'), 'images'])
             ->orderBy('name')
             ->get();
 
@@ -471,22 +471,39 @@ class AdminMarketplaceWebController extends Controller
 
             $firstSku = $product->variants->first()?->sku;
             $baseStyleCode = $firstSku
-                ? preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|FREE)$/i', '', $firstSku)
+                ? preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', '', $firstSku)
                 : ('DS-' . $product->id);
             $gstPercent = (string) round((($product->gst_rate_bps ?? $storeSettings->default_gst_rate_bps ?? 500) / 100));
 
+            $colorStyleMap = [];
             $variantsPayload = [];
-            foreach ($product->variants as $variant) {
+            foreach ($product->variants as $vIdx => $variant) {
                 $size = $variant->size_option ?: $variant->display_option_label ?: 'Free Size';
+                $designName = $this->resolveVariantDesignName($variant);
                 $colorName = $this->resolveVariantColorName($variant) ?: ($attrs['color'] ?? 'Multicolor');
 
-                $matchedImages = $product->images->filter(function ($img) use ($variant, $colorName) {
+                // Meesho requires different Color/Design variants to have distinct Product ID / Style ID,
+                // while different Sizes of the same Color share the same Product ID / Style ID.
+                $colorDesignKey = strtolower(trim(($designName !== null ? $designName . '|' : '') . $colorName));
+                if (!isset($colorStyleMap[$colorDesignKey])) {
+                    $rawSku = trim((string) ($variant->sku ?: ('DS-' . $product->id . '-' . $variant->id)));
+                    $stripped = preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', '', $rawSku) ?: $rawSku;
+                    if (in_array($stripped, $colorStyleMap, true)) {
+                        $stripped .= '-C' . (count($colorStyleMap) + 1);
+                    }
+                    $colorStyleMap[$colorDesignKey] = $stripped;
+                }
+                $variantStyleCode = $colorStyleMap[$colorDesignKey];
+
+                $matchedImages = $product->images->filter(function ($img) use ($variant, $colorName, $designName) {
                     if ($img->productImageVariants->contains('variant_id', $variant->id)) {
                         return true;
                     }
-                    return $colorName !== '' && $img->productImageOptionValues->contains(
-                        fn($iov) => strcasecmp($iov->optionValue?->value ?? '', $colorName) === 0
-                    );
+                    return $img->productImageOptionValues->contains(function ($iov) use ($colorName, $designName) {
+                        $val = (string) ($iov->optionValue?->value ?? '');
+                        return ($colorName !== '' && strcasecmp($val, $colorName) === 0)
+                            || ($designName !== null && $designName !== '' && strcasecmp($val, $designName) === 0);
+                    });
                 })->values();
                 if ($matchedImages->isEmpty()) {
                     $matchedImages = $product->images;
@@ -500,7 +517,8 @@ class AdminMarketplaceWebController extends Controller
                     'sku' => $variant->sku ?: ('DS-' . $product->id . '-' . $variant->id),
                     'size' => $size,
                     'color' => $colorName,
-                    'style_code' => $baseStyleCode,
+                    'design' => $designName ?? '',
+                    'style_code' => $variantStyleCode,
                     'price' => (float) $sp,
                     'mrp' => (float) $mrp,
                     'stock' => max(1, (int) $variant->stock_on_hand),
@@ -763,19 +781,63 @@ class AdminMarketplaceWebController extends Controller
         return !empty($variantImageUrls) ? $variantImageUrls : $fallbackUrls;
     }
 
+    private function resolveVariantDesignName(\App\Models\ProductVariant $variant): ?string
+    {
+        foreach ($variant->optionValues as $ov) {
+            $optName = strtolower(trim((string) ($ov->option?->name ?? '')));
+            if (in_array($optName, ['design', 'pattern', 'style', 'variant'], true)) {
+                return trim((string) $ov->value);
+            }
+        }
+
+        return null;
+    }
+
     private function resolveVariantColorName(\App\Models\ProductVariant $variant): ?string
     {
         foreach ($variant->optionValues as $ov) {
-            $optName = strtolower($ov->option?->name ?? '');
+            $optName = strtolower(trim((string) ($ov->option?->name ?? '')));
             if (in_array($optName, ['color', 'colour', 'shade'], true)) {
-                return $ov->value;
+                return trim((string) $ov->value);
             }
         }
 
         $standardSizes = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL', '5XL', 'FREE', 'FREE SIZE', 'SINGLE', 'DOUBLE', 'QUEEN', 'KING'];
         foreach ($variant->optionValues as $ov) {
-            if (!in_array(strtoupper((string) $ov->value), $standardSizes, true)) {
-                return $ov->value;
+            $optName = strtolower(trim((string) ($ov->option?->name ?? '')));
+            if (in_array($optName, ['size', 'dimension', 'dimensions', 'bedsheet size'], true)) {
+                continue;
+            }
+            $val = trim((string) $ov->value);
+            $upper = strtoupper($val);
+            if ($val === '' || in_array($upper, $standardSizes, true) || preg_match('/\d+\s*[x×*]\s*\d+/i', $val) || preg_match('/^D\d+$/i', $val)) {
+                continue;
+            }
+            return $val;
+        }
+
+        $skuUpper = strtoupper((string) ($variant->sku ?? ''));
+        $skuColorTokens = [
+            'BLU' => 'Blue', 'BLUE' => 'Blue',
+            'GRN' => 'Green', 'GREEN' => 'Green',
+            'PNK' => 'Pink', 'PINK' => 'Pink',
+            'RED' => 'Red',
+            'YLW' => 'Yellow', 'YELLOW' => 'Yellow',
+            'PPL' => 'Purple', 'PURPLE' => 'Purple',
+            'ORG' => 'Orange', 'ORANGE' => 'Orange',
+            'BRW' => 'Brown', 'BROWN' => 'Brown',
+            'WHT' => 'White', 'OFWHT' => 'Off White', 'WHITE' => 'White',
+            'BLK' => 'Black', 'BLACK' => 'Black',
+            'GRY' => 'Grey', 'GRE' => 'Grey', 'GREY' => 'Grey',
+            'PCH' => 'Peach', 'PEACH' => 'Peach',
+            'MHR' => 'Maroon', 'MRN' => 'Maroon', 'MAROON' => 'Maroon',
+            'BEG' => 'Beige', 'BEIGE' => 'Beige',
+        ];
+        if ($skuUpper !== '' && preg_match_all('/(?:^|[-_])([A-Z]+)(?=$|[-_])/', $skuUpper, $matches)) {
+            foreach ($matches[1] as $tok) {
+                if (isset($skuColorTokens[$tok])) {
+                    return $skuColorTokens[$tok];
+                }
             }
         }
 
