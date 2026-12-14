@@ -469,9 +469,10 @@ class AdminMarketplaceWebController extends Controller
                 }
             }
 
+            $sizeSuffixRegex = '/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE|KNG|QEN|KING|QUEEN|SINGLE|DOUBLE)$/i';
             $firstSku = $product->variants->first()?->sku;
             $baseStyleCode = $firstSku
-                ? preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', '', $firstSku)
+                ? preg_replace($sizeSuffixRegex, '', $firstSku)
                 : ('DS-' . $product->id);
             $gstPercent = (string) round((($product->gst_rate_bps ?? $storeSettings->default_gst_rate_bps ?? 500) / 100));
 
@@ -487,7 +488,7 @@ class AdminMarketplaceWebController extends Controller
                 $colorDesignKey = strtolower(trim(($designName !== null ? $designName . '|' : '') . $colorName));
                 if (!isset($colorStyleMap[$colorDesignKey])) {
                     $rawSku = trim((string) ($variant->sku ?: ('DS-' . $product->id . '-' . $variant->id)));
-                    $stripped = preg_replace('/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', '', $rawSku) ?: $rawSku;
+                    $stripped = preg_replace($sizeSuffixRegex, '', $rawSku) ?: $rawSku;
                     if (in_array($stripped, $colorStyleMap, true)) {
                         $stripped .= '-C' . (count($colorStyleMap) + 1);
                     }

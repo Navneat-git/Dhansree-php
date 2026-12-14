@@ -290,18 +290,22 @@ class MarketplaceListingsTest extends TestCase
             $rows = json_decode((string) $json, true);
             $this->assertCount(4, $rows);
 
-            // Blocked keywords sanitized
+            // Error & Warning keywords sanitized
             $this->assertStringNotContainsStringIgnoringCase('century', (string) $rows[0]['desc']);
             $this->assertStringContainsString('heritage', (string) $rows[0]['desc']);
             $this->assertStringNotContainsStringIgnoringCase('gajraj', (string) $rows[2]['name']);
             $this->assertStringNotContainsStringIgnoringCase('gajraj', (string) $rows[2]['desc']);
             $this->assertStringContainsString('Royal Elephant', (string) $rows[2]['name']);
 
-            // King vs Queen have different Dimensions/Size so Meesho requires distinct Style ID AND distinct Group ID
+            // King vs Queen of the same color share Style ID & Group ID AND keep identical Dimensions/Size/Length/Width (only Variation differs!)
             $this->assertSame('King', $rows[0]['var']);
             $this->assertSame('Queen', $rows[1]['var']);
-            $this->assertNotSame($rows[0]['grp'], $rows[1]['grp']);
-            $this->assertNotSame($rows[0]['pid'], $rows[1]['pid']);
+            $this->assertSame($rows[0]['grp'], $rows[1]['grp']);
+            $this->assertSame($rows[0]['pid'], $rows[1]['pid']);
+            $this->assertSame($rows[0]['dim'], $rows[1]['dim']);
+            $this->assertSame($rows[0]['size'], $rows[1]['size']);
+            $this->assertEquals($rows[0]['len'], $rows[1]['len']);
+            $this->assertEquals($rows[0]['wid'], $rows[1]['wid']);
 
             // Jumbo 120x120 maps to King + length 120, width 120, distinct Style IDs for D1 and D2, same Group ID
             $this->assertSame('King', $rows[2]['var']);
