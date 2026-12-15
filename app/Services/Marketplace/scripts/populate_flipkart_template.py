@@ -298,6 +298,9 @@ def populate_flipkart_template(excel_path, json_path):
                     var_main_img = unique_var_images[0] if len(unique_var_images) > 0 else (unique_global_imgs[0] if len(unique_global_imgs) > 0 else "")
                     extra_imgs = [unique_var_images[i] if len(unique_var_images) > i else "" for i in range(1, 6)]
 
+                    for c_status in range(2, 6):
+                        sheet.getCellByPosition(c_status, r).setString("")
+
                     for col, h in headers.items():
                         raw_h = raw_headers.get(col, h)
                         cell = sheet.getCellByPosition(col, r)
@@ -547,9 +550,9 @@ def populate_flipkart_template(excel_path, json_path):
                     sheet.getCellByPosition(73, r).setValue(3.0)
                     sheet.getCellByPosition(74, r).setString("")
 
-        # Clear any leftover rows after our variants (up to row 100)
+        # Clear any leftover rows after our variants (up to row 200)
         clean_cols = max(max_col, 75)
-        for r_clean in range(current_row, max(current_row + 25, 80)):
+        for r_clean in range(current_row, max(current_row + 50, 200)):
             has_row_data = any(
                 sheet.getCellByPosition(c_chk, r_clean).getString().strip()
                 for c_chk in range(min(15, clean_cols))
