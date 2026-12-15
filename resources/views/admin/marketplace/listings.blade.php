@@ -3,14 +3,24 @@
 @section('title', 'Marketplace Listings & Export')
 
 @section('content')
+@php
+    $isMeeshoBedsheetDefault = str_contains(strtolower($selectedTemplate?->name ?? ''), 'bedsheet');
+    $isFlipkartSelected = str_contains(strtolower($selectedTemplate?->platform ?? ''), 'flipkart') || str_contains(strtolower($selectedTemplate?->name ?? ''), 'flipkart');
+    $defaultFlipkartKind = $products->contains(fn ($p) => !str_contains(strtolower(($p->category?->slug ?? '') . ' ' . ($p->category?->name ?? '') . ' ' . $p->name), 'bedsheet'))
+        ? 'kurti'
+        : 'bedsheet';
+@endphp
 <div class="max-w-7xl mx-auto space-y-6" x-data="{
     copied: false,
-    selectedProductIds: {{ \Illuminate\Support\Js::from($products->take(1)->pluck('id')->map(fn($id) => (string)$id)->values()) }},
+    selectedProductIds: [],
     productSearch: '',
     fileName: '',
     meeshoFileName: '',
-    meeshoKind: {{ \Illuminate\Support\Js::from(str_contains(strtolower($selectedTemplate?->name ?? ''), 'bedsheet') ? 'bedsheet' : 'kurti') }},
-    meeshoReturnDiscount: {{ str_contains(strtolower($selectedTemplate?->name ?? ''), 'bedsheet') ? 16 : 36 }},
+    flipkartKind: {{ \Illuminate\Support\Js::from($defaultFlipkartKind) }},
+    flipkartCategoryId: '',
+    meeshoKind: {{ \Illuminate\Support\Js::from($isMeeshoBedsheetDefault ? 'bedsheet' : 'kurti') }},
+    meeshoCategoryId: '',
+    meeshoReturnDiscount: {{ $isMeeshoBedsheetDefault ? 16 : 36 }},
     isSubmitting: false,
     downloadDone: false,
     products: {{ \Illuminate\Support\Js::from($products->map(function ($p) {
@@ -19,6 +29,8 @@
         return [
             'id' => (string)$p->id,
             'name' => $p->name,
+            'category_id' => $p->category_id ? (string)$p->category_id : '',
+            'category_name' => $p->category?->name ?? 'Uncategorized',
             'is_bedsheet' => $isBedsheet,
             'image' => $p->primary_image_url ?: '/assets/images/placeholder.png',
             'variants_count' => $p->variants->count(),
@@ -27,6 +39,13 @@
             'sku' => $p->variants->first()?->sku ?? ('DSICF-' . $p->id),
         ];
     })) }},
+    init() {
+        const list = {{ $isFlipkartSelected ? 'this.filteredFlipkartProducts' : 'this.filteredMeeshoProducts' }};
+        const fallback = list.length > 0 ? list : this.products;
+        if (fallback.length > 0) {
+            this.selectedProductIds = [String(fallback[0].id)];
+        }
+    },
     isSelected(id) {
         return this.selectedProductIds.map(String).includes(String(id));
     },
@@ -38,8 +57,26 @@
             this.selectedProductIds.push(sId);
         }
     },
+    setFlipkartKind(kind) {
+        this.flipkartKind = kind;
+        this.flipkartCategoryId = '';
+        const wantBedsheet = kind === 'bedsheet';
+        const allowed = new Set(this.products.filter(p => Boolean(p.is_bedsheet) === wantBedsheet).map(p => String(p.id)));
+        this.selectedProductIds = this.selectedProductIds.filter(id => allowed.has(String(id)));
+    },
+    setMeeshoKind(kind) {
+        this.meeshoKind = kind;
+        this.meeshoReturnDiscount = kind === 'bedsheet' ? 16 : 36;
+        this.meeshoCategoryId = '';
+        const wantBedsheet = kind === 'bedsheet';
+        const allowed = new Set(this.products.filter(p => Boolean(p.is_bedsheet) === wantBedsheet).map(p => String(p.id)));
+        this.selectedProductIds = this.selectedProductIds.filter(id => allowed.has(String(id)));
+    },
     selectByType(kind) {
         const wantBedsheet = kind === 'bedsheet';
+        this.meeshoKind = wantBedsheet ? 'bedsheet' : 'kurti';
+        this.meeshoReturnDiscount = wantBedsheet ? 16 : 36;
+        this.meeshoCategoryId = '';
         this.selectedProductIds = this.products
             .filter(p => Boolean(p.is_bedsheet) === wantBedsheet)
             .map(p => String(p.id));
@@ -50,25 +87,61 @@
     deselectAll() {
         this.selectedProductIds = [];
     },
-    selectAllFiltered() {
-        const ids = this.filteredProducts.map(p => String(p.id));
+    selectAllFiltered(scope = 'all') {
+        const list = scope === 'flipkart' ? this.filteredFlipkartProducts : (scope === 'meesho' ? this.filteredMeeshoProducts : this.filteredProducts);
+        const ids = list.map(p => String(p.id));
         this.selectedProductIds = Array.from(new Set([...this.selectedProductIds.map(String), ...ids]));
     },
-    deselectAllFiltered() {
-        const filterIds = new Set(this.filteredProducts.map(p => String(p.id)));
+    deselectAllFiltered(scope = 'all') {
+        const list = scope === 'flipkart' ? this.filteredFlipkartProducts : (scope === 'meesho' ? this.filteredMeeshoProducts : this.filteredProducts);
+        const filterIds = new Set(list.map(p => String(p.id)));
         this.selectedProductIds = this.selectedProductIds.filter(id => !filterIds.has(String(id)));
     },
     get isAllFilteredSelected() {
         return this.filteredProducts.length > 0 && this.filteredProducts.every(p => this.isSelected(p.id));
     },
-    get filteredProducts() {
-        if (!this.productSearch.trim()) return this.products;
+    subcategoriesForKind(kind) {
+        const wantBedsheet = kind === 'bedsheet';
+        const map = new Map();
+        this.products.forEach(p => {
+            if (Boolean(p.is_bedsheet) === wantBedsheet && p.category_id) {
+                map.set(String(p.category_id), p.category_name || 'Category');
+            }
+        });
+        return Array.from(map.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+    },
+    get flipkartSubcategories() {
+        return this.subcategoriesForKind(this.flipkartKind);
+    },
+    get meeshoSubcategories() {
+        return this.subcategoriesForKind(this.meeshoKind);
+    },
+    matchesSearch(p) {
+        if (!this.productSearch.trim()) return true;
         const q = this.productSearch.toLowerCase();
-        return this.products.filter(p => 
-            p.name.toLowerCase().includes(q) || 
-            String(p.id).includes(q) || 
-            (p.sku && p.sku.toLowerCase().includes(q))
-        );
+        return p.name.toLowerCase().includes(q) ||
+            String(p.id).includes(q) ||
+            (p.sku && p.sku.toLowerCase().includes(q)) ||
+            (p.category_name && p.category_name.toLowerCase().includes(q));
+    },
+    get filteredProducts() {
+        return this.products.filter(p => this.matchesSearch(p));
+    },
+    get filteredFlipkartProducts() {
+        const wantBedsheet = this.flipkartKind === 'bedsheet';
+        return this.products.filter(p => {
+            if (Boolean(p.is_bedsheet) !== wantBedsheet) return false;
+            if (this.flipkartCategoryId && String(p.category_id) !== String(this.flipkartCategoryId)) return false;
+            return this.matchesSearch(p);
+        });
+    },
+    get filteredMeeshoProducts() {
+        const wantBedsheet = this.meeshoKind === 'bedsheet';
+        return this.products.filter(p => {
+            if (Boolean(p.is_bedsheet) !== wantBedsheet) return false;
+            if (this.meeshoCategoryId && String(p.category_id) !== String(this.meeshoCategoryId)) return false;
+            return this.matchesSearch(p);
+        });
     },
     get selectedProductsList() {
         return this.products.filter(p => this.isSelected(p.id));
@@ -243,41 +316,74 @@
                     <input type="hidden" name="product_ids[]" :value="pid">
                 </template>
                 <input type="hidden" name="product_id" :value="selectedProductIds[0] || ''">
+                <input type="hidden" name="template_kind" :value="flipkartKind">
 
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                     
                     <!-- Left: Inputs (7 cols) -->
                     <div class="lg:col-span-7 space-y-4">
-                        <!-- Step 1: Select Products (Multi-Select with Search & Checkboxes) -->
+                        <!-- Step 1: Select Flipkart Category -->
+                        <div>
+                            <label class="block text-xs font-bold text-slate-800 mb-1.5">
+                                Step 1: Select Flipkart Category <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <button type="button"
+                                        @click="setFlipkartKind('kurti')"
+                                        :class="flipkartKind === 'kurti' ? 'border-blue-600 bg-blue-50 text-blue-900 ring-2 ring-blue-200' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'"
+                                        class="text-left p-3 rounded-xl border transition-all">
+                                    <div class="text-xs font-bold">Women Clothing &amp; Kurtis</div>
+                                    <div class="text-[10px] text-slate-500 mt-0.5">Salwar, Kurta &amp; Dupatta Sets &bull; HSN 6204</div>
+                                </button>
+                                <button type="button"
+                                        @click="setFlipkartKind('bedsheet')"
+                                        :class="flipkartKind === 'bedsheet' ? 'border-blue-600 bg-blue-50 text-blue-900 ring-2 ring-blue-200' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'"
+                                        class="text-left p-3 rounded-xl border transition-all">
+                                    <div class="text-xs font-bold">Bedsheets</div>
+                                    <div class="text-[10px] text-slate-500 mt-0.5">Home Linen &amp; Cotton Bedsheets &bull; HSN 630221</div>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Step 2: Select Products (Multi-Select with Search & Checkboxes) -->
                         <div class="space-y-2">
-                            <div class="flex items-center justify-between">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
                                 <label class="block text-xs font-bold text-slate-800">
-                                    Step 1: Select Product(s) from Catalogue <span class="text-rose-500">*</span>
+                                    Step 2: Select Active Product(s) <span class="text-rose-500">*</span>
                                     <span class="ml-1 text-[11px] font-semibold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full"
-                                          x-text="selectedProductIds.length + ' of ' + products.length + ' selected'"></span>
+                                          x-text="selectedProductIds.length + ' selected &bull; ' + filteredFlipkartProducts.length + ' in category'"></span>
                                 </label>
                                 <div class="flex items-center gap-2 text-xs">
-                                    <button type="button" @click="selectAllFiltered()" class="text-blue-600 hover:text-blue-800 font-semibold hover:underline text-[11px]">
+                                    <button type="button" @click="selectAllFiltered('flipkart')" class="text-blue-600 hover:text-blue-800 font-semibold hover:underline text-[11px]">
                                         Select All
                                     </button>
                                     <span class="text-slate-300">&bull;</span>
-                                    <button type="button" @click="deselectAllFiltered()" class="text-slate-500 hover:text-slate-800 font-semibold hover:underline text-[11px]">
+                                    <button type="button" @click="deselectAllFiltered('flipkart')" class="text-slate-500 hover:text-slate-800 font-semibold hover:underline text-[11px]">
                                         Clear
                                     </button>
                                 </div>
                             </div>
 
-                            <!-- Search filter box inside Step 1 -->
-                            <div class="relative">
-                                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                                <input type="text" x-model="productSearch" placeholder="Filter by product name, SKU or #ID..."
-                                       class="w-full pl-9 pr-8 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-2xs">
-                                <button type="button" x-show="productSearch" @click="productSearch = ''" class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold">&times;</button>
+                            <!-- Search + Subcategory filter inside Step 2 -->
+                            <div class="flex flex-col sm:flex-row gap-2">
+                                <div class="relative flex-1">
+                                    <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                                    <input type="text" x-model="productSearch" placeholder="Filter by product name, SKU or #ID..."
+                                           class="w-full pl-9 pr-8 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-2xs">
+                                    <button type="button" x-show="productSearch" @click="productSearch = ''" class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold">&times;</button>
+                                </div>
+                                <select x-show="flipkartSubcategories.length > 0" x-model="flipkartCategoryId"
+                                        class="sm:w-52 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-2xs">
+                                    <option value="">All Subcategories</option>
+                                    <template x-for="cat in flipkartSubcategories" :key="cat.id">
+                                        <option :value="cat.id" x-text="cat.name"></option>
+                                    </template>
+                                </select>
                             </div>
 
                             <!-- Scrollable Product Checklist -->
                             <div class="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 bg-white shadow-2xs">
-                                <template x-for="prod in filteredProducts" :key="prod.id">
+                                <template x-for="prod in filteredFlipkartProducts" :key="prod.id">
                                     <label class="flex items-center gap-3 p-2.5 hover:bg-blue-50/50 cursor-pointer transition-colors"
                                            :class="isSelected(prod.id) ? 'bg-blue-50/70 border-l-4 border-l-blue-600 pl-2' : ''">
                                         <input type="checkbox"
@@ -296,22 +402,24 @@
                                                 <span class="font-mono" x-text="prod.sku"></span>
                                                 <span>&bull;</span>
                                                 <span class="font-bold text-emerald-700" x-text="prod.price"></span>
+                                                <span class="text-slate-300">&bull;</span>
+                                                <span class="truncate text-slate-500" x-text="prod.category_name"></span>
                                             </div>
                                         </div>
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 shrink-0"
                                               x-text="prod.variants_count + ' variants'"></span>
                                     </label>
                                 </template>
-                                <div x-show="filteredProducts.length === 0" class="p-6 text-center text-xs text-slate-400">
-                                    No products found matching "<span x-text="productSearch"></span>".
+                                <div x-show="filteredFlipkartProducts.length === 0" class="p-6 text-center text-xs text-slate-400">
+                                    No active <span x-text="flipkartKind === 'bedsheet' ? 'Bedsheets' : 'Women Clothing / Kurtis'"></span> products found<span x-show="productSearch"> matching "<span x-text="productSearch"></span>"</span>.
                                 </div>
                             </div>
                         </div>
 
-                        <!-- Step 2: Upload Blank Flipkart Template -->
+                        <!-- Step 3: Upload Blank Flipkart Template -->
                         <div>
                             <label class="block text-xs font-bold text-slate-800 mb-1.5">
-                                Step 2: Attach Fresh Blank Flipkart Template (.xls) <span class="text-rose-500">*</span>
+                                Step 3: Attach Fresh Blank Flipkart Template (.xls) <span class="text-rose-500">*</span>
                             </label>
                             <div class="relative border-2 border-dashed border-blue-300 hover:border-blue-500 rounded-xl bg-white p-4 text-center transition-all cursor-pointer group">
                                 <input type="file" name="template_file" accept=".xls,application/vnd.ms-excel" required
@@ -439,8 +547,8 @@
                                 <div>• SLA: <span class="font-bold text-slate-800">2 Days (In-stock)</span></div>
                                 <div>• Fulfillment: <span class="font-bold text-slate-800">Seller</span></div>
                                 <div>• Shipping: <span class="font-bold text-slate-800">Flipkart</span></div>
-                                <div>• Dimensions: <span class="font-bold text-slate-800">30x25x4 cm</span></div>
-                                <div>• Weight: <span class="font-bold text-slate-800">0.25 kg</span></div>
+                                <div>• Dimensions: <span class="font-bold text-slate-800" x-text="flipkartKind === 'bedsheet' ? '32x26x6 cm' : '30x25x4 cm'"></span></div>
+                                <div>• Weight / HSN: <span class="font-bold text-slate-800" x-text="flipkartKind === 'bedsheet' ? '0.85 kg • 630221' : '0.25 kg • 6204'"></span></div>
                             </div>
                         </div>
                     </div>
@@ -454,7 +562,7 @@
                     <span class="w-5 h-5 rounded-full bg-blue-100 text-blue-800 font-bold flex items-center justify-center text-[10px] shrink-0 mt-0.5">1</span>
                     <div>
                         <strong class="text-slate-800">Download Template:</strong>
-                        <p class="text-[11px] text-slate-500 mt-0.5">On Flipkart Seller Hub, go to <em>Listings &rsaquo; Add New Listings in Bulk &rsaquo; Request Template</em> (Category: Salwar, Kurta & Dupatta).</p>
+                        <p class="text-[11px] text-slate-500 mt-0.5">On Flipkart Seller Hub, go to <em>Listings &rsaquo; Add New Listings in Bulk &rsaquo; Request Template</em> (Category: <span class="font-semibold text-slate-700" x-text="flipkartKind === 'bedsheet' ? 'Bedsheets' : 'Salwar, Kurta & Dupatta'"></span>).</p>
                     </div>
                 </div>
                 <div class="flex items-start gap-2">
@@ -522,19 +630,19 @@
                             </label>
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <button type="button"
-                                        @click="meeshoKind = 'kurti'; meeshoReturnDiscount = 36; selectByType('kurti')"
+                                        @click="setMeeshoKind('kurti')"
                                         :class="meeshoKind === 'kurti' ? 'border-pink-600 bg-pink-50 text-pink-900 ring-2 ring-pink-200' : 'border-slate-200 bg-white text-slate-700 hover:border-pink-300'"
                                         class="text-left p-3 rounded-xl border transition-all">
-                                    <div class="text-xs font-bold">Kurti With Dupatta &amp; Bottomwear</div>
-                                    <div class="text-[10px] text-slate-500 mt-0.5">Meesho Template ID: 11217 &bull; Size Chart + Bottom + Dupatta</div>
-                                </button>
-                                <button type="button"
-                                        @click="meeshoKind = 'bedsheet'; meeshoReturnDiscount = 16; selectByType('bedsheet')"
-                                        :class="meeshoKind === 'bedsheet' ? 'border-pink-600 bg-pink-50 text-pink-900 ring-2 ring-pink-200' : 'border-slate-200 bg-white text-slate-700 hover:border-pink-300'"
-                                        class="text-left p-3 rounded-xl border transition-all">
-                                    <div class="text-xs font-bold">Bedsheets</div>
-                                    <div class="text-[10px] text-slate-500 mt-0.5">Meesho Template ID: 12776 &bull; Thread Count + Dimensions + Pillows</div>
-                                </button>
+                                     <div class="text-xs font-bold">Kurti With Dupatta &amp; Bottomwear</div>
+                                     <div class="text-[10px] text-slate-500 mt-0.5">Meesho Template ID: 11217 &bull; Size Chart + Bottom + Dupatta</div>
+                                 </button>
+                                 <button type="button"
+                                         @click="setMeeshoKind('bedsheet')"
+                                         :class="meeshoKind === 'bedsheet' ? 'border-pink-600 bg-pink-50 text-pink-900 ring-2 ring-pink-200' : 'border-slate-200 bg-white text-slate-700 hover:border-pink-300'"
+                                         class="text-left p-3 rounded-xl border transition-all">
+                                     <div class="text-xs font-bold">Bedsheets</div>
+                                     <div class="text-[10px] text-slate-500 mt-0.5">Meesho Template ID: 12776 &bull; Thread Count + Dimensions + Pillows</div>
+                                 </button>
                             </div>
                         </div>
 
@@ -542,37 +650,39 @@
                         <div class="space-y-2">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <label class="block text-xs font-bold text-slate-800">
-                                    Step 2: Select Product(s) from Catalogue <span class="text-rose-500">*</span>
+                                    Step 2: Select Active Product(s) <span class="text-rose-500">*</span>
                                     <span class="ml-1 text-[11px] font-semibold text-pink-700 bg-pink-100/70 px-2 py-0.5 rounded-full"
-                                          x-text="selectedProductIds.length + ' of ' + products.length + ' selected'"></span>
+                                          x-text="selectedProductIds.length + ' selected &bull; ' + filteredMeeshoProducts.length + ' in category'"></span>
                                 </label>
                                 <div class="flex flex-wrap items-center gap-2 text-xs">
-                                    <button type="button" @click="selectByType('bedsheet')" class="px-2 py-0.5 rounded bg-pink-100 hover:bg-pink-200 text-pink-900 font-semibold text-[11px]">
-                                        Only Bedsheets
-                                    </button>
-                                    <button type="button" @click="selectByType('kurti')" class="px-2 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-semibold text-[11px]">
-                                        Only Kurtis
-                                    </button>
-                                    <span class="text-slate-300">&bull;</span>
-                                    <button type="button" @click="selectAllFiltered()" class="text-pink-700 hover:text-pink-900 font-semibold hover:underline text-[11px]">
+                                    <button type="button" @click="selectAllFiltered('meesho')" class="text-pink-700 hover:text-pink-900 font-semibold hover:underline text-[11px]">
                                         Select All
                                     </button>
                                     <span class="text-slate-300">&bull;</span>
-                                    <button type="button" @click="deselectAllFiltered()" class="text-slate-500 hover:text-slate-800 font-semibold hover:underline text-[11px]">
+                                    <button type="button" @click="deselectAllFiltered('meesho')" class="text-slate-500 hover:text-slate-800 font-semibold hover:underline text-[11px]">
                                         Clear
                                     </button>
                                 </div>
                             </div>
 
-                            <div class="relative">
-                                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                                <input type="text" x-model="productSearch" placeholder="Filter by product name, SKU or #ID..."
-                                       class="w-full pl-9 pr-8 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-pink-500 focus:border-pink-500 shadow-2xs">
-                                <button type="button" x-show="productSearch" @click="productSearch = ''" class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold">&times;</button>
+                            <div class="flex flex-col sm:flex-row gap-2">
+                                <div class="relative flex-1">
+                                    <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                                    <input type="text" x-model="productSearch" placeholder="Filter by product name, SKU or #ID..."
+                                           class="w-full pl-9 pr-8 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-pink-500 focus:border-pink-500 shadow-2xs">
+                                    <button type="button" x-show="productSearch" @click="productSearch = ''" class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold">&times;</button>
+                                </div>
+                                <select x-show="meeshoSubcategories.length > 0" x-model="meeshoCategoryId"
+                                        class="sm:w-52 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-pink-500 focus:border-pink-500 shadow-2xs">
+                                    <option value="">All Subcategories</option>
+                                    <template x-for="cat in meeshoSubcategories" :key="cat.id">
+                                        <option :value="cat.id" x-text="cat.name"></option>
+                                    </template>
+                                </select>
                             </div>
 
                             <div class="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 bg-white shadow-2xs">
-                                <template x-for="prod in filteredProducts" :key="prod.id">
+                                <template x-for="prod in filteredMeeshoProducts" :key="prod.id">
                                     <label class="flex items-center gap-3 p-2.5 hover:bg-pink-50/50 cursor-pointer transition-colors"
                                            :class="isSelected(prod.id) ? 'bg-pink-50/70 border-l-4 border-l-pink-600 pl-2' : ''">
                                         <input type="checkbox"
@@ -591,14 +701,16 @@
                                                 <span class="font-mono" x-text="prod.sku"></span>
                                                 <span>&bull;</span>
                                                 <span class="font-bold text-emerald-700" x-text="prod.price"></span>
+                                                <span class="text-slate-300">&bull;</span>
+                                                <span class="truncate text-slate-500" x-text="prod.category_name"></span>
                                             </div>
                                         </div>
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-pink-100 text-pink-800 shrink-0"
                                               x-text="prod.variants_count + ' variants'"></span>
                                     </label>
                                 </template>
-                                <div x-show="filteredProducts.length === 0" class="p-6 text-center text-xs text-slate-400">
-                                    No products found matching "<span x-text="productSearch"></span>".
+                                <div x-show="filteredMeeshoProducts.length === 0" class="p-6 text-center text-xs text-slate-400">
+                                    No active <span x-text="meeshoKind === 'bedsheet' ? 'Bedsheets' : 'Kurti With Dupatta & Bottomwear'"></span> products found<span x-show="productSearch"> matching "<span x-text="productSearch"></span>"</span>.
                                 </div>
                             </div>
                         </div>

@@ -328,4 +328,102 @@ class MarketplaceListingsTest extends TestCase
             $cat->delete();
         }
     }
+
+    public function test_draft_products_are_excluded_from_marketplace_listings_exports_and_templates(): void
+    {
+        $uid = uniqid();
+        $cat = \App\Models\Category::create([
+            'name' => 'Test Bedsheets ' . $uid,
+            'slug' => 'test-bedsheets-' . $uid,
+            'is_visible' => true,
+        ]);
+
+        $activeProduct = \App\Models\Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Active Cotton Bedsheet ' . $uid,
+            'slug' => 'active-cotton-bedsheet-' . $uid,
+            'status' => \App\Enums\ProductStatus::ACTIVE,
+            'gst_rate_bps' => 500,
+            'published_at' => now(),
+        ]);
+        $activeVariant = \App\Models\ProductVariant::create([
+            'product_id' => $activeProduct->id,
+            'sku' => 'DS-ACT-' . $uid,
+            'price_paise' => 99900,
+            'mrp_paise' => 149900,
+            'option_signature' => 'King',
+            'weight_grams' => 850,
+            'position' => 0,
+        ]);
+
+        $draftProduct = \App\Models\Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Draft Hidden Bedsheet ' . $uid,
+            'slug' => 'draft-hidden-bedsheet-' . $uid,
+            'status' => \App\Enums\ProductStatus::DRAFT,
+            'gst_rate_bps' => 500,
+        ]);
+        $draftVariant = \App\Models\ProductVariant::create([
+            'product_id' => $draftProduct->id,
+            'sku' => 'DS-DFT-' . $uid,
+            'price_paise' => 99900,
+            'mrp_paise' => 149900,
+            'option_signature' => 'King',
+            'weight_grams' => 850,
+            'position' => 0,
+        ]);
+
+        $flipkartTemplate = MarketplaceTemplate::where('platform', 'FLIPKART')->firstOrFail();
+
+        try {
+            // 1. Listings screen includes active product and Flipkart category controls, excludes draft product
+            $pageRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->get(route('admin.marketplace.listings', ['template' => $flipkartTemplate->id]));
+
+            $pageRes->assertStatus(200);
+            $pageRes->assertSee($activeProduct->name);
+            $pageRes->assertDontSee($draftProduct->name);
+            $pageRes->assertSee('setFlipkartKind');
+            $pageRes->assertSee('filteredFlipkartProducts');
+            $pageRes->assertSee('template_kind');
+
+            // 2. Bulk CSV export includes active product and excludes draft product
+            $csvRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->get(route('admin.marketplace.export', ['template' => $flipkartTemplate->id]));
+
+            $csvRes->assertStatus(200);
+            $csvContent = (string) $csvRes->getContent();
+            $this->assertStringContainsString($activeProduct->name, $csvContent);
+            $this->assertStringNotContainsString($draftProduct->name, $csvContent);
+
+            // 3. Flipkart populate rejects DRAFT-only selection
+            $fakeXls = \Illuminate\Http\UploadedFile::fake()->create('REQ123456.xls', 12, 'application/vnd.ms-excel');
+            $fkRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->post(route('admin.marketplace.flipkart-populate'), [
+                    'template_kind' => 'bedsheet',
+                    'product_ids' => [$draftProduct->id],
+                    'template_file' => $fakeXls,
+                ]);
+
+            $fkRes->assertRedirect();
+            $fkRes->assertSessionHas('error');
+
+            // 4. Meesho populate rejects DRAFT-only selection
+            $msRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->post(route('admin.marketplace.meesho-populate'), [
+                    'template_kind' => 'bedsheet',
+                    'product_ids' => [$draftProduct->id],
+                    'return_discount' => 16,
+                ]);
+
+            $msRes->assertRedirect();
+            $msRes->assertSessionHas('error');
+        } finally {
+            $activeVariant->delete();
+            $draftVariant->delete();
+            $activeProduct->delete();
+            $draftProduct->delete();
+            $cat->delete();
+        }
+    }
 }

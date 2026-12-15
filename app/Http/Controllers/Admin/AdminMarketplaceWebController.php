@@ -46,7 +46,7 @@ class AdminMarketplaceWebController extends Controller
             : ['columns' => collect(), 'rows' => [], 'total_rows' => 0, 'ready_count' => 0];
 
         $categories = Category::orderBy('name')->get();
-        $products = Product::where('status', '!=', ProductStatus::ARCHIVED)
+        $products = Product::where('status', ProductStatus::ACTIVE)
             ->with(['category', 'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position'), 'images'])
             ->orderBy('name')
             ->get();
@@ -124,6 +124,7 @@ class AdminMarketplaceWebController extends Controller
     public function populateFlipkartTemplate(Request $request)
     {
         $request->validate([
+            'template_kind' => 'nullable|in:kurti,bedsheet',
             'product_id' => 'nullable|integer|exists:products,id',
             'product_ids' => 'nullable|array',
             'product_ids.*' => 'integer|exists:products,id',
@@ -145,6 +146,7 @@ class AdminMarketplaceWebController extends Controller
         }
 
         $products = Product::whereIn('id', $productIds)
+            ->where('status', ProductStatus::ACTIVE)
             ->with([
                 'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position')->with(['optionValues.option', 'inventoryLevels']),
                 'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues.optionValue']),
@@ -154,7 +156,13 @@ class AdminMarketplaceWebController extends Controller
             ->get();
 
         if ($products->isEmpty()) {
-            return back()->with('error', 'The selected products could not be found.');
+            return back()->with('error', 'No Active products were found in your selection. Draft or Archived products cannot be exported.');
+        }
+
+        $kind = (string) $request->input('template_kind', '');
+        if ($kind === '') {
+            $firstCatText = strtolower(($products->first()?->category?->slug ?? '') . ' ' . ($products->first()?->name ?? '') . ' ' . $originalFilename);
+            $kind = str_contains($firstCatText, 'bedsheet') ? 'bedsheet' : 'kurti';
         }
 
         $siteUrl = $this->marketplaceSiteUrl();
@@ -214,54 +222,38 @@ class AdminMarketplaceWebController extends Controller
 
             $brand = $product->brand;
             if (empty($brand) || in_array(strtolower($brand), ['generic', 'dhansree', 'dhansree trends'], true)) {
-                $brand = 'Dhanshree Trends';
+                $brand = $kind === 'bedsheet' ? 'Dhansree' : 'Dhanshree Trends';
             }
 
             $firstSku = $product->variants->first()?->sku;
-            $baseStyleCode = $firstSku ? preg_replace('/-(XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', '', $firstSku) : ('DSICF-' . $product->id);
+            $baseStyleCode = $firstSku ? preg_replace('/-(XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE|KNG|QEN|KING|QUEEN|SINGLE|DOUBLE)$/i', '', $firstSku) : ('DSICF-' . $product->id);
             if (empty($baseStyleCode)) {
                 $baseStyleCode = 'DSICF-' . $product->id;
             }
 
+            $attrs = $this->productAttributeMap($product);
             $variantsPayload = [];
 
             foreach ($product->variants as $variant) {
                 $size = $variant->size_option ?: $variant->display_option_label;
                 if (empty($size) || $size === 'Standard') {
-                    $size = 'Free Size';
+                    $size = $kind === 'bedsheet' ? ($attrs['bedsheet size'] ?? 'Double') : 'Free Size';
                 }
 
                 $stock = max(10, $variant->stock_on_hand);
-                $price = $variant->price_rupees > 0 ? $variant->price_rupees : 1499.0;
+                $price = $variant->price_rupees > 0 ? $variant->price_rupees : ($kind === 'bedsheet' ? 899.0 : 1499.0);
                 $mrp = $variant->mrp_rupees > 0 ? $variant->mrp_rupees : round($price * 1.5);
                 if ($mrp <= $price) {
                     $mrp = round($price * 1.3);
                 }
 
                 $sku = $variant->sku ?: ("DSICF-" . $product->id . "-" . $variant->id);
-                $variantStyleCode = preg_replace('/-(XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', '', $sku);
+                $variantStyleCode = preg_replace('/-(XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE|KNG|QEN|KING|QUEEN|SINGLE|DOUBLE)$/i', '', $sku);
                 if (empty($variantStyleCode)) {
                     $variantStyleCode = $baseStyleCode;
                 }
 
-                // Variant-specific color resolution
-                $variantColorName = null;
-                foreach ($variant->optionValues as $ov) {
-                    $optName = strtolower($ov->option?->name ?? '');
-                    if (in_array($optName, ['color', 'colour', 'shade'])) {
-                        $variantColorName = $ov->value;
-                        break;
-                    }
-                }
-                if (!$variantColorName) {
-                    $standardSizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL', '5XL', 'FREE'];
-                    foreach ($variant->optionValues as $ov) {
-                        if (!in_array(strtoupper($ov->value), $standardSizes)) {
-                            $variantColorName = $ov->value;
-                            break;
-                        }
-                    }
-                }
+                $variantColorName = $this->resolveVariantColorName($variant);
                 if (!$variantColorName && preg_match('/-([A-Z]{2,5})-(?:XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE)$/i', $sku, $cm)) {
                     $code = strtoupper($cm[1]);
                     $codeMap = [
@@ -302,14 +294,26 @@ class AdminMarketplaceWebController extends Controller
                     'price' => (float) $price,
                     'mrp' => (float) $mrp,
                     'stock' => (float) $stock,
-                    'weight_kg' => $variant->weight_grams ? round($variant->weight_grams / 1000, 2) : 0.25,
+                    'weight_kg' => $variant->weight_grams ? round($variant->weight_grams / 1000, 2) : ($kind === 'bedsheet' ? 0.85 : 0.25),
                 ];
             }
 
-            $attrs = $this->productAttributeMap($product);
-            $description = $this->plainMarketplaceDescription($product, "Upgrade your ethnic wardrobe with this elegant {$product->name}, crafted with fine detailing and comfortable fabric. Ideal for festive celebrations, family gatherings, and everyday styling.");
-            $keywords = $attrs['search keywords'] ?? 'women kurta set::anarkali suit set with dupatta::cotton printed kurta pant set::dhansree ethnic wear::festive party wear suit set';
-            $keyFeatures = $attrs['key features'] ?? 'Authentic Jaipur Craftsmanship & Detailing::Comfortable All-Day Fit with Matching Bottom::Dupatta with Graceful Styling::Ideal for Festive, Casual and Everyday Wear';
+            $description = $this->plainMarketplaceDescription(
+                $product,
+                $kind === 'bedsheet'
+                    ? "Refresh your bedroom with {$product->name}, crafted from soft cotton fabric with traditional Jaipur prints and matching pillow covers."
+                    : "Upgrade your ethnic wardrobe with this {$product->name}, crafted with fine detailing and comfortable fabric. Ideal for festive celebrations, family gatherings, and everyday styling."
+            );
+            $keywords = $attrs['search keywords'] ?? (
+                $kind === 'bedsheet'
+                    ? 'cotton bedsheet::jaipuri double bedsheet::king size cotton bedsheet with pillow covers::dhansree bedsheets'
+                    : 'women kurta set::anarkali suit set with dupatta::cotton printed kurta pant set::dhansree ethnic wear::festive party wear suit set'
+            );
+            $keyFeatures = $attrs['key features'] ?? (
+                $kind === 'bedsheet'
+                    ? 'Soft Pure Cotton Fabric::Traditional Jaipur Printed Design::Includes Matching Pillow Covers::Easy Machine & Hand Wash Care'
+                    : 'Authentic Jaipur Craftsmanship & Detailing::Comfortable All-Day Fit with Matching Bottom::Dupatta with Graceful Styling::Ideal for Festive, Casual and Everyday Wear'
+            );
 
             $productsPayload[] = [
                 'product' => [
@@ -319,21 +323,23 @@ class AdminMarketplaceWebController extends Controller
                     'color' => $productColor,
                     'brand_color' => $productColor,
                     'style_code' => $baseStyleCode,
-                    'hsn' => $product->hsn_code ?: '6204',
+                    'hsn' => $product->hsn_code ?: ($kind === 'bedsheet' ? '630221' : '6204'),
                     'description' => $description,
                     'keywords' => $keywords,
                     'key_features' => $keyFeatures,
                 ],
+                'attributes' => (object) $attrs,
                 'variants' => $variantsPayload,
                 'images' => $imageUrls,
             ];
         }
 
         if (empty($productsPayload)) {
-            return back()->with('error', 'None of the selected products have active variants.');
+            return back()->with('error', 'None of the selected active products have active variants.');
         }
 
         $payload = [
+            'template_kind' => $kind,
             'products' => $productsPayload,
             'product' => $productsPayload[0]['product'],
             'variants' => $productsPayload[0]['variants'],
@@ -397,6 +403,7 @@ class AdminMarketplaceWebController extends Controller
         }
 
         $products = Product::whereIn('id', $productIds)
+            ->where('status', ProductStatus::ACTIVE)
             ->with([
                 'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position')->with(['optionValues.option', 'inventoryLevels']),
                 'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues.optionValue']),
@@ -406,7 +413,7 @@ class AdminMarketplaceWebController extends Controller
             ->get();
 
         if ($products->isEmpty()) {
-            return back()->with('error', 'The selected products could not be found.');
+            return back()->with('error', 'No active products were found for your selection.');
         }
 
         $tempDir = storage_path('app/temp');

@@ -344,7 +344,7 @@ class MarketplaceListingService
             'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position')->with(['optionValues', 'inventoryLevels']),
             'options' => fn($q) => $q->orderBy('position')->with(['values']),
             'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues']),
-        ])->where('status', '!=', ProductStatus::ARCHIVED);
+        ])->where('status', ProductStatus::ACTIVE);
 
         if (!empty($filters['category_id'])) {
             $query->where('category_id', (int) $filters['category_id']);
