@@ -18,6 +18,8 @@
     meeshoFileName: '',
     flipkartKind: {{ \Illuminate\Support\Js::from($defaultFlipkartKind) }},
     flipkartCategoryId: '',
+    flipkartSyncFilter: 'all',
+    showFlipkartSync: false,
     meeshoKind: {{ \Illuminate\Support\Js::from($isMeeshoBedsheetDefault ? 'bedsheet' : 'kurti') }},
     meeshoCategoryId: '',
     meeshoReturnDiscount: {{ $isMeeshoBedsheetDefault ? 16 : 36 }},
@@ -26,12 +28,16 @@
     products: {{ \Illuminate\Support\Js::from($products->map(function ($p) {
         $catText = strtolower(($p->category?->slug ?? '') . ' ' . ($p->category?->name ?? '') . ' ' . $p->name);
         $isBedsheet = str_contains($catText, 'bedsheet');
+        $fkSync = $p->marketplaceSyncs->firstWhere('platform', 'FLIPKART');
         return [
             'id' => (string)$p->id,
             'name' => $p->name,
             'category_id' => $p->category_id ? (string)$p->category_id : '',
             'category_name' => $p->category?->name ?? 'Uncategorized',
             'is_bedsheet' => $isBedsheet,
+            'flipkart_uploaded' => $fkSync !== null,
+            'flipkart_fsn' => $fkSync?->external_id ?? '',
+            'flipkart_skus_count' => (int) ($fkSync?->matched_skus_count ?? 0),
             'image' => $p->primary_image_url ?: '/assets/images/placeholder.png',
             'variants_count' => $p->variants->count(),
             'sizes' => $p->variants->map(fn($v) => $v->size_option ?: $v->display_option_label)->filter()->values()->all(),
@@ -132,8 +138,18 @@
         return this.products.filter(p => {
             if (Boolean(p.is_bedsheet) !== wantBedsheet) return false;
             if (this.flipkartCategoryId && String(p.category_id) !== String(this.flipkartCategoryId)) return false;
+            if (this.flipkartSyncFilter === 'uploaded' && !p.flipkart_uploaded) return false;
+            if (this.flipkartSyncFilter === 'not_uploaded' && p.flipkart_uploaded) return false;
             return this.matchesSearch(p);
         });
+    },
+    get flipkartUploadedCount() {
+        const wantBedsheet = this.flipkartKind === 'bedsheet';
+        return this.products.filter(p => Boolean(p.is_bedsheet) === wantBedsheet && p.flipkart_uploaded).length;
+    },
+    get flipkartNotUploadedCount() {
+        const wantBedsheet = this.flipkartKind === 'bedsheet';
+        return this.products.filter(p => Boolean(p.is_bedsheet) === wantBedsheet && !p.flipkart_uploaded).length;
     },
     get filteredMeeshoProducts() {
         const wantBedsheet = this.meeshoKind === 'bedsheet';
@@ -287,11 +303,95 @@
                     </div>
                 </div>
 
-                <div class="flex items-center gap-2 text-[11px] font-semibold text-blue-700 bg-blue-100/70 px-3 py-1.5 rounded-lg shrink-0">
-                    <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                    <span>Request ID & Filename strictly preserved</span>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-100/80 text-emerald-800 text-[11px] font-bold">
+                        <span x-text="flipkartUploadedCount"></span> On Flipkart
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-100/80 text-amber-800 text-[11px] font-bold">
+                        <span x-text="flipkartNotUploadedCount"></span> Pending Upload
+                    </span>
+                    <button type="button" @click="showFlipkartSync = !showFlipkartSync"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-blue-300 hover:bg-blue-50 text-blue-800 text-[11px] font-bold shadow-2xs transition-colors">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                        <span>Sync Flipkart Active Listings</span>
+                    </button>
                 </div>
             </div>
+
+            <!-- Collapsible Flipkart Active Listings Cross-Validation Upload -->
+            <div x-show="showFlipkartSync" x-cloak class="rounded-xl border border-indigo-200 bg-white p-4 shadow-xs space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <h3 class="text-xs font-bold text-slate-900">Cross-Validate with Flipkart Active Inventory Export (.xls / .xlsx)</h3>
+                        <p class="text-[11px] text-slate-500 mt-0.5">
+                            Upload your downloaded Flipkart Listings file (<code>S_listing--ui--group_*.xls</code>). We match Seller SKU vs our database, mark uploaded products, and optionally save missing Flipkart items as Draft listings.
+                        </p>
+                    </div>
+                    <button type="button" @click="showFlipkartSync = false" class="text-slate-400 hover:text-slate-700 font-bold text-sm">&times;</button>
+                </div>
+                <form method="POST" action="{{ route('admin.marketplace.flipkart-sync') }}" enctype="multipart/form-data" class="flex flex-col sm:flex-row sm:items-center gap-3">
+                    @csrf
+                    <input type="file" name="listings_file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required
+                           class="flex-1 text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 border border-slate-300 rounded-lg p-1 bg-slate-50">
+                    <label class="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer shrink-0">
+                        <input type="checkbox" name="create_drafts" value="1" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                        <span>Create Drafts for Missing SKUs</span>
+                    </label>
+                    <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 shadow-2xs">
+                        Validate &amp; Sync Now
+                    </button>
+                </form>
+            </div>
+
+            @if(session('flipkart_sync_report'))
+                @php $fkRep = session('flipkart_sync_report'); @endphp
+                <div class="rounded-xl border border-emerald-200 bg-emerald-50/90 p-3.5 text-xs text-emerald-950 space-y-2">
+                    <div class="font-bold">
+                        Flipkart Inventory Cross-Validation Summary:
+                        {{ count($fkRep['matched_products'] ?? []) }} products marked on Flipkart &bull;
+                        {{ count($fkRep['typo_matches'] ?? []) }} Flipkart SKU typo matches &bull;
+                        {{ count($fkRep['unmatched_groups'] ?? []) }} missing product group(s)
+                    </div>
+                    @if(!empty($fkRep['typo_matches']))
+                        <div class="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                            <strong>Matched via Existing Product (Flipkart SKU Typo):</strong>
+                            {{ collect($fkRep['typo_matches'])->map(fn($t) => $t['flipkart_sku'] . ' → #' . $t['matched_product_id'])->implode(', ') }}
+                        </div>
+                    @endif
+                </div>
+            @endif
+
+            @if(isset($flipkartDraftProducts) && $flipkartDraftProducts->isNotEmpty())
+                <div x-data="{ showDrafts: false }" class="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="text-xs text-amber-950">
+                            <span class="font-bold">{{ $flipkartDraftProducts->count() }} Flipkart-Live Product(s) Saved as Draft</span>
+                            <span class="text-amber-800 ml-1">&mdash; Active on Flipkart but missing from storefront (add product photos &amp; activate).</span>
+                        </div>
+                        <button type="button" @click="showDrafts = !showDrafts" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[11px] font-bold hover:bg-amber-100">
+                            <span x-text="showDrafts ? 'Hide List' : 'View Missing Products (' + {{ $flipkartDraftProducts->count() }} + ')'"></span>
+                        </button>
+                    </div>
+                    <div x-show="showDrafts" x-cloak class="grid grid-cols-1 md:grid-cols-2 gap-2 pt-2 border-t border-amber-200/70 max-h-64 overflow-y-auto">
+                        @foreach($flipkartDraftProducts as $dp)
+                            @php $dpSync = $dp->marketplaceSyncs->firstWhere('platform', 'FLIPKART'); @endphp
+                            <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-amber-200 text-[11px]">
+                                <div class="min-w-0">
+                                    <div class="font-bold text-slate-900 truncate">#{{ $dp->id }} {{ $dp->name }}</div>
+                                    <div class="text-[10px] text-slate-500 font-mono truncate">
+                                        {{ $dp->variants->pluck('sku')->implode(', ') }}
+                                        @if($dpSync?->external_id) &bull; FSN: {{ $dpSync->external_id }} @endif
+                                    </div>
+                                </div>
+                                <a href="{{ route('admin.products.edit', $dp->id) }}" target="_blank"
+                                   class="px-2 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold shrink-0">
+                                    Add Images &rarr;
+                                </a>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
 
             <!-- Download Confirmation Alert -->
             <div x-show="downloadDone" x-cloak
@@ -351,7 +451,7 @@
                                 <label class="block text-xs font-bold text-slate-800">
                                     Step 2: Select Active Product(s) <span class="text-rose-500">*</span>
                                     <span class="ml-1 text-[11px] font-semibold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full"
-                                          x-text="selectedProductIds.length + ' selected &bull; ' + filteredFlipkartProducts.length + ' in category'"></span>
+                                          x-text="selectedProductIds.length + ' selected &bull; ' + filteredFlipkartProducts.length + ' shown'"></span>
                                 </label>
                                 <div class="flex items-center gap-2 text-xs">
                                     <button type="button" @click="selectAllFiltered('flipkart')" class="text-blue-600 hover:text-blue-800 font-semibold hover:underline text-[11px]">
@@ -364,7 +464,7 @@
                                 </div>
                             </div>
 
-                            <!-- Search + Subcategory filter inside Step 2 -->
+                            <!-- Search + Subcategory + Flipkart Upload Status filter inside Step 2 -->
                             <div class="flex flex-col sm:flex-row gap-2">
                                 <div class="relative flex-1">
                                     <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
@@ -373,11 +473,17 @@
                                     <button type="button" x-show="productSearch" @click="productSearch = ''" class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold">&times;</button>
                                 </div>
                                 <select x-show="flipkartSubcategories.length > 0" x-model="flipkartCategoryId"
-                                        class="sm:w-52 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-2xs">
+                                        class="sm:w-44 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-2xs">
                                     <option value="">All Subcategories</option>
                                     <template x-for="cat in flipkartSubcategories" :key="cat.id">
                                         <option :value="cat.id" x-text="cat.name"></option>
                                     </template>
+                                </select>
+                                <select x-model="flipkartSyncFilter"
+                                        class="sm:w-44 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 shadow-2xs">
+                                    <option value="all">All Flipkart Status</option>
+                                    <option value="not_uploaded">Not on Flipkart Yet</option>
+                                    <option value="uploaded">Already on Flipkart</option>
                                 </select>
                             </div>
 
@@ -406,8 +512,18 @@
                                                 <span class="truncate text-slate-500" x-text="prod.category_name"></span>
                                             </div>
                                         </div>
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 shrink-0"
-                                              x-text="prod.variants_count + ' variants'"></span>
+                                        <div class="flex items-center gap-1.5 shrink-0">
+                                            <span x-show="prod.flipkart_uploaded"
+                                                  :title="prod.flipkart_fsn ? 'Flipkart FSN: ' + prod.flipkart_fsn : 'Already uploaded on Flipkart'"
+                                                  class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                                  x-text="'✓ On Flipkart (' + prod.flipkart_skus_count + ')'"></span>
+                                            <span x-show="!prod.flipkart_uploaded"
+                                                  class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                                Not on FK
+                                            </span>
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800"
+                                                  x-text="prod.variants_count + ' var'"></span>
+                                        </div>
                                     </label>
                                 </template>
                                 <div x-show="filteredFlipkartProducts.length === 0" class="p-6 text-center text-xs text-slate-400">
@@ -920,6 +1036,9 @@
                                    class="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer">
                         </th>
                         <th class="p-3 border-r border-slate-200">Status</th>
+                        @if($selectedTemplate?->platform === 'FLIPKART')
+                            <th class="p-3 border-r border-slate-200">Flipkart Sync</th>
+                        @endif
                         @foreach($columns as $col)
                             <th class="p-3 border-r border-slate-200">
                                 <div class="flex items-center gap-1.5">
@@ -958,6 +1077,21 @@
                                     </span>
                                 @endif
                             </td>
+                            @if($selectedTemplate?->platform === 'FLIPKART')
+                                @php $rowFkSync = isset($flipkartSyncMap) ? $flipkartSyncMap->get($r['product_id']) : null; @endphp
+                                <td class="p-3 border-r border-slate-200">
+                                    @if($rowFkSync)
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                              title="FSN: {{ $rowFkSync->external_id }} • Synced {{ $rowFkSync->synced_at?->format('d M Y H:i') }}">
+                                            ✓ Uploaded ({{ $rowFkSync->matched_skus_count }})
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                                            Not Uploaded
+                                        </span>
+                                    @endif
+                                </td>
+                            @endif
 
                             @foreach($r['cells'] as $idx => $cell)
                                 @php
@@ -978,7 +1112,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ count($columns) + 2 }}" class="p-12 text-center text-slate-400">
+                            <td colspan="{{ count($columns) + ($selectedTemplate?->platform === 'FLIPKART' ? 3 : 2) }}" class="p-12 text-center text-slate-400">
                                 No products found matching your current filter.
                             </td>
                         </tr>

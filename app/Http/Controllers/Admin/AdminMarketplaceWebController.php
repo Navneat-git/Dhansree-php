@@ -7,11 +7,13 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\ProductStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
+use App\Models\MarketplaceProductSync;
 use App\Models\MarketplaceTemplate;
 use App\Models\Product;
 use App\Models\ProductMarketplaceValue;
 use App\Models\StoreSettings;
 use App\Models\VariantMarketplaceValue;
+use App\Services\Marketplace\FlipkartInventorySyncService;
 use App\Services\Marketplace\MarketplaceListingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -47,8 +49,28 @@ class AdminMarketplaceWebController extends Controller
 
         $categories = Category::orderBy('name')->get();
         $products = Product::where('status', ProductStatus::ACTIVE)
-            ->with(['category', 'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position'), 'images'])
+            ->with([
+                'category',
+                'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position'),
+                'images',
+                'marketplaceSyncs' => fn($q) => $q->where('platform', 'FLIPKART'),
+            ])
             ->orderBy('name')
+            ->get();
+
+        $flipkartSyncMap = MarketplaceProductSync::where('platform', 'FLIPKART')
+            ->get()
+            ->keyBy('product_id');
+
+        $flipkartDraftProducts = Product::where('status', ProductStatus::DRAFT)
+            ->whereHas('marketplaceSyncs', fn($q) => $q->where('platform', 'FLIPKART'))
+            ->with([
+                'category',
+                'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position'),
+                'images',
+                'marketplaceSyncs' => fn($q) => $q->where('platform', 'FLIPKART'),
+            ])
+            ->orderByDesc('id')
             ->get();
 
         return view('admin.marketplace.listings', [
@@ -60,6 +82,8 @@ class AdminMarketplaceWebController extends Controller
             'readyCount' => $listingData['ready_count'],
             'categories' => $categories,
             'products' => $products,
+            'flipkartSyncMap' => $flipkartSyncMap,
+            'flipkartDraftProducts' => $flipkartDraftProducts,
             'filters' => $filters,
         ]);
     }
@@ -395,6 +419,63 @@ class AdminMarketplaceWebController extends Controller
         return response()->download($tempExcelPath, $originalFilename, [
             'Content-Type' => 'application/vnd.ms-excel',
         ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * Upload Flipkart Seller Hub active listings (.xls / .xlsx) to cross-validate SKUs,
+     * mark already-uploaded products, and optionally create DRAFT products for missing SKUs.
+     */
+    public function syncFlipkartListings(Request $request, FlipkartInventorySyncService $syncService): RedirectResponse
+    {
+        $request->validate([
+            'listings_file' => 'required|file|max:20480',
+            'create_drafts' => 'nullable|boolean',
+        ]);
+
+        $file = $request->file('listings_file');
+        $ext = strtolower($file->getClientOriginalExtension());
+        if (!in_array($ext, ['xls', 'xlsx'], true)) {
+            return back()->with('error', 'Please upload a valid Flipkart inventory file (.xls or .xlsx).');
+        }
+
+        $tempDir = storage_path('app/temp');
+        if (!is_dir($tempDir)) {
+            @mkdir($tempDir, 0777, true);
+        }
+
+        $tempPath = $tempDir . '/fk_sync_' . time() . '_' . uniqid() . '.' . $ext;
+        $file->move($tempDir, basename($tempPath));
+
+        try {
+            $rows = $syncService->parseFile($tempPath);
+            $createDrafts = $request->boolean('create_drafts', false);
+            $result = $syncService->syncFromParsedRows(
+                $rows,
+                createDrafts: $createDrafts,
+                adminUserId: $request->user()?->id,
+                request: $request
+            );
+
+            $matchedCount = count($result['matched_products']);
+            $missingCount = count($result['unmatched_groups']);
+            $createdCount = count(array_filter($result['created_drafts'], fn($d) => ($d['action'] ?? '') === 'created'));
+
+            $msg = "Flipkart sync complete: {$matchedCount} catalog product(s) marked as uploaded across {$result['total_rows']} Flipkart SKUs.";
+            if ($missingCount > 0) {
+                $msg .= $createDrafts
+                    ? " Created {$createdCount} Draft listing(s) for missing Flipkart items."
+                    : " Found {$missingCount} missing Flipkart product(s) not in our catalog.";
+            }
+
+            return back()
+                ->with('success', $msg)
+                ->with('flipkart_sync_report', $result);
+        } catch (\Throwable $e) {
+            Log::error('Flipkart listings sync failed', ['error' => $e->getMessage()]);
+            return back()->with('error', 'Failed to process Flipkart listings file: ' . $e->getMessage());
+        } finally {
+            @unlink($tempPath);
+        }
     }
 
     /**

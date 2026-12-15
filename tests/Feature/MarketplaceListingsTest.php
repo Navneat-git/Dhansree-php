@@ -483,7 +483,7 @@ class MarketplaceListingsTest extends TestCase
                 'cols=["Flipkart Serial Number","Catalog QC Status","QC Failed Reason (if any)","Flipkart Product Link","Product Data Status","Disapproval Reason (if any)","Seller SKU ID","Group ID","Parent Variant FSN","","Listing Status","MRP (INR)","Your selling price (INR)","Fullfilment by","Procurement type","Procurement SLA (DAY)","Stock","Shipping provider","","","","Length (CM)","Breadth (CM)","Height (CM)","Weight (KG)","HSN","Luxury Cess","Country Of Origin","Manufacturer Details","Packer Details","","Tax Code","Minimum Order Quantity (MinOQ)","Brand","Ideal For","Pattern","Material","Thread Count","Model Name","Model Number","Brand Color","Size","Type","Color","Items Included","Number of Bedsheets","Width (cm)","Length (cm)","Fitted Sheet Depth (cm)","Main Image URL","","","","","","Washable","Fabric Care","","Pillow Cover Width (cm)","Pillow Cover Length (cm)","Fitted Sheet Width (cm)","Fitted Sheet Length (cm)","Total Weight (g)"]; ' .
                 '[ws.cell(1, i+1, h) for i, h in enumerate(cols)]; ws.cell(1, 82, "Number of Pillow Covers"); ' .
                 'xlsx=' . json_encode($tmpDir . '/REQTEST123.xlsx', JSON_UNESCAPED_SLASHES) . '; wb.save(xlsx); ' .
-                'subprocess.run(["soffice","--headless","--convert-to","xls","--outdir",' . json_encode($tmpDir, JSON_UNESCAPED_SLASHES) . ', xlsx], check=True)'
+                'subprocess.run(["soffice","--headless","--convert-to","xls","--outdir",' . json_encode($tmpDir, JSON_UNESCAPED_SLASHES) . ', xlsx], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)'
             );
             exec($mkCmd, $mkOut, $mkCode);
             $this->assertSame(0, $mkCode, 'Failed to build minimal Flipkart bedsheet .xls fixture');
@@ -501,7 +501,7 @@ class MarketplaceListingsTest extends TestCase
 
             $inspectCmd = 'python3 -c ' . escapeshellarg(
                 'import json, subprocess, os, openpyxl; ' .
-                'subprocess.run(["soffice","--headless","--convert-to","xlsx","--outdir",' . json_encode($tmpDir, JSON_UNESCAPED_SLASHES) . ', ' . json_encode($returnedXlsPath, JSON_UNESCAPED_SLASHES) . '], check=True); ' .
+                'subprocess.run(["soffice","--headless","--convert-to","xlsx","--outdir",' . json_encode($tmpDir, JSON_UNESCAPED_SLASHES) . ', ' . json_encode($returnedXlsPath, JSON_UNESCAPED_SLASHES) . '], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); ' .
                 'xlsx=os.path.join(' . json_encode($tmpDir, JSON_UNESCAPED_SLASHES) . ', os.path.splitext(os.path.basename(' . json_encode($returnedXlsPath, JSON_UNESCAPED_SLASHES) . '))[0] + ".xlsx"); ' .
                 'wb=openpyxl.load_workbook(xlsx, data_only=True); ws=wb["bedsheet"]; ' .
                 'cols={ws.cell(1, c).value: ws.cell(5, c).value for c in range(1, 83) if ws.cell(1, c).value}; ' .
@@ -509,7 +509,7 @@ class MarketplaceListingsTest extends TestCase
             );
             $json = shell_exec($inspectCmd);
             $row = json_decode((string) $json, true);
-            $this->assertIsArray($row);
+            $this->assertIsArray($row, 'Unexpected inspect output: ' . (string) $json);
 
             $this->assertSame('Super King', $row['Size']);
             $this->assertSame('Adults', $row['Ideal For']);
@@ -544,6 +544,121 @@ class MarketplaceListingsTest extends TestCase
             $product->productAttributes()->delete();
             $product->delete();
             $cat->delete();
+        }
+    }
+
+    public function test_flipkart_inventory_sync_marks_uploaded_products_and_creates_drafts_for_missing_skus(): void
+    {
+        $uid = uniqid();
+        $cat = \App\Models\Category::firstOrCreate(
+            ['slug' => 'women-suit-set'],
+            ['name' => 'Women Suit Set', 'is_visible' => true]
+        );
+
+        $existingProduct = \App\Models\Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Existing Cotton Suit ' . $uid,
+            'slug' => 'existing-cotton-suit-' . $uid,
+            'brand' => 'Dhansree',
+            'hsn_code' => '6211',
+            'status' => \App\Enums\ProductStatus::ACTIVE,
+            'gst_rate_bps' => 500,
+            'published_at' => now(),
+        ]);
+
+        $existingVariant = \App\Models\ProductVariant::create([
+            'product_id' => $existingProduct->id,
+            'sku' => 'DS-MATCH-' . strtoupper($uid) . '-M',
+            'price_paise' => 119900,
+            'mrp_paise' => 199900,
+            'option_signature' => 'M',
+            'weight_grams' => 250,
+            'position' => 0,
+        ]);
+
+        $tmpDir = sys_get_temp_dir() . '/fk_sync_test_' . $uid;
+        @mkdir($tmpDir, 0775, true);
+        $syncXlsx = $tmpDir . '/S_listing_sync_test.xlsx';
+        $flipkartTemplate = MarketplaceTemplate::where('platform', 'FLIPKART')->firstOrFail();
+        $createdDraftIds = [];
+
+        try {
+            $cmd = 'python3 -c ' . escapeshellarg(
+                'import openpyxl; wb=openpyxl.Workbook(); ws=wb.active; ' .
+                'headers=["Product Title","Seller SKU Id","Sub-category","Flipkart Serial Number","Listing ID","Listing Status","MRP","Your Selling Price","System Stock count","Package Weight - Weight of the package in Kgs","Harmonized System Nomenclature - HSN"]; ' .
+                '[ws.cell(1, i+1, h) for i, h in enumerate(headers)]; ' .
+                'ws.append(["Title of your product as on Flipkart.com","Your Identifier for a product","Category of the product","Flipkart\'s Identifier of the product","Listing","Status of your product","MRP","Selling Price","Stock","Weight","HSN"]); ' .
+                'ws.append(["Dhansree Suit Set ()",' . json_encode('DS-MATCH-' . strtoupper($uid) . '-M') . ',"salwar_kurta_dupatta","SWDH1111AAAA1111","LST1","ACTIVE",1999,1199,10,0.25,"6211"]); ' .
+                'ws.append(["Dhansree Suit Set ()",' . json_encode('DS-TYPO-' . strtoupper($uid) . '-XL') . ',"salwar_kurta_dupatta","SWDH1111BBBB2222","LST2","ACTIVE",1999,1199,5,0.25,"6211"]); ' .
+                'ws.append(["Dhanshree Trends Floral Print Kurta Set ()",' . json_encode('missing_floral_suit_' . $uid . ' L') . ',"salwar_kurta_dupatta","SWDH9999AAAA1111","LST3","ACTIVE",1699,724,9,0.2,"6211"]); ' .
+                'ws.append(["Dhanshree Trends Floral Print Kurta Set ()",' . json_encode('missing_floral_suit_' . $uid . ' xl') . ',"salwar_kurta_dupatta","SWDH9999BBBB2222","LST4","ACTIVE",1699,699,5,0.2,"6211"]); ' .
+                'wb.save(' . json_encode($syncXlsx, JSON_UNESCAPED_SLASHES) . ')'
+            );
+            exec($cmd, $out, $code);
+            $this->assertSame(0, $code);
+
+            $uploaded = new \Illuminate\Http\UploadedFile($syncXlsx, 'S_listing_sync_test.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+            $res = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->post(route('admin.marketplace.flipkart-sync'), [
+                    'listings_file' => $uploaded,
+                    'create_drafts' => 1,
+                ]);
+
+            $res->assertRedirect();
+            $res->assertSessionHas('success');
+
+            // Existing active product marked uploaded (with matched + FSN sibling typo = 2)
+            $existingSync = \App\Models\MarketplaceProductSync::where('product_id', $existingProduct->id)
+                ->where('platform', 'FLIPKART')
+                ->first();
+            $this->assertNotNull($existingSync);
+            $this->assertSame('SWDH1111AAAA1111', $existingSync->external_id);
+            $this->assertSame(2, $existingSync->matched_skus_count);
+
+            // Missing 2-size Flipkart group created as 1 single DRAFT product with 2 variants
+            $draftVariant = \App\Models\ProductVariant::where('sku', strtoupper('missing_floral_suit_' . $uid . ' L'))->first();
+            $this->assertNotNull($draftVariant);
+            $draftProduct = $draftVariant->product()->with('variants')->first();
+            $this->assertNotNull($draftProduct);
+            $createdDraftIds[] = $draftProduct->id;
+
+            $this->assertSame(\App\Enums\ProductStatus::DRAFT, $draftProduct->status);
+            $this->assertCount(2, $draftProduct->variants);
+            $this->assertSame('6211', $draftProduct->hsn_code);
+            $this->assertSame(500, $draftProduct->gst_rate_bps);
+
+            // UI renders Flipkart sync status badge, uploaded count, and Draft missing-images notice
+            $pageRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->get(route('admin.marketplace.listings', ['template' => $flipkartTemplate->id]));
+            $pageRes->assertStatus(200);
+            $pageRes->assertSee('✓ Uploaded (2)');
+            $pageRes->assertSee($draftProduct->name);
+            $pageRes->assertSee('View Missing Products');
+        } finally {
+            @unlink($syncXlsx);
+            @rmdir($tmpDir);
+
+            \App\Models\MarketplaceProductSync::whereIn('product_id', array_merge([$existingProduct->id], $createdDraftIds))->delete();
+            foreach ($createdDraftIds as $did) {
+                $dp = \App\Models\Product::find($did);
+                if ($dp) {
+                    foreach ($dp->variants as $v) {
+                        $v->optionValues()->detach();
+                        \App\Models\InventoryLevel::where('variant_id', $v->id)->delete();
+                        \App\Models\InventoryItem::where('variant_id', $v->id)->delete();
+                        $v->delete();
+                    }
+                    foreach ($dp->options as $opt) {
+                        $opt->values()->delete();
+                        $opt->delete();
+                    }
+                    $dp->productAttributes()->delete();
+                    $dp->delete();
+                }
+            }
+            $existingVariant->delete();
+            $existingProduct->delete();
         }
     }
 }

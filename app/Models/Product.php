@@ -95,6 +95,11 @@ class Product extends Model
         return $this->hasMany(ProductVideo::class, 'product_id', 'id')->latest();
     }
 
+    public function marketplaceSyncs(): HasMany
+    {
+        return $this->hasMany(MarketplaceProductSync::class, 'product_id', 'id');
+    }
+
     public function getApprovedVideoAttribute(): ?ProductVideo
     {
         if ($this->relationLoaded('videos')) {
