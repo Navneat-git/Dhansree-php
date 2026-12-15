@@ -426,4 +426,122 @@ class MarketplaceListingsTest extends TestCase
             $cat->delete();
         }
     }
+
+    public function test_flipkart_bedsheet_populate_satisfies_all_flipkart_schema_validations(): void
+    {
+        $uid = uniqid();
+        $cat = \App\Models\Category::create([
+            'name' => 'FK Bedsheets ' . $uid,
+            'slug' => 'fk-bedsheets-' . $uid,
+            'is_visible' => true,
+        ]);
+
+        $product = \App\Models\Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Dhansree Gulmohar Super Jumbo Cotton Bedsheet Set (120 x 120 Inches) with 2 Pillow Covers',
+            'slug' => 'fk-gulmohar-' . $uid,
+            'brand' => 'Dhansree',
+            'hsn_code' => '63022190',
+            'status' => \App\Enums\ProductStatus::ACTIVE,
+            'gst_rate_bps' => 500,
+            'published_at' => now(),
+        ]);
+
+        $optDesign = \App\Models\ProductOption::create(['product_id' => $product->id, 'name' => 'Design', 'position' => 0]);
+        $d20Val = \App\Models\ProductOptionValue::create(['option_id' => $optDesign->id, 'value' => 'D20', 'position' => 0]);
+
+        $variant = \App\Models\ProductVariant::create([
+            'product_id' => $product->id,
+            'sku' => 'DS-DHANSREE-TEST-' . $uid . '-D20',
+            'price_paise' => 159900,
+            'mrp_paise' => 249900,
+            'option_signature' => 'D20',
+            'weight_grams' => 1500,
+            'position' => 0,
+        ]);
+        $variant->optionValues()->attach($d20Val->id, ['option_id' => $optDesign->id]);
+
+        \App\Models\ProductAttribute::insert([
+            ['product_id' => $product->id, 'label' => 'Fabric', 'value' => 'Cotton', 'position' => 0],
+            ['product_id' => $product->id, 'label' => 'Craft / Print', 'value' => 'Printed', 'position' => 1],
+            ['product_id' => $product->id, 'label' => 'Bedsheet Type', 'value' => 'Flat', 'position' => 2],
+            ['product_id' => $product->id, 'label' => 'Ideal For', 'value' => 'Adult', 'position' => 3],
+            ['product_id' => $product->id, 'label' => 'Dimensions (Inches)', 'value' => '120x120', 'position' => 4],
+            ['product_id' => $product->id, 'label' => 'Thread Count', 'value' => '144', 'position' => 5],
+            ['product_id' => $product->id, 'label' => 'Pillow Covers', 'value' => '2', 'position' => 6],
+        ]);
+
+        $tmpDir = sys_get_temp_dir() . '/fk_bs_test_' . $uid;
+        @mkdir($tmpDir, 0775, true);
+        $blankXls = $tmpDir . '/REQTEST123.xls';
+        $returnedXlsPath = null;
+
+        try {
+            // Create a minimal authentic Flipkart bedsheet .xls template with exact Row 0 headers
+            $mkCmd = 'python3 -c ' . escapeshellarg(
+                'import openpyxl, subprocess; wb=openpyxl.Workbook(); ws=wb.active; ws.title="bedsheet"; ' .
+                'cols=["Flipkart Serial Number","Catalog QC Status","QC Failed Reason (if any)","Flipkart Product Link","Product Data Status","Disapproval Reason (if any)","Seller SKU ID","Group ID","Parent Variant FSN","","Listing Status","MRP (INR)","Your selling price (INR)","Fullfilment by","Procurement type","Procurement SLA (DAY)","Stock","Shipping provider","","","","Length (CM)","Breadth (CM)","Height (CM)","Weight (KG)","HSN","Luxury Cess","Country Of Origin","Manufacturer Details","Packer Details","","Tax Code","Minimum Order Quantity (MinOQ)","Brand","Ideal For","Pattern","Material","Thread Count","Model Name","Model Number","Brand Color","Size","Type","Color","Items Included","Number of Bedsheets","Width (cm)","Length (cm)","Fitted Sheet Depth (cm)","Main Image URL","","","","","","Washable","Fabric Care","","Pillow Cover Width (cm)","Pillow Cover Length (cm)","Fitted Sheet Width (cm)","Fitted Sheet Length (cm)","Total Weight (g)"]; ' .
+                '[ws.cell(1, i+1, h) for i, h in enumerate(cols)]; ws.cell(1, 82, "Number of Pillow Covers"); ' .
+                'xlsx=' . json_encode($tmpDir . '/REQTEST123.xlsx', JSON_UNESCAPED_SLASHES) . '; wb.save(xlsx); ' .
+                'subprocess.run(["soffice","--headless","--convert-to","xls","--outdir",' . json_encode($tmpDir, JSON_UNESCAPED_SLASHES) . ', xlsx], check=True)'
+            );
+            exec($mkCmd, $mkOut, $mkCode);
+            $this->assertSame(0, $mkCode, 'Failed to build minimal Flipkart bedsheet .xls fixture');
+
+            $uploaded = new \Illuminate\Http\UploadedFile($blankXls, 'REQTEST123.xls', 'application/vnd.ms-excel', null, true);
+            $res = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->post(route('admin.marketplace.flipkart-populate'), [
+                    'template_kind' => 'bedsheet',
+                    'product_ids' => [$product->id],
+                    'template_file' => $uploaded,
+                ]);
+
+            $res->assertStatus(200);
+            $returnedXlsPath = $res->getFile()->getPathname();
+
+            $inspectCmd = 'python3 -c ' . escapeshellarg(
+                'import json, subprocess, os, openpyxl; ' .
+                'subprocess.run(["soffice","--headless","--convert-to","xlsx","--outdir",' . json_encode($tmpDir, JSON_UNESCAPED_SLASHES) . ', ' . json_encode($returnedXlsPath, JSON_UNESCAPED_SLASHES) . '], check=True); ' .
+                'xlsx=os.path.join(' . json_encode($tmpDir, JSON_UNESCAPED_SLASHES) . ', os.path.splitext(os.path.basename(' . json_encode($returnedXlsPath, JSON_UNESCAPED_SLASHES) . '))[0] + ".xlsx"); ' .
+                'wb=openpyxl.load_workbook(xlsx, data_only=True); ws=wb["bedsheet"]; ' .
+                'cols={ws.cell(1, c).value: ws.cell(5, c).value for c in range(1, 83) if ws.cell(1, c).value}; ' .
+                'print(json.dumps(cols))'
+            );
+            $json = shell_exec($inspectCmd);
+            $row = json_decode((string) $json, true);
+            $this->assertIsArray($row);
+
+            $this->assertSame('Super King', $row['Size']);
+            $this->assertSame('Adults', $row['Ideal For']);
+            $this->assertSame('Yes', $row['Washable']);
+            $this->assertSame('GST_5', $row['Tax Code']);
+            $this->assertSame('1 Super King Bedsheet::2 Pillow Covers', $row['Items Included']);
+            $this->assertEquals(1, $row['Number of Bedsheets']);
+            $this->assertSame('305', (string) $row['Width (cm)']);
+            $this->assertSame('305', (string) $row['Length (cm)']);
+            $this->assertSame('NA', $row['Fitted Sheet Depth (cm)']);
+            $this->assertEquals(32, $row['Length (CM)']);
+            $this->assertEquals(1.5, $row['Weight (KG)']);
+            $this->assertEquals(1500, $row['Total Weight (g)']);
+            $this->assertLessThanOrEqual(80, strlen((string) $row['Model Name']));
+            $this->assertLessThanOrEqual(80, strlen((string) $row['Model Number']));
+            $this->assertStringNotContainsStringIgnoringCase('dhansree', (string) $row['Model Name']);
+            $this->assertStringNotContainsStringIgnoringCase('dhansree', (string) $row['Model Number']);
+            $this->assertStringContainsString('D20', (string) $row['Brand Color']);
+        } finally {
+            if ($returnedXlsPath && file_exists($returnedXlsPath)) {
+                @unlink($returnedXlsPath);
+            }
+            @array_map('unlink', glob($tmpDir . '/*') ?: []);
+            @rmdir($tmpDir);
+
+            $variant->optionValues()->detach();
+            $variant->delete();
+            $optDesign->values()->delete();
+            $optDesign->delete();
+            $product->productAttributes()->delete();
+            $product->delete();
+            $cat->delete();
+        }
+    }
 }

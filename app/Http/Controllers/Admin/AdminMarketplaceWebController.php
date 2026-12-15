@@ -235,9 +235,29 @@ class AdminMarketplaceWebController extends Controller
             $variantsPayload = [];
 
             foreach ($product->variants as $variant) {
-                $size = $variant->size_option ?: $variant->display_option_label;
-                if (empty($size) || $size === 'Standard') {
-                    $size = $kind === 'bedsheet' ? ($attrs['bedsheet size'] ?? 'Double') : 'Free Size';
+                $rawSize = trim((string) ($variant->size_option ?: $variant->display_option_label ?: ''));
+                if ($rawSize === '' || strcasecmp($rawSize, 'Standard') === 0) {
+                    $rawSize = $kind === 'bedsheet' ? ($attrs['bedsheet variation'] ?? $attrs['bedsheet size'] ?? 'Double') : 'Free Size';
+                }
+
+                $size = $rawSize;
+                $sizeContext = strtolower($rawSize . ' ' . ($attrs['bedsheet variation'] ?? '') . ' ' . ($attrs['dimensions (inches)'] ?? '') . ' ' . ($attrs['bedsheet size'] ?? '') . ' ' . $product->name);
+                if ($kind === 'bedsheet') {
+                    if (str_contains($sizeContext, 'super king') || str_contains($sizeContext, '120') || (str_contains($sizeContext, '100') && str_contains($sizeContext, '108'))) {
+                        $size = 'Super King';
+                    } elseif (str_contains($sizeContext, 'king') || str_contains($sizeContext, '108x108') || str_contains($sizeContext, '108 x 108')) {
+                        $size = 'King';
+                    } elseif (str_contains($sizeContext, 'queen')) {
+                        $size = 'Queen';
+                    } elseif (str_contains($sizeContext, 'double') || str_contains($sizeContext, '90x108') || str_contains($sizeContext, '90 x 108') || str_contains($sizeContext, '90x100')) {
+                        $size = 'Double';
+                    } elseif (str_contains($sizeContext, 'single') || str_contains($sizeContext, '60x90')) {
+                        $size = 'Single';
+                    } elseif (str_contains($sizeContext, 'crib')) {
+                        $size = 'Crib';
+                    } else {
+                        $size = 'Double';
+                    }
                 }
 
                 $stock = max(10, $variant->stock_on_hand);
@@ -267,6 +287,13 @@ class AdminMarketplaceWebController extends Controller
                 $fkColor = $this->mapToFlipkartColor($variantColorName, $productColor, $allowedColors);
                 $brandColor = $variantColorName ?: $fkColor;
 
+                // Disambiguate design-based bedsheet variants (e.g., D20 / D21) sharing same normalized size & color
+                if ($kind === 'bedsheet' && $rawSize !== '' && !preg_match('/^(crib|single|double|queen|king|super king|\d+\s*[x×*]\s*\d+)/i', $rawSize)) {
+                    if (stripos($brandColor, $rawSize) === false) {
+                        $brandColor = trim($brandColor . ' - ' . $rawSize);
+                    }
+                }
+
                 // Match variant-specific images
                 $matchedImages = $product->images->filter(function ($img) use ($variant, $variantColorName) {
                     if ($img->productImageVariants->contains('variant_id', $variant->id)) {
@@ -287,6 +314,7 @@ class AdminMarketplaceWebController extends Controller
                 $variantsPayload[] = [
                     'sku' => $sku,
                     'size' => $size,
+                    'raw_size' => $rawSize,
                     'color' => $fkColor,
                     'brand_color' => $brandColor,
                     'style_code' => $variantStyleCode,
@@ -324,9 +352,12 @@ class AdminMarketplaceWebController extends Controller
                     'brand_color' => $productColor,
                     'style_code' => $baseStyleCode,
                     'hsn' => $product->hsn_code ?: ($kind === 'bedsheet' ? '630221' : '6204'),
+                    'gst_rate_bps' => (int) ($product->gst_rate_bps ?? 500),
+                    'dimensions' => $attrs['dimensions (inches)'] ?? $attrs['bedsheet size'] ?? '',
                     'description' => $description,
                     'keywords' => $keywords,
                     'key_features' => $keyFeatures,
+                    'attributes' => (object) $attrs,
                 ],
                 'attributes' => (object) $attrs,
                 'variants' => $variantsPayload,

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import sys
 import os
+import re
 import json
 import time
 import subprocess
@@ -102,11 +103,13 @@ def populate_flipkart_template(excel_path, json_path):
 
         # Inspect row 0 headers to auto-detect column positions & bedsheet templates
         headers = {}
+        raw_headers = {}
         empty_streak = 0
         max_col = 0
         for col in range(150):
             h_txt = sheet.getCellByPosition(col, 0).getString().strip()
             if h_txt:
+                raw_headers[col] = h_txt
                 headers[col] = h_txt.lower()
                 max_col = max(max_col, col + 1)
                 empty_streak = 0
@@ -130,11 +133,67 @@ def populate_flipkart_template(excel_path, json_path):
                         return str(lowered[key.lower()])
                 return default
 
+            def strip_brand(text, brand_str):
+                s = str(text or "")
+                tokens = ["dhanshree trends", "dhansree trends", "dhanshree", "dhansree"]
+                if brand_str and brand_str.strip():
+                    tokens.append(brand_str.strip())
+                for tok in sorted(set(tokens), key=len, reverse=True):
+                    s = re.sub(r'(?i)\b' + re.escape(tok) + r'\b[-_\s:–—]*', '', s)
+                s = re.sub(r'\s{2,}', ' ', s).strip(' -–—_:|,')
+                return s
+
+            def normalize_fk_bedsheet_size(raw_sz, text_ctx):
+                ctx = f"{raw_sz} {text_ctx}".lower()
+                if "super king" in ctx or "120" in ctx or ("100" in ctx and "108" in ctx):
+                    return "Super King"
+                if "king" in ctx or "108x108" in ctx or "108 x 108" in ctx:
+                    return "King"
+                if "queen" in ctx:
+                    return "Queen"
+                if "double" in ctx or "90x108" in ctx or "90 x 108" in ctx or "90x100" in ctx:
+                    return "Double"
+                if "single" in ctx or "60x90" in ctx:
+                    return "Single"
+                if "crib" in ctx:
+                    return "Crib"
+                return "Double"
+
+            def resolve_sheet_cm(attrs, fk_size, *sources):
+                for src in sources:
+                    if not src:
+                        continue
+                    m = re.search(r'(\d{2,3})\s*[xX×*]\s*(\d{2,3})', str(src))
+                    if m:
+                        a, b = int(m.group(1)), int(m.group(2))
+                        if 40 <= a <= 150 and 50 <= b <= 150:
+                            return int(round(a * 2.54)), int(round(b * 2.54))
+                        if a > 120 and b > 140:
+                            return a, b
+                w_attr = find_attr(attrs, ['Bedsheet Width'], '')
+                l_attr = find_attr(attrs, ['Bedsheet Length'], '')
+                w_digits = ''.join(ch for ch in w_attr if ch.isdigit())
+                l_digits = ''.join(ch for ch in l_attr if ch.isdigit())
+                if w_digits and l_digits:
+                    w_val, l_val = int(w_digits), int(l_digits)
+                    w_cm = int(round(w_val * 2.54)) if w_val <= 140 else w_val
+                    l_cm = int(round(l_val * 2.54)) if l_val <= 140 else l_val
+                    return w_cm, l_cm
+                defaults = {
+                    'Single': (152, 229),
+                    'Double': (229, 254),
+                    'Queen': (229, 254),
+                    'King': (254, 274),
+                    'Super King': (274, 274),
+                    'Crib': (110, 140),
+                }
+                return defaults.get(fk_size, (229, 254))
+
             for prod_item in product_list:
                 prod_info = prod_item.get('product', {})
                 variants = prod_item.get('variants', [])
                 images = prod_item.get('images', [])
-                attrs = prod_info.get('attributes', {}) or {}
+                attrs = prod_item.get('attributes') or prod_info.get('attributes') or {}
 
                 if not variants:
                     continue
@@ -144,12 +203,16 @@ def populate_flipkart_template(excel_path, json_path):
                     if u and u not in unique_global_imgs:
                         unique_global_imgs.append(u)
 
-                model_name = prod_info.get('name', 'Pure Cotton Printed Bedsheet with Pillow Covers')
-                brand_name = prod_info.get('brand', 'Dhanshree Trends')
+                raw_model_name = prod_info.get('name', 'Pure Cotton Printed Bedsheet with Pillow Covers')
+                brand_name = prod_info.get('brand', 'Dhansree')
+                model_name_clean = strip_brand(raw_model_name, brand_name) or raw_model_name
+                if len(model_name_clean) > 80:
+                    model_name_clean = model_name_clean[:80].rsplit(' ', 1)[0].strip(' -–—') or model_name_clean[:80]
+
                 desc = prod_info.get('description', '')
                 if not desc or len(desc) < 30:
                     desc = (
-                        f"Refresh your bedroom with {model_name}, crafted from soft breathable fabric with fine "
+                        f"Refresh your bedroom with {raw_model_name}, crafted from soft breathable fabric with fine "
                         f"prints and colourfast finish. Designed for everyday comfort with matching pillow covers."
                     )
 
@@ -157,14 +220,33 @@ def populate_flipkart_template(excel_path, json_path):
                 key_features = prod_info.get('key_features', 'Soft & Breathable Fabric::Includes Matching Pillow Covers::Colorfast & Easy Wash Care::Generous Fit for Everyday Comfort')
                 hsn_code = prod_info.get('hsn', '630221')
 
+                gst_bps = int(prod_info.get('gst_rate_bps', 500) or 500)
+                if gst_bps == 0:
+                    tax_code = 'GST_0'
+                elif gst_bps >= 1800:
+                    tax_code = 'GST_18'
+                else:
+                    tax_code = 'GST_5'
+
                 fabric_val = find_attr(attrs, ['Fabric', 'Material', 'Bedsheet Fabric'], 'Cotton')
                 craft_val = find_attr(attrs, ['Craft / Print', 'Pattern', 'Print'], 'Printed')
-                type_val = find_attr(attrs, ['Bedsheet Type', 'Type'], 'Flat')
+                raw_type = find_attr(attrs, ['Bedsheet Type', 'Type'], 'Flat')
+                fk_type = 'Fitted' if 'fitted' in raw_type.lower() else 'Flat'
                 wash_val = find_attr(attrs, ['Wash Care', 'Fabric Care'], 'Hand Wash, Gentle Machine Wash')
                 thread_val = find_attr(attrs, ['Thread Count'], '144')
-                pillow_val = find_attr(attrs, ['Pillow Covers', 'Number of Pillow Covers'], '2')
-                set_val = find_attr(attrs, ['Set Includes', 'Package Contents', 'Sales Package'], '1 Bedsheet, 2 Pillow Covers')
-                ideal_val = find_attr(attrs, ['Ideal For'], 'Adult')
+                pillow_raw = find_attr(attrs, ['Pillow Covers', 'Number of Pillow Covers'], '2')
+                pillow_digits = ''.join(ch for ch in pillow_raw if ch.isdigit())
+                pillow_count = int(pillow_digits) if pillow_digits else 2
+
+                set_raw = find_attr(attrs, ['Set Includes', 'Package Contents', 'Sales Package'], '')
+                ideal_raw = find_attr(attrs, ['Ideal For'], 'Adults').lower()
+                if 'kid' in ideal_raw or 'child' in ideal_raw:
+                    ideal_val = 'Kids'
+                elif 'infant' in ideal_raw or 'baby' in ideal_raw:
+                    ideal_val = 'Infants'
+                else:
+                    ideal_val = 'Adults'
+
                 sec_color = find_attr(attrs, ['Secondary Color'], '')
                 origin_val = find_attr(attrs, ['Country of Origin'], 'India')
 
@@ -173,12 +255,37 @@ def populate_flipkart_template(excel_path, json_path):
                     current_row += 1
 
                     sku = variant.get('sku', f"DS-BS-{prod_info.get('id', 0)}-{idx}")
-                    size = variant.get('size', find_attr(attrs, ['Bedsheet Variation', 'Bedsheet Size'], 'Double'))
+                    raw_sz = variant.get('size', '')
+                    fk_size = normalize_fk_bedsheet_size(
+                        raw_sz,
+                        f"{variant.get('raw_size', '')} {raw_model_name} {prod_info.get('dimensions', '')} {find_attr(attrs, ['Bedsheet Variation', 'Bedsheet Size', 'Dimensions (Inches)'], '')}"
+                    )
+                    width_cm, length_cm = resolve_sheet_cm(
+                        attrs,
+                        fk_size,
+                        prod_info.get('dimensions', ''),
+                        find_attr(attrs, ['Dimensions (Inches)', 'Bedsheet Size'], ''),
+                        variant.get('raw_size', ''),
+                        raw_model_name,
+                    )
+
+                    if set_raw:
+                        parts = [p.strip() for p in re.split(r'\s*(?:,|::|\+|&)\s*', set_raw) if p.strip()]
+                        items_included = '::'.join(parts) if parts else f"1 {fk_size} Bedsheet::{pillow_count} Pillow Covers"
+                    else:
+                        items_included = f"1 {fk_size} Bedsheet::{pillow_count} Pillow Covers"
+
                     mrp = float(variant.get('mrp', variant.get('price', 1999) * 1.5))
                     sp = float(variant.get('price', 1499))
                     stock = float(variant.get('stock', 10))
                     weight_kg = float(variant.get('weight_kg', 0.85))
-                    var_style_code = variant.get('style_code', prod_info.get('style_code', f"DSBS-{prod_info.get('id', 1)}"))
+                    weight_grams = float(max(100, round(weight_kg * 1000)))
+
+                    raw_style = variant.get('style_code', prod_info.get('style_code', f"BS-{prod_info.get('id', 1)}-{idx+1}"))
+                    model_number_clean = strip_brand(raw_style, brand_name) or f"BS-{prod_info.get('id', 1)}-{idx+1}"
+                    if len(model_number_clean) > 64:
+                        model_number_clean = model_number_clean[:64].strip(' -_')
+
                     var_color = variant.get('color', prod_info.get('color', 'Multicolor'))
                     var_brand_color = variant.get('brand_color', var_color)
 
@@ -192,7 +299,9 @@ def populate_flipkart_template(excel_path, json_path):
                     extra_imgs = [unique_var_images[i] if len(unique_var_images) > i else "" for i in range(1, 6)]
 
                     for col, h in headers.items():
+                        raw_h = raw_headers.get(col, h)
                         cell = sheet.getCellByPosition(col, r)
+
                         if "seller sku" in h:
                             cell.setString(sku)
                         elif "group id" in h:
@@ -213,16 +322,18 @@ def populate_flipkart_template(excel_path, json_path):
                             cell.setValue(stock)
                         elif "shipping provider" in h:
                             cell.setString("Flipkart")
-                        elif "delivery charge" in h:
+                        elif "delivery charge" in h or "handling fee" in h:
                             cell.setValue(0.0)
-                        elif "length" in h and "bedsheet" not in h and "pillow" not in h and "mattress" not in h:
+                        elif raw_h == "Length (CM)" or (col < 30 and "length" in h):
                             cell.setValue(32.0)
-                        elif "breadth" in h and "bedsheet" not in h and "pillow" not in h and "mattress" not in h:
+                        elif raw_h == "Breadth (CM)" or (col < 30 and "breadth" in h):
                             cell.setValue(26.0)
-                        elif "height" in h and "bedsheet" not in h and "pillow" not in h and "mattress" not in h:
+                        elif raw_h == "Height (CM)" or (col < 30 and "height" in h):
                             cell.setValue(6.0)
-                        elif "weight" in h:
+                        elif raw_h == "Weight (KG)" or (col < 30 and "weight" in h):
                             cell.setValue(weight_kg)
+                        elif h == "total weight (g)":
+                            cell.setValue(weight_grams)
                         elif h == "hsn" or h.startswith("hsn "):
                             cell.setString(hsn_code)
                         elif "luxury cess" in h:
@@ -231,29 +342,52 @@ def populate_flipkart_template(excel_path, json_path):
                             cell.setString(origin_val or "India")
                         elif "manufacturer details" in h or "packer details" in h:
                             cell.setString("Dhanshree Trends, Surat, Gujarat")
+                        elif "tax code" in h:
+                            cell.setString(tax_code)
+                        elif "minimum order quantity" in h:
+                            cell.setValue(1.0)
                         elif "brand color" in h:
                             cell.setString(var_brand_color)
                         elif "secondary color" in h:
                             cell.setString(sec_color)
-                        elif h == "color" or " color" in h or h.startswith("color "):
+                        elif h == "color" or h.startswith("color "):
                             cell.setString(var_color)
                         elif h == "brand" or h.startswith("brand "):
                             cell.setString(brand_name)
-                        elif "style code" in h:
-                            cell.setString(var_style_code)
-                        elif "model name" in h or "model number" in h or "product title" in h:
-                            cell.setString(model_name)
+                        elif "model name" in h or "product title" in h:
+                            cell.setString(model_name_clean)
+                        elif "model number" in h or "style code" in h:
+                            cell.setString(model_number_clean)
                         elif h == "size" or h.startswith("size "):
-                            cell.setString(size)
+                            cell.setString(fk_size)
                         elif "bedsheet type" in h or h == "type" or h.startswith("type "):
-                            cell.setString(type_val)
-                        elif "fabric" in h or "material" in h:
-                            if "care" in h or "wash" in h:
-                                cell.setString(wash_val)
-                            else:
-                                cell.setString(fabric_val)
-                        elif "care" in h or "wash" in h:
+                            cell.setString(fk_type)
+                        elif "items included" in h or "sales package" in h:
+                            cell.setString(items_included)
+                        elif "number of bedsheets" in h or "number of contents" in h:
+                            cell.setValue(1.0)
+                        elif h == "width (cm)":
+                            cell.setString("NA" if fk_type == "Fitted" else str(width_cm))
+                        elif h == "length (cm)":
+                            cell.setString("NA" if fk_type == "Fitted" else str(length_cm))
+                        elif "fitted sheet depth" in h:
+                            cell.setString("25" if fk_type == "Fitted" else "NA")
+                        elif "fitted sheet width" in h:
+                            cell.setString(str(width_cm) if fk_type == "Fitted" else "NA")
+                        elif "fitted sheet length" in h:
+                            cell.setString(str(length_cm) if fk_type == "Fitted" else "NA")
+                        elif "pillow cover width" in h:
+                            cell.setValue(46.0)
+                        elif "pillow cover length" in h:
+                            cell.setValue(69.0)
+                        elif "number of pillow covers" in h:
+                            cell.setValue(float(pillow_count))
+                        elif h == "washable":
+                            cell.setString("Yes")
+                        elif "fabric care" in h or "wash care" in h:
                             cell.setString(wash_val)
+                        elif h in ("fabric", "material", "bedsheet fabric") or "material" in h or "fabric" in h:
+                            cell.setString(fabric_val)
                         elif "pattern" in h or "craft" in h:
                             cell.setString(craft_val)
                         elif "thread count" in h:
@@ -262,19 +396,9 @@ def populate_flipkart_template(excel_path, json_path):
                                 cell.setValue(float(digits))
                             else:
                                 cell.setString(thread_val)
-                        elif "pillow cover" in h:
-                            digits = ''.join(ch for ch in pillow_val if ch.isdigit())
-                            if "number" in h and digits:
-                                cell.setValue(float(digits))
-                            else:
-                                cell.setString(pillow_val)
-                        elif "sales package" in h or "package" in h:
-                            cell.setString(set_val)
                         elif "ideal for" in h:
                             cell.setString(ideal_val)
-                        elif "main image" in h:
-                            cell.setString(var_main_img)
-                        elif "swatch image" in h:
+                        elif "main image" in h or "swatch image" in h:
                             cell.setString(var_main_img)
                         elif "other image" in h:
                             img_idx = 0
@@ -283,7 +407,7 @@ def populate_flipkart_template(excel_path, json_path):
                                     img_idx = n - 1
                                     break
                             cell.setString(extra_imgs[img_idx] if img_idx < len(extra_imgs) else "")
-                        elif "description" in h:
+                        elif h == "description":
                             cell.setString(desc)
                         elif "search keywords" in h or "keyword" in h:
                             cell.setString(keywords)
