@@ -362,29 +362,43 @@
             @endif
 
             @if(isset($flipkartDraftProducts) && $flipkartDraftProducts->isNotEmpty())
-                <div x-data="{ showDrafts: false }" class="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 space-y-2">
+                <div x-data="{ showDrafts: true }" class="rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 space-y-2.5">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div class="text-xs text-amber-950">
-                            <span class="font-bold">{{ $flipkartDraftProducts->count() }} Flipkart-Live Product(s) Saved as Draft</span>
-                            <span class="text-amber-800 ml-1">&mdash; Active on Flipkart but missing from storefront (add product photos &amp; activate).</span>
+                            <span class="font-bold">{{ $flipkartDraftProducts->count() }} Flipkart-Live Product(s) Missing on Storefront (Saved as Draft)</span>
+                            <span class="text-amber-800 ml-1">&mdash; Upload images, verify descriptions, and click Publish in each product editor.</span>
                         </div>
-                        <button type="button" @click="showDrafts = !showDrafts" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[11px] font-bold hover:bg-amber-100">
-                            <span x-text="showDrafts ? 'Hide List' : 'View Missing Products (' + {{ $flipkartDraftProducts->count() }} + ')'"></span>
-                        </button>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <a href="{{ route('admin.products.index', ['status' => 'DRAFT']) }}"
+                               class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold">
+                                Open Drafts in Products &rarr;
+                            </a>
+                            <button type="button" @click="showDrafts = !showDrafts" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[11px] font-bold hover:bg-amber-100">
+                                <span x-text="showDrafts ? 'Collapse List' : 'View Missing Products (' + {{ $flipkartDraftProducts->count() }} + ')'"></span>
+                            </button>
+                        </div>
                     </div>
-                    <div x-show="showDrafts" x-cloak class="grid grid-cols-1 md:grid-cols-2 gap-2 pt-2 border-t border-amber-200/70 max-h-64 overflow-y-auto">
+                    <div x-show="showDrafts" x-cloak class="grid grid-cols-1 md:grid-cols-2 gap-2 pt-2 border-t border-amber-200/70 max-h-72 overflow-y-auto">
                         @foreach($flipkartDraftProducts as $dp)
                             @php $dpSync = $dp->marketplaceSyncs->firstWhere('platform', 'FLIPKART'); @endphp
-                            <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-amber-200 text-[11px]">
+                            <div class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-white border border-amber-200 text-[11px]">
                                 <div class="min-w-0">
                                     <div class="font-bold text-slate-900 truncate">#{{ $dp->id }} {{ $dp->name }}</div>
-                                    <div class="text-[10px] text-slate-500 font-mono truncate">
-                                        {{ $dp->variants->pluck('sku')->implode(', ') }}
+                                    <div class="text-[10px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-2">
+                                        <span>{{ $dp->category?->name ?? 'Women Fashion' }}</span>
+                                        <span>&bull;</span>
+                                        <span class="font-bold text-emerald-700">₹{{ number_format(($dp->default_price_paise ?? 0) / 100) }}</span>
+                                        <span class="text-slate-400 line-through">₹{{ number_format(($dp->default_mrp_paise ?? 0) / 100) }}</span>
+                                        <span>&bull;</span>
+                                        <span>{{ $dp->variants->count() }} var (Stock: {{ $dp->default_stock ?? 0 }})</span>
+                                    </div>
+                                    <div class="text-[10px] text-slate-500 font-mono truncate mt-0.5">
+                                        SKU: {{ $dp->variants->pluck('sku')->implode(', ') }}
                                         @if($dpSync?->external_id) &bull; FSN: {{ $dpSync->external_id }} @endif
                                     </div>
                                 </div>
                                 <a href="{{ route('admin.products.edit', $dp->id) }}" target="_blank"
-                                   class="px-2 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold shrink-0">
+                                   class="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold shrink-0">
                                     Add Images &rarr;
                                 </a>
                             </div>
