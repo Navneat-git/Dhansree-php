@@ -462,8 +462,8 @@ class MarketplaceListingsTest extends TestCase
         $variant->optionValues()->attach($d20Val->id, ['option_id' => $optDesign->id]);
 
         \App\Models\ProductAttribute::insert([
-            ['product_id' => $product->id, 'label' => 'Fabric', 'value' => 'Cotton', 'position' => 0],
-            ['product_id' => $product->id, 'label' => 'Craft / Print', 'value' => 'Printed', 'position' => 1],
+            ['product_id' => $product->id, 'label' => 'Fabric', 'value' => 'Premium Pure Cotton', 'position' => 0],
+            ['product_id' => $product->id, 'label' => 'Craft / Print', 'value' => 'Floral Print', 'position' => 1],
             ['product_id' => $product->id, 'label' => 'Bedsheet Type', 'value' => 'Flat', 'position' => 2],
             ['product_id' => $product->id, 'label' => 'Ideal For', 'value' => 'Adult', 'position' => 3],
             ['product_id' => $product->id, 'label' => 'Dimensions (Inches)', 'value' => '120x120', 'position' => 4],
@@ -514,7 +514,9 @@ class MarketplaceListingsTest extends TestCase
             $this->assertSame('Super King', $row['Size']);
             $this->assertSame('Adults', $row['Ideal For']);
             $this->assertSame('Yes', $row['Washable']);
-            $this->assertSame('GST_5', $row['Tax Code']);
+            $this->assertSame('GST_APPAREL', $row['Tax Code']);
+            $this->assertSame('Cotton', $row['Material']);
+            $this->assertSame('Floral', $row['Pattern']);
             $this->assertSame('1 Super King Bedsheet::2 Pillow Covers', $row['Items Included']);
             $this->assertEquals(1, $row['Number of Bedsheets']);
             $this->assertSame('305', (string) $row['Width (cm)']);

@@ -220,16 +220,101 @@ def populate_flipkart_template(excel_path, json_path):
                 key_features = prod_info.get('key_features', 'Soft & Breathable Fabric::Includes Matching Pillow Covers::Colorfast & Easy Wash Care::Generous Fit for Everyday Comfort')
                 hsn_code = prod_info.get('hsn', '630221')
 
-                gst_bps = int(prod_info.get('gst_rate_bps', 500) or 500)
-                if gst_bps == 0:
-                    tax_code = 'GST_0'
-                elif gst_bps >= 1800:
-                    tax_code = 'GST_18'
-                else:
-                    tax_code = 'GST_5'
+                def normalize_fk_material(raw_mat):
+                    allowed_mats = [
+                        'Bamboo Cotton', 'Bamboo', 'Cotton Blend', 'Linen Cotton', 'Pure Linen',
+                        'Polycotton', 'Microfiber', 'Polyester', 'Flannel', 'Fleece', 'Linen',
+                        'Satin', 'Silk', 'Tencel', 'Velvet', 'Viscose', 'Woolen', 'PVC', 'Cotton',
+                    ]
+                    s = str(raw_mat or '').strip()
+                    sl = s.lower()
+                    for m in allowed_mats:
+                        if sl == m.lower():
+                            return m
+                    if 'bamboo' in sl and 'cotton' in sl:
+                        return 'Bamboo Cotton'
+                    if 'bamboo' in sl:
+                        return 'Bamboo'
+                    if 'cotton blend' in sl or 'blend' in sl:
+                        return 'Cotton Blend'
+                    if 'polycotton' in sl or 'poly cotton' in sl:
+                        return 'Polycotton'
+                    if 'linen' in sl and 'cotton' in sl:
+                        return 'Linen Cotton'
+                    if 'pure linen' in sl:
+                        return 'Pure Linen'
+                    if 'linen' in sl:
+                        return 'Linen'
+                    for m in ['Microfiber', 'Polyester', 'Flannel', 'Fleece', 'Satin', 'Silk', 'Tencel', 'Velvet', 'Viscose']:
+                        if m.lower() in sl:
+                            return m
+                    if 'wool' in sl:
+                        return 'Woolen'
+                    if 'pvc' in sl:
+                        return 'PVC'
+                    if 'cotton' in sl:
+                        return 'Cotton'
+                    return 'Cotton'
 
-                fabric_val = find_attr(attrs, ['Fabric', 'Material', 'Bedsheet Fabric'], 'Cotton')
-                craft_val = find_attr(attrs, ['Craft / Print', 'Pattern', 'Print'], 'Printed')
+                def normalize_fk_pattern(raw_pat, title_ctx=''):
+                    allowed_pats = [
+                        '3D Printed', '7D Digital', 'Abstract', 'Animal', 'Applique', 'Cartoon',
+                        'Checkered', 'Damask', 'Embroidered', 'Floral', 'Geometric', 'Glow in the Dark',
+                        'Jaipuri Prints', 'Mandala', 'Motifs', 'Paisley', 'Polka', 'Printed',
+                        'Self Design', 'Solid', 'Striped', 'Text Print',
+                    ]
+                    s = str(raw_pat or '').strip()
+                    sl = s.lower()
+                    for p in allowed_pats:
+                        if sl == p.lower():
+                            return p
+                    ctx = sl
+                    if '3d' in ctx:
+                        return '3D Printed'
+                    if '7d' in ctx or 'digital' in ctx:
+                        return '7D Digital'
+                    if 'mandala' in ctx:
+                        return 'Mandala'
+                    if 'jaipur' in ctx or 'sanganer' in ctx or 'bagru' in ctx or 'block print' in ctx:
+                        return 'Jaipuri Prints'
+                    if 'floral' in ctx or 'flower' in ctx or 'gulmohar' in ctx or 'gulnaar' in ctx:
+                        return 'Floral'
+                    if 'paisley' in ctx:
+                        return 'Paisley'
+                    if 'motif' in ctx or 'elephant' in ctx or 'gajraj' in ctx:
+                        return 'Motifs'
+                    if 'animal' in ctx:
+                        return 'Animal'
+                    if 'embroider' in ctx:
+                        return 'Embroidered'
+                    if 'applique' in ctx:
+                        return 'Applique'
+                    if 'abstract' in ctx:
+                        return 'Abstract'
+                    if 'cartoon' in ctx:
+                        return 'Cartoon'
+                    if 'check' in ctx:
+                        return 'Checkered'
+                    if 'damask' in ctx:
+                        return 'Damask'
+                    if 'geometric' in ctx:
+                        return 'Geometric'
+                    if 'polka' in ctx:
+                        return 'Polka'
+                    if 'self design' in ctx:
+                        return 'Self Design'
+                    if 'solid' in ctx or 'plain' in ctx:
+                        return 'Solid'
+                    if 'strip' in ctx:
+                        return 'Striped'
+                    if 'text' in ctx:
+                        return 'Text Print'
+                    return 'Printed'
+
+                tax_code = 'GST_APPAREL'
+
+                fabric_val = normalize_fk_material(find_attr(attrs, ['Fabric', 'Material', 'Bedsheet Fabric'], 'Cotton'))
+                craft_val = normalize_fk_pattern(find_attr(attrs, ['Craft / Print', 'Pattern', 'Print'], 'Printed'), raw_model_name)
                 raw_type = find_attr(attrs, ['Bedsheet Type', 'Type'], 'Flat')
                 fk_type = 'Fitted' if 'fitted' in raw_type.lower() else 'Flat'
                 wash_val = find_attr(attrs, ['Wash Care', 'Fabric Care'], 'Hand Wash, Gentle Machine Wash')
