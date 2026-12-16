@@ -28,6 +28,8 @@
     meeshoReturnDiscount: {{ $isMeeshoBedsheetDefault ? 16 : 36 }},
     amazonKind: {{ \Illuminate\Support\Js::from($defaultAmazonKind) }},
     amazonCategoryId: '',
+    amazonBrandMode: 'generic',
+    amazonShippingTemplate: 'Migrated Template',
     isSubmitting: false,
     downloadDone: false,
     products: {{ \Illuminate\Support\Js::from($products->map(function ($p) {
@@ -1113,7 +1115,32 @@
                             </div>
                         </div>
 
-                        <!-- Step 3: Optional Template Override -->
+                        <!-- Step 3: Brand, Shipping Template & Optional Template Override -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-800 mb-1">
+                                    Brand Name on Amazon
+                                </label>
+                                <select name="brand_mode" x-model="amazonBrandMode"
+                                        class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-amber-500 focus:border-amber-500">
+                                    <option value="generic">Generic (Instant Upload — No Brand Approval)</option>
+                                    <option value="dhansree">Dhansree (Requires Amazon Brand Approval)</option>
+                                </select>
+                                <p class="text-[10px] text-slate-500 mt-1" x-show="amazonBrandMode === 'dhansree'">
+                                    If unapproved (Error 5665), complete Amazon's brand approval form first or switch to <strong>Generic</strong>.
+                                </p>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-800 mb-1">
+                                    Shipping Template (IN)
+                                </label>
+                                <input type="text" name="shipping_template" x-model="amazonShippingTemplate"
+                                       class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                                       placeholder="Migrated Template">
+                                <p class="text-[10px] text-slate-500 mt-1">Default from sheet dropdown: <code>Migrated Template</code></p>
+                            </div>
+                        </div>
+
                         <div>
                             <label class="block text-xs font-bold text-slate-800 mb-1">
                                 Optional: Upload Custom Blank Amazon .xlsm
@@ -1167,9 +1194,10 @@
                         <div x-show="selectedProductIds.length > 0" class="rounded-lg bg-slate-50 p-3 text-[11px] text-slate-700 space-y-1.5 border border-slate-200/70">
                             <div class="font-bold text-slate-900">Automatically Validated Against Amazon India Rules:</div>
                             <div>&bull; <strong>Parent/Child Variations:</strong> Auto-grouped multi-size SKUs (<span x-text="amazonKind === 'bedsheet' ? 'COLOR/SIZE' : 'SIZE/COLOR'"></span>)</div>
+                            <div>&bull; <strong>Required Child Fields:</strong> <code>Model Name</code>, <code>Part Number</code>, <code>Item Length/Width/Height</code> (<code>Centimetres</code>), <code>Shipping Template</code></div>
+                            <div>&bull; <strong>Salwar Sizes &amp; Design:</strong> Exact dropdowns (<code>M (m)</code> .. <code>2XL (2x_l)</code>), <code>Item Length Description</code> &amp; <code>Design Name</code></div>
                             <div>&bull; <strong>Browse Node &amp; GTIN:</strong> Set to <code class="bg-slate-200/70 px-1 rounded" x-text="amazonKind === 'bedsheet' ? '1380448031' : '3723380031'"></code> &amp; <code>GTIN Exempt</code></div>
                             <div>&bull; <strong>GST Tax &amp; Fulfillment:</strong> <code>A_GEN_REDUCED</code> (5%) / HSN &amp; <code>Fulfillment by Merchant (Default)</code></div>
-                            <div>&bull; <strong>Dimensions &amp; Images:</strong> Units matched (<code>Centimeters</code>, <code>Grams</code>) + HTTPS JPEG URLs</div>
                         </div>
 
                         <div x-show="selectedProductIds.length > 0" class="max-h-40 overflow-y-auto space-y-1.5 pr-1">

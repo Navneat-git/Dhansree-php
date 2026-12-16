@@ -133,8 +133,10 @@ def normalize_amz_apparel_size(raw_size):
     s = re.sub(r'\s+', ' ', s)
     mapping = {
         'XS': 'XS (x_s)',
-        '2XS': '2XS (xx_s)',
-        'XXS': '2XS (xx_s)',
+        '2XS': '2XS (2x_s)',
+        'XXS': '2XS (2x_s)',
+        '3XS': '3XS (3x_s)',
+        'XXXS': '3XS (3x_s)',
         'S': 'S (s)',
         'SMALL': 'S (s)',
         'M': 'M (m)',
@@ -142,10 +144,11 @@ def normalize_amz_apparel_size(raw_size):
         'L': 'L (l)',
         'LARGE': 'L (l)',
         'XL': 'XL',
-        'XXL': '2XL (xx_l)',
-        'XXLL': '2XL (xx_l)',
-        '2XL': '2XL (xx_l)',
+        'XXL': '2XL (2x_l)',
+        'XXLL': '2XL (2x_l)',
+        '2XL': '2XL (2x_l)',
         '3XL': '3XL',
+        'XXXL': '3XL',
         '4XL': '4XL',
         '5XL': '5XL',
         'FREE SIZE': 'Free Size',
@@ -277,6 +280,38 @@ def normalize_amz_bottom_style(attrs, title_text):
     return 'Pants'
 
 
+def normalize_amz_length_desc(attrs, title_text):
+    ctx = f"{attrs.get('kurta length', '')} {attrs.get('length', '')} {title_text}".lower()
+    if 'floor' in ctx:
+        return 'Floor Length'
+    if 'ankle' in ctx or 'anarkali' in ctx or 'gown' in ctx:
+        return 'Ankle Length'
+    if 'full length' in ctx:
+        return 'Full Length'
+    if 'knee' in ctx:
+        return 'Knee Length'
+    if 'mid-thigh' in ctx or 'mid thigh' in ctx:
+        return 'Mid-thigh'
+    if 'waist length' in ctx:
+        return 'Waist Length'
+    if 'short kurta' in ctx or 'short kurti' in ctx:
+        return 'Short Length'
+    return 'Calf Length'
+
+
+def normalize_amz_design_name(attrs, title_text):
+    ctx = f"{attrs.get('craft / print', '')} {attrs.get('work', '')} {attrs.get('pattern', '')} {title_text}".lower()
+    if 'embroid' in ctx or 'chikan' in ctx or 'mirror' in ctx:
+        return 'Embroidered'
+    if 'embellish' in ctx or 'sequin' in ctx or 'zari' in ctx or 'gota' in ctx or 'handwork' in ctx:
+        return 'Embellished'
+    if 'woven' in ctx or 'jacquard' in ctx or 'banarasi' in ctx:
+        return 'Woven'
+    if 'solid' in ctx or 'plain' in ctx:
+        return 'Solid'
+    return 'Printed'
+
+
 def normalize_amz_care(raw_care):
     sl = str(raw_care or '').lower()
     if 'dry clean' in sl:
@@ -352,6 +387,8 @@ def populate_amazon_template(xlsm_path, json_path):
     product_list = payload.get('products') or []
     requested_kind = str(payload.get('template_kind', 'salwar_suit')).lower()
     is_bedsheet = requested_kind == 'bedsheet'
+    brand_override = xml_safe_str(payload.get('brand_override') or '')
+    shipping_template = xml_safe_str(payload.get('shipping_template') or 'Migrated Template') or 'Migrated Template'
     if not product_list:
         print("Error: No products in payload", file=sys.stderr)
         sys.exit(1)
@@ -442,8 +479,10 @@ def populate_amazon_template(xlsm_path, json_path):
                 continue
 
             product_type = 'BED_LINEN_SET' if is_bedsheet else 'SALWAR_SUIT_SET'
-            brand_name = xml_safe_str(prod.get('brand') or 'Dhansree') or 'Dhansree'
+            prod_brand = xml_safe_str(prod.get('brand') or 'Dhansree') or 'Dhansree'
+            brand_name = brand_override or prod_brand
             raw_title = xml_safe_str(prod.get('name') or ('Dhansree Cotton Bedsheet Set' if is_bedsheet else 'Dhansree Women Kurta Suit Set'))[:200]
+            model_name_val = xml_safe_str(re.sub(r'^(dhansree|dhanshree)\s+', '', raw_title, flags=re.I))[:80] or xml_safe_str(prod.get('style_code') or raw_title)[:80]
             desc = xml_safe_str(prod.get('description') or raw_title)[:1950]
 
             fallback_bullets = (
@@ -470,6 +509,8 @@ def populate_amazon_template(xlsm_path, json_path):
             material_val = normalize_amz_material(attrs.get('fabric') or attrs.get('material') or 'Cotton', is_bedsheet=is_bedsheet)
             fabric_type_val = normalize_amz_fabric_type(material_val)
             pattern_val = normalize_amz_pattern(attrs.get('craft / print') or attrs.get('pattern') or raw_title, is_bedsheet=is_bedsheet)
+            length_desc_val = normalize_amz_length_desc(attrs, raw_title)
+            design_name_val = normalize_amz_design_name(attrs, raw_title)
             care_val = normalize_amz_care(attrs.get('wash care') or attrs.get('care instructions') or '')
             hsn_code = xml_safe_str(prod.get('hsn') or ('630221' if is_bedsheet else '6211'))
 
@@ -512,7 +553,7 @@ def populate_amazon_template(xlsm_path, json_path):
                 put('item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', title_val[:200])
                 put('brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', brand_name)
                 put('recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value', browse_node)
-                put('manufacturer[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', brand_name)
+                put('manufacturer[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', prod_brand)
                 put('rtip_manufacturer_contact_information#1.value', 'Dhansree, C-197 Murlipura Scheme, Jaipur, Rajasthan - 302039')
                 put('importer_contact_information[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', 'Dhansree, C-197 Murlipura Scheme, Jaipur, Rajasthan - 302039')
                 put('packer_contact_information[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', 'Dhansree, C-197 Murlipura Scheme, Jaipur, Rajasthan - 302039')
@@ -575,14 +616,10 @@ def populate_amazon_template(xlsm_path, json_path):
                 p_cells[find_col('contribution_sku#1.value')] = (parent_sku, False)
                 p_cells[find_col('parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value')] = ('Parent', False)
                 p_cells[find_col('variation_theme#1.name')] = (variation_theme, False)
+                col_mn = find_col('model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value')
+                if col_mn:
+                    p_cells[col_mn] = (model_name_val, False)
                 p_cells[find_col('model_number[marketplace_id=A21TJRUUN4KGV]#1.value')] = (xml_safe_str(prod.get('style_code') or parent_sku)[:40], False)
-                if not is_bedsheet:
-                    col_sz_sys = find_col('apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system')
-                    col_sz_cls = find_col('apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_class')
-                    if col_sz_sys:
-                        p_cells[col_sz_sys] = ('IN', False)
-                    if col_sz_cls:
-                        p_cells[col_sz_cls] = ('Alpha', False)
                 rows_to_write.append(p_cells)
 
             for v_idx, var in enumerate(variants):
@@ -631,10 +668,14 @@ def populate_amazon_template(xlsm_path, json_path):
                     c_put('child_parent_sku_relationship[marketplace_id=A21TJRUUN4KGV]#1.parent_sku', parent_sku)
                     c_put('variation_theme#1.name', variation_theme)
 
+                part_or_model = xml_safe_str(var.get('style_code') or sku)[:40]
                 c_put('amzn1.volt.ca.product_id_type', 'GTIN Exempt')
-                c_put('model_number[marketplace_id=A21TJRUUN4KGV]#1.value', xml_safe_str(var.get('style_code') or sku)[:40])
+                c_put('model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', model_name_val)
+                c_put('model_number[marketplace_id=A21TJRUUN4KGV]#1.value', part_or_model)
+                c_put('part_number[marketplace_id=A21TJRUUN4KGV]#1.value', part_or_model)
                 c_put('condition_type[marketplace_id=A21TJRUUN4KGV]#1.value', 'New')
                 c_put('product_tax_code#1.value', tax_code)
+                c_put('merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value', shipping_template)
                 c_put('fulfillment_availability#1.fulfillment_channel_code', 'Fulfillment by Merchant (Default)')
                 c_put('fulfillment_availability#1.quantity', stock, as_num=True)
                 c_put('fulfillment_availability#1.lead_time_to_ship_max_days', 2, as_num=True)
@@ -656,6 +697,12 @@ def populate_amazon_template(xlsm_path, json_path):
                     w_cm, l_cm = resolve_bedsheet_cm(attrs, amz_size, prod.get('dimensions', ''), raw_title)
                     c_put('color[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', amz_color)
                     c_put('size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', amz_size)
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value', l_cm, as_num=True)
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit', 'Centimetres')
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.width.value', w_cm, as_num=True)
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.width.unit', 'Centimetres')
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.height.value', 2, as_num=True)
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.height.unit', 'Centimetres')
                     c_put('flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value', l_cm, as_num=True)
                     c_put('flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit', 'Centimeters')
                     c_put('flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.width.value', w_cm, as_num=True)
@@ -667,9 +714,18 @@ def populate_amazon_template(xlsm_path, json_path):
                 else:
                     c_put('color[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.standardized_values#1', amz_color_map)
                     c_put('color[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', amz_color_val)
-                    c_put('apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system', 'IN')
-                    c_put('apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_class', 'Alpha')
+                    if amz_size_val not in ('Free Size', 'One Size'):
+                        c_put('apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system', 'IN')
+                        c_put('apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_class', 'Alpha')
                     c_put('apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size', amz_size_val)
+                    c_put('item_length_description[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', length_desc_val)
+                    c_put('design_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', design_name_val)
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value', 30, as_num=True)
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit', 'Centimetres')
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.width.value', 25, as_num=True)
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.width.unit', 'Centimetres')
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.height.value', 3, as_num=True)
+                    c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.height.unit', 'Centimetres')
 
                 rows_to_write.append(c_cells)
 

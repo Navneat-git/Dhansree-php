@@ -727,6 +727,8 @@ class AdminMarketplaceWebController extends Controller
     {
         $request->validate([
             'template_kind' => 'required|in:salwar_suit,bedsheet',
+            'brand_mode' => 'nullable|in:generic,dhansree',
+            'shipping_template' => 'nullable|string|max:100',
             'product_id' => 'nullable|integer|exists:products,id',
             'product_ids' => 'nullable',
             'template_file' => 'nullable|file|max:30720',
@@ -907,8 +909,13 @@ class AdminMarketplaceWebController extends Controller
             return back()->with('error', 'None of the selected products have active variants.');
         }
 
+        $brandMode = strtolower((string) $request->input('brand_mode', 'dhansree'));
+        $shippingTemplate = trim((string) ($request->input('shipping_template') ?: 'Migrated Template'));
+
         $payload = [
             'template_kind' => $kind,
+            'brand_override' => $brandMode === 'generic' ? 'Generic' : '',
+            'shipping_template' => $shippingTemplate,
             'products' => $productsPayload,
         ];
 
