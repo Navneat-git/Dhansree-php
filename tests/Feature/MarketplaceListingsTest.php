@@ -203,7 +203,7 @@ class MarketplaceListingsTest extends TestCase
             'brand' => 'Dhansree',
             'hsn_code' => '6304',
             'status' => \App\Enums\ProductStatus::ACTIVE,
-            'description' => '<p>Authentic century-old block print cotton bedsheet.</p>',
+            'description' => '<p>Authentic century-old block print cotton bedsheet with nature-inspired motif.</p>',
             'published_at' => now(),
         ]);
         $optSize = \App\Models\ProductOption::create(['product_id' => $pMultiSize->id, 'name' => 'Size', 'position' => 0]);
@@ -293,6 +293,8 @@ class MarketplaceListingsTest extends TestCase
             // Error & Warning keywords sanitized
             $this->assertStringNotContainsStringIgnoringCase('century', (string) $rows[0]['desc']);
             $this->assertStringContainsString('heritage', (string) $rows[0]['desc']);
+            $this->assertStringNotContainsStringIgnoringCase('nature', (string) $rows[0]['desc']);
+            $this->assertStringContainsString('botanical-inspired', (string) $rows[0]['desc']);
             $this->assertStringNotContainsStringIgnoringCase('gajraj', (string) $rows[2]['name']);
             $this->assertStringNotContainsStringIgnoringCase('gajraj', (string) $rows[2]['desc']);
             $this->assertStringContainsString('Royal Elephant', (string) $rows[2]['name']);
