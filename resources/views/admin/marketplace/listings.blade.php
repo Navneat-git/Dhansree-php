@@ -6,9 +6,11 @@
 @php
     $isMeeshoBedsheetDefault = str_contains(strtolower($selectedTemplate?->name ?? ''), 'bedsheet');
     $isFlipkartSelected = str_contains(strtolower($selectedTemplate?->platform ?? ''), 'flipkart') || str_contains(strtolower($selectedTemplate?->name ?? ''), 'flipkart');
+    $isAmazonSelected = str_contains(strtolower($selectedTemplate?->platform ?? ''), 'amazon') || str_contains(strtolower($selectedTemplate?->name ?? ''), 'amazon');
     $defaultFlipkartKind = $products->contains(fn ($p) => !str_contains(strtolower(($p->category?->slug ?? '') . ' ' . ($p->category?->name ?? '') . ' ' . $p->name), 'bedsheet'))
         ? 'kurti'
         : 'bedsheet';
+    $defaultAmazonKind = $defaultFlipkartKind === 'bedsheet' ? 'bedsheet' : 'salwar_suit';
 @endphp
 <div class="max-w-7xl mx-auto space-y-6" x-data="{
     copied: false,
@@ -16,6 +18,7 @@
     productSearch: '',
     fileName: '',
     meeshoFileName: '',
+    amazonFileName: '',
     flipkartKind: {{ \Illuminate\Support\Js::from($defaultFlipkartKind) }},
     flipkartCategoryId: '',
     flipkartSyncFilter: 'all',
@@ -23,6 +26,8 @@
     meeshoKind: {{ \Illuminate\Support\Js::from($isMeeshoBedsheetDefault ? 'bedsheet' : 'kurti') }},
     meeshoCategoryId: '',
     meeshoReturnDiscount: {{ $isMeeshoBedsheetDefault ? 16 : 36 }},
+    amazonKind: {{ \Illuminate\Support\Js::from($defaultAmazonKind) }},
+    amazonCategoryId: '',
     isSubmitting: false,
     downloadDone: false,
     products: {{ \Illuminate\Support\Js::from($products->map(function ($p) {
@@ -46,7 +51,7 @@
         ];
     })) }},
     init() {
-        const list = {{ $isFlipkartSelected ? 'this.filteredFlipkartProducts' : 'this.filteredMeeshoProducts' }};
+        const list = {{ $isFlipkartSelected ? 'this.filteredFlipkartProducts' : ($isAmazonSelected ? 'this.filteredAmazonProducts' : 'this.filteredMeeshoProducts') }};
         const fallback = list.length > 0 ? list : this.products;
         if (fallback.length > 0) {
             this.selectedProductIds = [String(fallback[0].id)];
@@ -78,6 +83,13 @@
         const allowed = new Set(this.products.filter(p => Boolean(p.is_bedsheet) === wantBedsheet).map(p => String(p.id)));
         this.selectedProductIds = this.selectedProductIds.filter(id => allowed.has(String(id)));
     },
+    setAmazonKind(kind) {
+        this.amazonKind = kind;
+        this.amazonCategoryId = '';
+        const wantBedsheet = kind === 'bedsheet';
+        const allowed = new Set(this.products.filter(p => Boolean(p.is_bedsheet) === wantBedsheet).map(p => String(p.id)));
+        this.selectedProductIds = this.selectedProductIds.filter(id => allowed.has(String(id)));
+    },
     selectByType(kind) {
         const wantBedsheet = kind === 'bedsheet';
         this.meeshoKind = wantBedsheet ? 'bedsheet' : 'kurti';
@@ -94,12 +106,16 @@
         this.selectedProductIds = [];
     },
     selectAllFiltered(scope = 'all') {
-        const list = scope === 'flipkart' ? this.filteredFlipkartProducts : (scope === 'meesho' ? this.filteredMeeshoProducts : this.filteredProducts);
+        const list = scope === 'flipkart'
+            ? this.filteredFlipkartProducts
+            : (scope === 'meesho' ? this.filteredMeeshoProducts : (scope === 'amazon' ? this.filteredAmazonProducts : this.filteredProducts));
         const ids = list.map(p => String(p.id));
         this.selectedProductIds = Array.from(new Set([...this.selectedProductIds.map(String), ...ids]));
     },
     deselectAllFiltered(scope = 'all') {
-        const list = scope === 'flipkart' ? this.filteredFlipkartProducts : (scope === 'meesho' ? this.filteredMeeshoProducts : this.filteredProducts);
+        const list = scope === 'flipkart'
+            ? this.filteredFlipkartProducts
+            : (scope === 'meesho' ? this.filteredMeeshoProducts : (scope === 'amazon' ? this.filteredAmazonProducts : this.filteredProducts));
         const filterIds = new Set(list.map(p => String(p.id)));
         this.selectedProductIds = this.selectedProductIds.filter(id => !filterIds.has(String(id)));
     },
@@ -121,6 +137,9 @@
     },
     get meeshoSubcategories() {
         return this.subcategoriesForKind(this.meeshoKind);
+    },
+    get amazonSubcategories() {
+        return this.subcategoriesForKind(this.amazonKind);
     },
     matchesSearch(p) {
         if (!this.productSearch.trim()) return true;
@@ -159,6 +178,14 @@
             return this.matchesSearch(p);
         });
     },
+    get filteredAmazonProducts() {
+        const wantBedsheet = this.amazonKind === 'bedsheet';
+        return this.products.filter(p => {
+            if (Boolean(p.is_bedsheet) !== wantBedsheet) return false;
+            if (this.amazonCategoryId && String(p.category_id) !== String(this.amazonCategoryId)) return false;
+            return this.matchesSearch(p);
+        });
+    },
     get selectedProductsList() {
         return this.products.filter(p => this.isSelected(p.id));
     },
@@ -178,8 +205,15 @@
         this.meeshoFileName = f ? f.name : '';
         this.downloadDone = false;
     },
+    onAmazonFileChange(e) {
+        const f = e.target.files[0];
+        this.amazonFileName = f ? f.name : '';
+        this.downloadDone = false;
+    },
     scrollToTemplate() {
-        const el = document.getElementById('flipkart-template-card') || document.getElementById('meesho-template-card');
+        const el = document.getElementById('flipkart-template-card')
+            || document.getElementById('meesho-template-card')
+            || document.getElementById('amazon-template-card');
         if (el) {
             el.scrollIntoView({ behavior: 'smooth' });
         }
@@ -246,6 +280,17 @@
                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-fuchsia-700 hover:bg-fuchsia-800 text-white text-xs font-semibold shadow-xs transition-all">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                     <span>Blank Bedsheet Template (.xlsx)</span>
+                </a>
+            @elseif($selectedTemplate?->platform === 'AMAZON')
+                <a href="{{ route('admin.marketplace.amazon-template', ['type' => 'salwar_suit']) }}"
+                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition-all">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    <span>Blank Salwar Suit Template (.xlsm)</span>
+                </a>
+                <a href="{{ route('admin.marketplace.amazon-template', ['type' => 'bedsheet']) }}"
+                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold shadow-xs transition-all">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    <span>Blank Bedsheet Template (.xlsm)</span>
                 </a>
             @endif
 
@@ -935,6 +980,218 @@
             </form>
 
         </div>
+    @elseif($selectedTemplate?->platform === 'AMAZON')
+        <div id="amazon-template-card" class="rounded-2xl border-2 border-amber-200 bg-gradient-to-br from-amber-50/70 via-white to-orange-50/40 p-5 shadow-xs space-y-5">
+
+            <!-- Header -->
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-amber-100 pb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center font-black text-base shadow-sm shrink-0">
+                        AZ
+                    </div>
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                            <span>Amazon Seller Central Bulk Catalog Auto-Populate</span>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                Official .xlsm (SALWAR_SUIT_SET &amp; BED_LINEN_SET)
+                            </span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            Generate Amazon India bulk upload files (.xlsm) for <strong>Women Suits &amp; Kurtis (SALWAR_SUIT_SET)</strong> and <strong>Bedsheets (BED_LINEN_SET)</strong> with Parent/Child variation rows, exact Browse Nodes, Valid Values dropdowns, GST Tax Codes &amp; HTTPS JPEG image URLs.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 text-[11px] font-semibold text-amber-800 bg-amber-100/70 px-3 py-1.5 rounded-lg shrink-0">
+                    <span>Amazon Valid Values Matched</span>
+                </div>
+            </div>
+
+            <!-- Form -->
+            <form method="POST" action="{{ route('admin.marketplace.amazon-populate') }}" enctype="multipart/form-data"
+                  @submit="isSubmitting = true; setTimeout(() => { isSubmitting = false; downloadDone = true; }, 4500)">
+                @csrf
+                <input type="hidden" name="template_kind" :value="amazonKind">
+                <template x-for="pid in selectedProductIds" :key="pid">
+                    <input type="hidden" name="product_ids[]" :value="pid">
+                </template>
+                <input type="hidden" name="product_id" :value="selectedProductIds[0] || ''">
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+                    <!-- Left: Inputs (7 cols) -->
+                    <div class="lg:col-span-7 space-y-4">
+                        <!-- Step 1: Select Amazon Category Template -->
+                        <div>
+                            <label class="block text-xs font-bold text-slate-800 mb-1.5">
+                                Step 1: Select Amazon Product Type <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <button type="button"
+                                        @click="setAmazonKind('salwar_suit')"
+                                        :class="amazonKind === 'salwar_suit' ? 'border-amber-600 bg-amber-50 text-amber-950 ring-2 ring-amber-200' : 'border-slate-200 bg-white text-slate-700 hover:border-amber-300'"
+                                        class="text-left p-3 rounded-xl border transition-all">
+                                    <div class="text-xs font-bold">Women Suits &amp; Kurtis</div>
+                                    <div class="text-[10px] text-slate-500 mt-0.5">SALWAR_SUIT_SET &bull; Parent/Child Size &bull; Node 3723380031</div>
+                                </button>
+                                <button type="button"
+                                        @click="setAmazonKind('bedsheet')"
+                                        :class="amazonKind === 'bedsheet' ? 'border-amber-600 bg-amber-50 text-amber-950 ring-2 ring-amber-200' : 'border-slate-200 bg-white text-slate-700 hover:border-amber-300'"
+                                        class="text-left p-3 rounded-xl border transition-all">
+                                    <div class="text-xs font-bold">Bedsheets</div>
+                                    <div class="text-[10px] text-slate-500 mt-0.5">BED_LINEN_SET &bull; Dimensions &amp; Compliance &bull; Node 1380448031</div>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Step 2: Select Products -->
+                        <div class="space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <label class="block text-xs font-bold text-slate-800">
+                                    Step 2: Select Active Product(s) <span class="text-rose-500">*</span>
+                                    <span class="ml-1 text-[11px] font-semibold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-full"
+                                          x-text="selectedProductIds.length + ' selected &bull; ' + filteredAmazonProducts.length + ' in category'"></span>
+                                </label>
+                                <div class="flex flex-wrap items-center gap-2 text-xs">
+                                    <button type="button" @click="selectAllFiltered('amazon')" class="text-amber-700 hover:text-amber-900 font-semibold hover:underline text-[11px]">
+                                        Select All
+                                    </button>
+                                    <span class="text-slate-300">&bull;</span>
+                                    <button type="button" @click="deselectAllFiltered('amazon')" class="text-slate-500 hover:text-slate-800 font-semibold hover:underline text-[11px]">
+                                        Clear
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-col sm:flex-row gap-2">
+                                <div class="relative flex-1">
+                                    <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                                    <input type="text" x-model="productSearch" placeholder="Filter by product name, SKU or #ID..."
+                                           class="w-full pl-9 pr-8 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 shadow-2xs">
+                                    <button type="button" x-show="productSearch" @click="productSearch = ''" class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold">&times;</button>
+                                </div>
+                                <select x-show="amazonSubcategories.length > 0" x-model="amazonCategoryId"
+                                        class="sm:w-52 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 shadow-2xs">
+                                    <option value="">All Subcategories</option>
+                                    <template x-for="cat in amazonSubcategories" :key="cat.id">
+                                        <option :value="cat.id" x-text="cat.name"></option>
+                                    </template>
+                                </select>
+                            </div>
+
+                            <div class="max-h-56 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 bg-white shadow-2xs">
+                                <template x-for="prod in filteredAmazonProducts" :key="prod.id">
+                                    <label class="flex items-center gap-3 p-2.5 hover:bg-amber-50/50 cursor-pointer transition-colors"
+                                           :class="isSelected(prod.id) ? 'bg-amber-50/70 border-l-4 border-l-amber-600 pl-2' : ''">
+                                        <input type="checkbox"
+                                               :value="prod.id"
+                                               :checked="isSelected(prod.id)"
+                                               @change="toggleProduct(prod.id)"
+                                               class="rounded border-slate-300 text-amber-600 focus:ring-amber-500 w-4 h-4 cursor-pointer">
+                                        <img :src="prod.image" :alt="prod.name"
+                                             class="w-9 h-9 object-cover rounded-md border border-slate-200 shrink-0 bg-slate-50">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center gap-1.5">
+                                                <span class="text-[10px] font-mono font-bold text-slate-400" x-text="'#' + prod.id"></span>
+                                                <span class="text-xs font-bold text-slate-800 truncate" x-text="prod.name"></span>
+                                            </div>
+                                            <div class="flex items-center gap-2 text-[10px] text-slate-500 mt-0.5">
+                                                <span class="font-mono" x-text="prod.sku"></span>
+                                                <span>&bull;</span>
+                                                <span class="font-bold text-emerald-700" x-text="prod.price"></span>
+                                                <span class="text-slate-300">&bull;</span>
+                                                <span class="truncate text-slate-500" x-text="prod.category_name"></span>
+                                            </div>
+                                        </div>
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 shrink-0"
+                                              x-text="prod.variants_count + ' variants'"></span>
+                                    </label>
+                                </template>
+                                <div x-show="filteredAmazonProducts.length === 0" class="p-6 text-center text-xs text-slate-400">
+                                    No active <span x-text="amazonKind === 'bedsheet' ? 'Bedsheets' : 'Women Suits & Kurtis'"></span> products found<span x-show="productSearch"> matching "<span x-text="productSearch"></span>"</span>.
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Step 3: Optional Template Override -->
+                        <div>
+                            <label class="block text-xs font-bold text-slate-800 mb-1">
+                                Optional: Upload Custom Blank Amazon .xlsm
+                            </label>
+                            <div class="relative border border-dashed border-amber-300 hover:border-amber-500 rounded-lg bg-white px-3 py-2 text-center cursor-pointer">
+                                <input type="file" name="template_file" accept=".xlsm,.xlsx"
+                                       @change="onAmazonFileChange($event)"
+                                       class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+                                <div class="text-[11px] font-semibold text-slate-700 truncate pointer-events-none">
+                                    <span x-show="!amazonFileName" class="text-amber-700">Use built-in official .xlsm (or drop fresh template from Seller Central)</span>
+                                    <span x-show="amazonFileName" class="text-emerald-700 font-bold" x-text="amazonFileName"></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Submit Button -->
+                        <div class="pt-1">
+                            <button type="submit" :disabled="isSubmitting || selectedProductIds.length === 0"
+                                    class="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all disabled:opacity-60 disabled:cursor-not-allowed">
+                                <template x-if="!isSubmitting">
+                                    <span class="inline-flex items-center gap-2">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                                        <span x-show="selectedProductIds.length > 0">
+                                            Auto-Fill &amp; Download Amazon Excel (.xlsm) (<span x-text="selectedProductIds.length"></span> Products &bull; <span x-text="totalSelectedVariants"></span> Variants)
+                                        </span>
+                                        <span x-show="selectedProductIds.length === 0">
+                                            Select Products Above to Download (.xlsm)
+                                        </span>
+                                    </span>
+                                </template>
+                                <template x-if="isSubmitting">
+                                    <span class="inline-flex items-center gap-2">
+                                        <svg class="animate-spin w-4 h-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                        <span>Populating Official Amazon .xlsm...</span>
+                                    </span>
+                                </template>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Right: Summary Card (5 cols) -->
+                    <div class="lg:col-span-5 bg-white rounded-xl border border-amber-100 p-4 shadow-2xs space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                Amazon Feed Preview &amp; QC Checklist
+                            </div>
+                            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800"
+                                  x-text="selectedProductIds.length + ' Product(s) &bull; ' + totalSelectedVariants + ' Variants'"></span>
+                        </div>
+
+                        <div x-show="selectedProductIds.length > 0" class="rounded-lg bg-slate-50 p-3 text-[11px] text-slate-700 space-y-1.5 border border-slate-200/70">
+                            <div class="font-bold text-slate-900">Automatically Validated Against Amazon India Rules:</div>
+                            <div>&bull; <strong>Parent/Child Variations:</strong> Auto-grouped multi-size SKUs (<span x-text="amazonKind === 'bedsheet' ? 'COLOR/SIZE' : 'SIZE/COLOR'"></span>)</div>
+                            <div>&bull; <strong>Browse Node &amp; GTIN:</strong> Set to <code class="bg-slate-200/70 px-1 rounded" x-text="amazonKind === 'bedsheet' ? '1380448031' : '3723380031'"></code> &amp; <code>GTIN Exempt</code></div>
+                            <div>&bull; <strong>GST Tax &amp; Fulfillment:</strong> <code>A_GEN_REDUCED</code> (5%) / HSN &amp; <code>Fulfillment by Merchant (Default)</code></div>
+                            <div>&bull; <strong>Dimensions &amp; Images:</strong> Units matched (<code>Centimeters</code>, <code>Grams</code>) + HTTPS JPEG URLs</div>
+                        </div>
+
+                        <div x-show="selectedProductIds.length > 0" class="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                            <template x-for="prod in selectedProductsList" :key="prod.id">
+                                <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-amber-50/40 border border-amber-100">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <img :src="prod.image" class="w-8 h-8 rounded object-cover border border-slate-200 shrink-0">
+                                        <div class="min-w-0">
+                                            <div class="text-xs font-bold text-slate-800 truncate" x-text="prod.name"></div>
+                                            <div class="text-[10px] text-slate-500 font-mono" x-text="prod.sku + ' • ' + prod.price"></div>
+                                        </div>
+                                    </div>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-white text-amber-800 border border-amber-200 shrink-0" x-text="prod.variants_count + 'v'"></span>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+
+                </div>
+            </form>
+
+        </div>
     @endif
 
     <!-- Stats & Filter Bar -->
@@ -1013,6 +1270,12 @@
                         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-pink-700 hover:bg-pink-50 text-xs font-bold shadow-xs transition-colors">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
                     <span>Generate Meesho Bulk Excel (.xlsx)</span>
+                </button>
+            @elseif($selectedTemplate?->platform === 'AMAZON')
+                <button type="button" @click="scrollToTemplate()"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-amber-800 hover:bg-amber-50 text-xs font-bold shadow-xs transition-colors">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
+                    <span>Generate Amazon Bulk Excel (.xlsm)</span>
                 </button>
             @endif
             <button type="button" @click="deselectAll()"

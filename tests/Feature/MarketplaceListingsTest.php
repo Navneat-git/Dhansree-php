@@ -663,4 +663,223 @@ class MarketplaceListingsTest extends TestCase
             $existingProduct->delete();
         }
     }
+
+    public function test_amazon_xlsm_blank_download_and_populate_work_for_suits_and_bedsheets(): void
+    {
+        $amazonTemplate = \App\Models\MarketplaceTemplate::firstOrCreate(
+            ['platform' => 'AMAZON'],
+            ['name' => 'Amazon India', 'description' => 'Amazon Seller Central Bulk Template', 'is_active' => true]
+        );
+
+        // 1. Amazon UI renders card & blank download buttons
+        $uiRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.marketplace.listings', ['template' => $amazonTemplate->id]));
+        $uiRes->assertStatus(200);
+        $uiRes->assertSee('Amazon Seller Central Bulk Catalog Auto-Populate');
+        $uiRes->assertSee(route('admin.marketplace.amazon-populate'), false);
+
+        // 2. Blank .xlsm template downloads work for both salwar_suit & bedsheet
+        $blankSuit = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.marketplace.amazon-template', ['type' => 'salwar_suit']));
+        $blankSuit->assertStatus(200);
+        $this->assertStringContainsString('.xlsm', (string) $blankSuit->headers->get('content-disposition'));
+
+        $blankBed = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.marketplace.amazon-template', ['type' => 'bedsheet']));
+        $blankBed->assertStatus(200);
+        $this->assertStringContainsString('.xlsm', (string) $blankBed->headers->get('content-disposition'));
+
+        $uid = uniqid();
+        $suitCat = \App\Models\Category::create(['name' => 'AMZ Suits ' . $uid, 'slug' => 'amz-suits-' . $uid, 'is_visible' => true]);
+        $bedCat = \App\Models\Category::create(['name' => 'AMZ Bedsheets ' . $uid, 'slug' => 'amz-bedsheets-' . $uid, 'is_visible' => true]);
+
+        $suitProduct = \App\Models\Product::create([
+            'category_id' => $suitCat->id,
+            'name' => 'Dhansree Pink Pure Cotton Printed Kurta Pant Set with Dupatta ' . $uid,
+            'slug' => 'amz-suit-' . $uid,
+            'brand' => 'Dhansree',
+            'hsn_code' => '62041200',
+            'status' => \App\Enums\ProductStatus::ACTIVE,
+            'gst_rate_bps' => 500,
+            'published_at' => now(),
+        ]);
+        $suitSizeOpt = \App\Models\ProductOption::create(['product_id' => $suitProduct->id, 'name' => 'Size', 'position' => 0]);
+        $suitM = \App\Models\ProductOptionValue::create(['option_id' => $suitSizeOpt->id, 'value' => 'M', 'position' => 0]);
+        $suitL = \App\Models\ProductOptionValue::create(['option_id' => $suitSizeOpt->id, 'value' => 'L', 'position' => 1]);
+        $suitVarM = \App\Models\ProductVariant::create([
+            'product_id' => $suitProduct->id,
+            'sku' => 'AMZ-SUIT-' . $uid . '-M',
+            'price_paise' => 129900,
+            'mrp_paise' => 219900,
+            'option_signature' => 'M',
+            'weight_grams' => 450,
+            'position' => 0,
+        ]);
+        $suitVarL = \App\Models\ProductVariant::create([
+            'product_id' => $suitProduct->id,
+            'sku' => 'AMZ-SUIT-' . $uid . '-L',
+            'price_paise' => 129900,
+            'mrp_paise' => 219900,
+            'option_signature' => 'L',
+            'weight_grams' => 450,
+            'position' => 1,
+        ]);
+        $suitVarM->optionValues()->attach($suitM->id, ['option_id' => $suitSizeOpt->id]);
+        $suitVarL->optionValues()->attach($suitL->id, ['option_id' => $suitSizeOpt->id]);
+        \App\Models\ProductAttribute::insert([
+            ['product_id' => $suitProduct->id, 'label' => 'Fabric', 'value' => 'Cotton', 'position' => 0],
+            ['product_id' => $suitProduct->id, 'label' => 'Color', 'value' => 'Pink', 'position' => 1],
+        ]);
+        \App\Models\ProductImage::create([
+            'product_id' => $suitProduct->id,
+            'storage_key' => 'products/amz-suit-' . $uid . '.webp',
+            'alt_text' => 'Suit image',
+            'width' => 1200,
+            'height' => 1500,
+            'byte_size' => 102400,
+            'position' => 0,
+        ]);
+
+        $bedProduct = \App\Models\Product::create([
+            'category_id' => $bedCat->id,
+            'name' => 'Dhansree Jaipur Block Print Cotton Bedsheet with 2 Pillow Covers ' . $uid,
+            'slug' => 'amz-bed-' . $uid,
+            'brand' => 'Dhansree',
+            'hsn_code' => '63041910',
+            'status' => \App\Enums\ProductStatus::ACTIVE,
+            'gst_rate_bps' => 500,
+            'published_at' => now(),
+        ]);
+        $bedSizeOpt = \App\Models\ProductOption::create(['product_id' => $bedProduct->id, 'name' => 'Size', 'position' => 0]);
+        $bedDbl = \App\Models\ProductOptionValue::create(['option_id' => $bedSizeOpt->id, 'value' => 'Double', 'position' => 0]);
+        $bedSk = \App\Models\ProductOptionValue::create(['option_id' => $bedSizeOpt->id, 'value' => 'Super King', 'position' => 1]);
+        $bedVarDbl = \App\Models\ProductVariant::create([
+            'product_id' => $bedProduct->id,
+            'sku' => 'AMZ-BED-' . $uid . '-DBL',
+            'price_paise' => 89900,
+            'mrp_paise' => 159900,
+            'option_signature' => 'Double',
+            'weight_grams' => 850,
+            'position' => 0,
+        ]);
+        $bedVarSk = \App\Models\ProductVariant::create([
+            'product_id' => $bedProduct->id,
+            'sku' => 'AMZ-BED-' . $uid . '-SK',
+            'price_paise' => 119900,
+            'mrp_paise' => 199900,
+            'option_signature' => 'Super King',
+            'weight_grams' => 1100,
+            'position' => 1,
+        ]);
+        $bedVarDbl->optionValues()->attach($bedDbl->id, ['option_id' => $bedSizeOpt->id]);
+        $bedVarSk->optionValues()->attach($bedSk->id, ['option_id' => $bedSizeOpt->id]);
+        \App\Models\ProductAttribute::insert([
+            ['product_id' => $bedProduct->id, 'label' => 'Fabric', 'value' => 'Cotton', 'position' => 0],
+            ['product_id' => $bedProduct->id, 'label' => 'Color', 'value' => 'Blue', 'position' => 1],
+            ['product_id' => $bedProduct->id, 'label' => 'Dimensions (Inches)', 'value' => '90 x 108', 'position' => 2],
+            ['product_id' => $bedProduct->id, 'label' => 'Thread Count', 'value' => '144', 'position' => 3],
+        ]);
+        \App\Models\ProductImage::create([
+            'product_id' => $bedProduct->id,
+            'storage_key' => 'products/amz-bed-' . $uid . '.webp',
+            'alt_text' => 'Bedsheet image',
+            'width' => 1200,
+            'height' => 1200,
+            'byte_size' => 102400,
+            'position' => 0,
+        ]);
+
+        $draftBed = \App\Models\Product::create([
+            'category_id' => $bedCat->id,
+            'name' => 'Draft Bedsheet ' . $uid,
+            'slug' => 'amz-draft-' . $uid,
+            'status' => \App\Enums\ProductStatus::DRAFT,
+        ]);
+
+        try {
+            // 3. Populate Salwar Suit .xlsm
+            $suitRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->post(route('admin.marketplace.amazon-populate'), [
+                    'template_kind' => 'salwar_suit',
+                    'product_ids' => [$suitProduct->id],
+                ]);
+            $suitRes->assertStatus(200);
+            $suitPath = $suitRes->getFile()->getPathname();
+
+            $suitRows = json_decode((string) shell_exec('python3 -c ' . escapeshellarg(
+                'import json, openpyxl; wb=openpyxl.load_workbook(' . json_encode($suitPath, JSON_UNESCAPED_SLASHES) . '); ws=wb["Template"]; ' .
+                'keys={ws.cell(5, c).value: c for c in range(1, ws.max_column+1) if ws.cell(5, c).value}; ' .
+                'cols=["contribution_sku#1.value","product_type#1.value","::record_action","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","child_parent_sku_relationship[marketplace_id=A21TJRUUN4KGV]#1.parent_sku","variation_theme#1.name","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","amzn1.volt.ca.product_id_type","product_tax_code#1.value","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size","main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location"]; ' .
+                'out={"dvs": len(ws.data_validations.dataValidation), "row1": str(ws.cell(1,1).value)[:30], "rows": [{k: ws.cell(r, keys[k]).value for k in cols if k in keys} for r in range(7, ws.max_row+1)]}; ' .
+                'print(json.dumps(out))'
+            )), true);
+
+            $this->assertIsArray($suitRows);
+            $this->assertSame(656, $suitRows['dvs']);
+            $this->assertStringStartsWith('settings=', $suitRows['row1']);
+            $this->assertCount(3, $suitRows['rows']); // Parent + 2 Children
+            $this->assertSame('Parent', $suitRows['rows'][0]['parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value']);
+            $this->assertSame('SALWAR_SUIT_SET', $suitRows['rows'][0]['product_type#1.value']);
+            $this->assertSame('Child', $suitRows['rows'][1]['parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value']);
+            $this->assertSame('M (m)', $suitRows['rows'][1]['apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size']);
+            $this->assertSame('L (l)', $suitRows['rows'][2]['apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size']);
+            $this->assertSame('A_GEN_REDUCED', $suitRows['rows'][1]['product_tax_code#1.value']);
+            $this->assertSame('GTIN Exempt', $suitRows['rows'][1]['amzn1.volt.ca.product_id_type']);
+            $this->assertStringContainsString('(3723380031)', $suitRows['rows'][1]['recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value']);
+            $this->assertStringEndsWith('.jpeg', $suitRows['rows'][1]['main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location']);
+
+            // 4. Populate Bedsheet .xlsm
+            $bedRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->post(route('admin.marketplace.amazon-populate'), [
+                    'template_kind' => 'bedsheet',
+                    'product_ids' => [$bedProduct->id],
+                ]);
+            $bedRes->assertStatus(200);
+            $bedPath = $bedRes->getFile()->getPathname();
+
+            $bedRows = json_decode((string) shell_exec('python3 -c ' . escapeshellarg(
+                'import json, openpyxl; wb=openpyxl.load_workbook(' . json_encode($bedPath, JSON_UNESCAPED_SLASHES) . '); ws=wb["Template"]; ' .
+                'keys={ws.cell(5, c).value: c for c in range(1, ws.max_column+1) if ws.cell(5, c).value}; ' .
+                'cols=["contribution_sku#1.value","product_type#1.value","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","compliance_bed_linen_set_components[marketplace_id=A21TJRUUN4KGV]#1.value","flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit"]; ' .
+                'out={"dvs": len(ws.data_validations.dataValidation), "rows": [{k: ws.cell(r, keys[k]).value for k in cols if k in keys} for r in range(7, ws.max_row+1)]}; ' .
+                'print(json.dumps(out))'
+            )), true);
+
+            $this->assertIsArray($bedRows);
+            $this->assertSame(550, $bedRows['dvs']);
+            $this->assertCount(3, $bedRows['rows']); // Parent + Double + Super King
+            $this->assertSame('BED_LINEN_SET', $bedRows['rows'][0]['product_type#1.value']);
+            $this->assertSame('Double', $bedRows['rows'][1]['size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
+            $this->assertSame('Super King', $bedRows['rows'][2]['size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
+            $this->assertSame('Centimeters', $bedRows['rows'][1]['flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit']);
+            $this->assertSame('Bed Sheet and Pillow Case', $bedRows['rows'][1]['compliance_bed_linen_set_components[marketplace_id=A21TJRUUN4KGV]#1.value']);
+            $this->assertStringContainsString('(1380448031)', $bedRows['rows'][1]['recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value']);
+
+            // 5. Rejects DRAFT-only product selection
+            $draftRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->post(route('admin.marketplace.amazon-populate'), [
+                    'template_kind' => 'bedsheet',
+                    'product_ids' => [$draftBed->id],
+                ]);
+            $draftRes->assertRedirect();
+            $draftRes->assertSessionHas('error');
+        } finally {
+            foreach ([$suitVarM, $suitVarL, $bedVarDbl, $bedVarSk] as $v) {
+                $v->optionValues()->detach();
+                $v->delete();
+            }
+            foreach ([$suitProduct, $bedProduct] as $p) {
+                $p->options()->each(function ($o) {
+                    $o->values()->delete();
+                    $o->delete();
+                });
+                $p->images()->delete();
+                $p->productAttributes()->delete();
+                $p->delete();
+            }
+            $draftBed->delete();
+            $suitCat->delete();
+            $bedCat->delete();
+        }
+    }
 }

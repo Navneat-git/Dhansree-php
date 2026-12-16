@@ -704,6 +704,226 @@ class AdminMarketplaceWebController extends Controller
     }
 
     /**
+     * Download blank official Amazon Seller Central bulk listing template (.xlsm).
+     */
+    public function downloadAmazonTemplate(Request $request): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    {
+        $kind = strtolower((string) $request->input('type', 'salwar_suit')) === 'bedsheet' ? 'bedsheet' : 'salwar_suit';
+        [$path, $downloadName] = $this->resolveAmazonTemplateFile($kind);
+
+        if ($path === null || !file_exists($path)) {
+            abort(404, 'Amazon bulk template file not found.');
+        }
+
+        return response()->download($path, $downloadName, [
+            'Content-Type' => 'application/vnd.ms-excel.sheet.macroEnabled.12',
+        ]);
+    }
+
+    /**
+     * Auto-populate and download an official Amazon Seller Central bulk template (.xlsm).
+     */
+    public function populateAmazonTemplate(Request $request)
+    {
+        $request->validate([
+            'template_kind' => 'required|in:salwar_suit,bedsheet',
+            'product_id' => 'nullable|integer|exists:products,id',
+            'product_ids' => 'nullable',
+            'template_file' => 'nullable|file|max:30720',
+        ]);
+
+        $kind = $request->input('template_kind', 'salwar_suit');
+        $productIds = $this->parseProductIds($request);
+        if (empty($productIds)) {
+            return back()->with('error', 'Please select at least one product to generate the Amazon feed.');
+        }
+
+        $products = Product::whereIn('id', $productIds)
+            ->where('status', ProductStatus::ACTIVE)
+            ->with([
+                'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position')->with(['optionValues.option', 'inventoryLevels']),
+                'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues.optionValue']),
+                'category',
+                'productAttributes',
+            ])
+            ->get();
+
+        if ($products->isEmpty()) {
+            return back()->with('error', 'No active products were found for your selection.');
+        }
+
+        $tempDir = storage_path('app/temp');
+        if (!is_dir($tempDir)) {
+            @mkdir($tempDir, 0777, true);
+        }
+
+        $uniquePrefix = 'amazon_' . $kind . '_' . time() . '_' . uniqid();
+        $date = now()->format('Y-m-d');
+        $downloadName = $kind === 'bedsheet'
+            ? "Dhansree-Amazon-Bedsheets-{$date}.xlsm"
+            : "Dhansree-Amazon-Salwar-Suit-Set-{$date}.xlsm";
+
+        if ($request->hasFile('template_file')) {
+            $uploaded = $request->file('template_file');
+            $ext = strtolower($uploaded->getClientOriginalExtension());
+            if (!in_array($ext, ['xlsm', 'xlsx'], true)) {
+                return back()->with('error', 'Amazon bulk templates must be in .xlsm or .xlsx format.');
+            }
+            $downloadName = $uploaded->getClientOriginalName() ?: $downloadName;
+            $tempExcelPath = $tempDir . '/' . $uniquePrefix . '.' . $ext;
+            $uploaded->move($tempDir, basename($tempExcelPath));
+        } else {
+            [$builtInPath] = $this->resolveAmazonTemplateFile($kind);
+            if ($builtInPath === null || !file_exists($builtInPath)) {
+                return back()->with('error', 'Built-in Amazon .xlsm template file is missing on the server.');
+            }
+            $tempExcelPath = $tempDir . '/' . $uniquePrefix . '.xlsm';
+            if (!@copy($builtInPath, $tempExcelPath)) {
+                return back()->with('error', 'Unable to prepare temporary Amazon Excel file.');
+            }
+        }
+
+        $siteUrl = $this->marketplaceSiteUrl();
+        $storeSettings = StoreSettings::current();
+        $sizeSuffixRegex = '/-(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE|KNG|QEN|KING|QUEEN|SINGLE|DOUBLE)$/i';
+        $productsPayload = [];
+
+        foreach ($products as $product) {
+            if ($product->variants->isEmpty()) {
+                continue;
+            }
+
+            $attrs = $this->productAttributeMap($product);
+            $imageUrls = [];
+            foreach ($product->images as $img) {
+                $resolved = MarketplaceListingService::marketplaceImageUrl($img->url, $siteUrl);
+                if ($resolved !== '' && !in_array($resolved, $imageUrls, true)) {
+                    $imageUrls[] = $resolved;
+                }
+            }
+            if (empty($imageUrls)) {
+                $fallback = MarketplaceListingService::marketplaceImageUrl($product->primary_image_url, $siteUrl);
+                if ($fallback !== '') {
+                    $imageUrls[] = $fallback;
+                }
+            }
+
+            $firstSku = $product->variants->first()?->sku;
+            $baseStyleCode = $firstSku
+                ? preg_replace($sizeSuffixRegex, '', $firstSku)
+                : ('DS-' . $product->id);
+
+            $brand = trim((string) ($product->brand ?: 'Dhansree'));
+            if (in_array(strtolower($brand), ['generic', 'dhanshree', 'dhansree trends', 'dhanshree trends'], true)) {
+                $brand = 'Dhansree';
+            }
+
+            $description = $this->plainMarketplaceDescription(
+                $product,
+                $kind === 'bedsheet'
+                    ? "{$product->name} crafted by Dhansree in Jaipur. Soft, breathable everyday cotton comfort for your bedroom."
+                    : "{$product->name} crafted by Dhansree in Jaipur. Comfortable ethnic wear tailored for festive and daily occasions."
+            );
+
+            $rawKeywords = (string) ($attrs['search keywords'] ?? $attrs['keywords'] ?? '');
+            $keywords = array_values(array_filter(array_map(
+                'trim',
+                preg_split('/::|,|\n/', $rawKeywords) ?: []
+            )));
+
+            $rawFeatures = (string) ($attrs['key features'] ?? $attrs['highlights'] ?? '');
+            $keyFeatures = array_values(array_filter(array_map(
+                'trim',
+                preg_split('/::|\n/', $rawFeatures) ?: []
+            )));
+
+            $variantsPayload = [];
+            foreach ($product->variants as $variant) {
+                $rawSize = $variant->size_option ?: $variant->display_option_label ?: ($kind === 'bedsheet' ? 'Double' : 'Free Size');
+                $designName = $this->resolveVariantDesignName($variant);
+                $colorName = $this->resolveVariantColorName($variant) ?: ($attrs['color'] ?? 'Multicolor');
+
+                $rawSku = trim((string) ($variant->sku ?: ('DS-' . $product->id . '-' . $variant->id)));
+                $variantStyleCode = preg_replace($sizeSuffixRegex, '', $rawSku) ?: $baseStyleCode;
+
+                $matchedImages = $product->images->filter(function ($img) use ($variant, $colorName, $designName) {
+                    if ($img->productImageVariants->contains('variant_id', $variant->id)) {
+                        return true;
+                    }
+                    return $img->productImageOptionValues->contains(function ($iov) use ($colorName, $designName) {
+                        $val = (string) ($iov->optionValue?->value ?? '');
+                        return ($colorName !== '' && strcasecmp($val, $colorName) === 0)
+                            || ($designName !== null && $designName !== '' && strcasecmp($val, $designName) === 0);
+                    });
+                })->values();
+                if ($matchedImages->isEmpty()) {
+                    $matchedImages = $product->images;
+                }
+
+                $variantImages = $this->collectVariantImageUrls($product, $matchedImages, $imageUrls, $siteUrl);
+                $sp = $variant->price_rupees > 0 ? $variant->price_rupees : ($kind === 'bedsheet' ? 899.0 : 1299.0);
+                $mrp = $variant->mrp_rupees > $sp ? $variant->mrp_rupees : round($sp * 1.4);
+                $weightGrams = $variant->weight_grams ?: ($kind === 'bedsheet' ? 850 : 350);
+
+                $variantsPayload[] = [
+                    'sku' => $rawSku,
+                    'size' => $rawSize,
+                    'raw_size' => $rawSize,
+                    'color' => $colorName,
+                    'brand_color' => $designName ?: $colorName,
+                    'style_code' => $variantStyleCode,
+                    'price' => (float) $sp,
+                    'mrp' => (float) $mrp,
+                    'stock' => max(1, (int) $variant->stock_on_hand),
+                    'weight_kg' => round($weightGrams / 1000, 3),
+                    'images' => $variantImages,
+                ];
+            }
+
+            $dimensions = trim((string) ($attrs['dimensions (inches)'] ?? $attrs['dimensions'] ?? $attrs['bedsheet size'] ?? ''));
+
+            $productsPayload[] = [
+                'product' => [
+                    'id' => $product->id,
+                    'name' => mb_substr($product->name, 0, 200),
+                    'brand' => $brand,
+                    'color' => $attrs['color'] ?? 'Multicolor',
+                    'style_code' => $baseStyleCode,
+                    'hsn' => $product->hsn_code ?: ($kind === 'bedsheet' ? '63041910' : '62041200'),
+                    'gst_rate_bps' => (int) ($product->gst_rate_bps ?? $storeSettings->default_gst_rate_bps ?? 500),
+                    'dimensions' => $dimensions,
+                    'description' => $description,
+                    'keywords' => $keywords,
+                    'key_features' => $keyFeatures,
+                ],
+                'attributes' => (object) $attrs,
+                'variants' => $variantsPayload,
+                'images' => $imageUrls,
+            ];
+        }
+
+        if (empty($productsPayload)) {
+            @unlink($tempExcelPath);
+            return back()->with('error', 'None of the selected products have active variants.');
+        }
+
+        $payload = [
+            'template_kind' => $kind,
+            'products' => $productsPayload,
+        ];
+
+        $err = $this->runPythonPopulator('populate_amazon_template.py', $tempExcelPath, $payload, $productIds);
+        if ($err !== null) {
+            @unlink($tempExcelPath);
+            return back()->with('error', 'Failed to populate Amazon template: ' . $err);
+        }
+
+        return response()->download($tempExcelPath, $downloadName, [
+            'Content-Type' => 'application/vnd.ms-excel.sheet.macroEnabled.12',
+        ])->deleteFileAfterSend(true);
+    }
+
+    /**
      * Get TSV for clipboard copy.
      */
     public function copyTsv(Request $request): Response
@@ -856,6 +1076,35 @@ class AdminMarketplaceWebController extends Controller
     }
 
     /**
+     * @return array{0: ?string, 1: string}
+     */
+    private function resolveAmazonTemplateFile(string $kind): array
+    {
+        $isBedsheet = $kind === 'bedsheet';
+        $downloadName = $isBedsheet
+            ? 'BED_LINEN_SET.xlsm'
+            : 'BED_LINEN_SET_SALWAR_SUIT_SET.xlsm';
+
+        $candidates = $isBedsheet
+            ? [
+                storage_path('app/marketplace/amazon_bedsheets_template.xlsm'),
+                resource_path('templates/marketplace/amazon_bedsheets_template.xlsm'),
+            ]
+            : [
+                storage_path('app/marketplace/amazon_salwar_suit_template.xlsm'),
+                resource_path('templates/marketplace/amazon_salwar_suit_template.xlsm'),
+            ];
+
+        foreach ($candidates as $candidate) {
+            if (file_exists($candidate)) {
+                return [$candidate, $downloadName];
+            }
+        }
+
+        return [null, $downloadName];
+    }
+
+    /**
      * @return array<string, string>
      */
     private function productAttributeMap(Product $product): array
@@ -970,7 +1219,7 @@ class AdminMarketplaceWebController extends Controller
      */
     private function runPythonPopulator(string $scriptName, string $excelPath, array $payload, array $productIds): ?string
     {
-        $tempJsonPath = preg_replace('/\.(xlsx|xls)$/i', '', $excelPath) . '.json';
+        $tempJsonPath = preg_replace('/\.(xlsx|xlsm|xls)$/i', '', $excelPath) . '.json';
         file_put_contents($tempJsonPath, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
         $scriptPath = base_path('app/Services/Marketplace/scripts/' . $scriptName);

@@ -400,6 +400,8 @@ Route::prefix('admin')->group(function () {
             Route::post('/flipkart-sync', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'syncFlipkartListings'])->name('flipkart-sync');
             Route::get('/meesho-template', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'downloadMeeshoTemplate'])->name('meesho-template');
             Route::post('/meesho-populate', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'populateMeeshoTemplate'])->name('meesho-populate');
+            Route::get('/amazon-template', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'downloadAmazonTemplate'])->name('amazon-template');
+            Route::post('/amazon-populate', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'populateAmazonTemplate'])->name('amazon-populate');
             Route::get('/copy', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'copyTsv'])->name('copy');
             Route::post('/products/{product}/values', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'saveProductValues'])->name('products.values');
         });
