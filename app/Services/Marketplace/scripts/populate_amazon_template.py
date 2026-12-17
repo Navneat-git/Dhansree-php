@@ -44,6 +44,34 @@ def xml_safe_str(val):
     return re.sub(r'\s{2,}', ' ', s).strip()
 
 
+def sanitize_amazon_title(title, max_repeat=2, limit=200):
+    s = xml_safe_str(title)
+    if not s:
+        return ''
+    tokens = s.split(' ')
+    counts = {}
+    kept = []
+    for tok in tokens:
+        if not tok:
+            continue
+        subwords = [w for w in re.findall(r"[a-z0-9]+", tok.lower()) if len(w) >= 2]
+        if subwords and any(counts.get(w, 0) >= max_repeat for w in subwords):
+            if tok.endswith(')') and kept and not kept[-1].endswith(')'):
+                kept[-1] = kept[-1].rstrip(' ,-') + ')'
+            continue
+        for w in subwords:
+            counts[w] = counts.get(w, 0) + 1
+        kept.append(tok)
+    out = ' '.join(kept)
+    out = re.sub(r'\b(with|and|for)\s+(?=[,.)]|$|\()', '', out, flags=re.I)
+    out = re.sub(r'\s+([,.)])', r'\1', out)
+    out = re.sub(r'\(\s*,?\s*', '(', out)
+    out = re.sub(r'\s*,\s*\)', ')', out)
+    out = re.sub(r'\(\s*\)', '', out)
+    out = re.sub(r'\s{2,}', ' ', out).strip(' ,-')
+    return out[:limit].strip()
+
+
 def normalize_amz_suit_color_map(raw_color):
     allowed = [
         'Beige', 'Black', 'Blue', 'Bronze', 'Brown', 'Clear', 'Gold', 'Green',
@@ -550,7 +578,7 @@ def populate_amazon_template(xlsm_path, json_path):
 
                 put('product_type#1.value', product_type)
                 put('::record_action', 'Create or Replace (Full Update)')
-                put('item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', title_val[:200])
+                put('item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', sanitize_amazon_title(title_val))
                 put('brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', brand_name)
                 put('recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value', browse_node)
                 put('manufacturer[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', prod_brand)

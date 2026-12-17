@@ -695,7 +695,7 @@ class MarketplaceListingsTest extends TestCase
 
         $suitProduct = \App\Models\Product::create([
             'category_id' => $suitCat->id,
-            'name' => 'Dhansree Pink Pure Cotton Printed Kurta Pant Set with Dupatta ' . $uid,
+            'name' => 'Dhansree Cotton Embroidered Cotton Kurta Pant Set with Cotton Dupatta ' . $uid,
             'slug' => 'amz-suit-' . $uid,
             'brand' => 'Dhansree',
             'hsn_code' => '62041200',
@@ -812,7 +812,7 @@ class MarketplaceListingsTest extends TestCase
             $suitRows = json_decode((string) shell_exec('python3 -c ' . escapeshellarg(
                 'import json, openpyxl; wb=openpyxl.load_workbook(' . json_encode($suitPath, JSON_UNESCAPED_SLASHES) . '); ws=wb["Template"]; ' .
                 'keys={ws.cell(5, c).value: c for c in range(1, ws.max_column+1) if ws.cell(5, c).value}; ' .
-                'cols=["contribution_sku#1.value","product_type#1.value","::record_action","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","child_parent_sku_relationship[marketplace_id=A21TJRUUN4KGV]#1.parent_sku","variation_theme#1.name","brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","amzn1.volt.ca.product_id_type","product_tax_code#1.value","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size","model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","part_number[marketplace_id=A21TJRUUN4KGV]#1.value","item_length_description[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","design_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location"]; ' .
+                'cols=["contribution_sku#1.value","product_type#1.value","::record_action","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","child_parent_sku_relationship[marketplace_id=A21TJRUUN4KGV]#1.parent_sku","variation_theme#1.name","item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","amzn1.volt.ca.product_id_type","product_tax_code#1.value","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size","model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","part_number[marketplace_id=A21TJRUUN4KGV]#1.value","item_length_description[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","design_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location"]; ' .
                 'out={"dvs": len(ws.data_validations.dataValidation), "row1": str(ws.cell(1,1).value)[:30], "rows": [{k: ws.cell(r, keys[k]).value for k in cols if k in keys} for r in range(7, ws.max_row+1)]}; ' .
                 'print(json.dumps(out))'
             )), true);
@@ -821,6 +821,8 @@ class MarketplaceListingsTest extends TestCase
             $this->assertSame(656, $suitRows['dvs']);
             $this->assertStringStartsWith('settings=', $suitRows['row1']);
             $this->assertCount(3, $suitRows['rows']); // Parent + 2 Children
+            $this->assertSame(2, substr_count(strtolower((string) $suitRows['rows'][0]['item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']), 'cotton'));
+            $this->assertSame(2, substr_count(strtolower((string) $suitRows['rows'][1]['item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']), 'cotton'));
             $this->assertSame('Parent', $suitRows['rows'][0]['parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('SALWAR_SUIT_SET', $suitRows['rows'][0]['product_type#1.value']);
             $this->assertNull($suitRows['rows'][0]['apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system']);
