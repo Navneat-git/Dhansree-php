@@ -33,6 +33,7 @@ class CatalogueController extends Controller
             ->whereHas('category', function ($q) {
                 $q->whereNotIn('slug', CatalogBrowsingService::SMART_LIVING_SLUGS)
                   ->whereNotIn('slug', CatalogBrowsingService::BEDSHEET_SLUGS)
+                  ->whereNotIn('slug', CatalogBrowsingService::JEWELLERY_SLUGS)
                   ->where('slug', 'not like', '%bedsheet%');
             })
             ->where('slug', 'not like', '%bedsheet%')

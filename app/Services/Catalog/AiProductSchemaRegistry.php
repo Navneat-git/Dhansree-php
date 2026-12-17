@@ -15,6 +15,7 @@ class AiProductSchemaRegistry
 {
     public const CATEGORY_WOMEN = 'women_clothing';
     public const CATEGORY_BEDSHEETS = 'bedsheets';
+    public const CATEGORY_JEWELLERY = 'jewellery';
 
     /** @var array<string, string[]> */
     private static array $headerCache = [];
@@ -29,7 +30,8 @@ class AiProductSchemaRegistry
         return match ($val) {
             'women', 'women_clothing', 'women clothing' => self::CATEGORY_WOMEN,
             'bedsheet', 'bedsheets', 'jaipuri bedsheets' => self::CATEGORY_BEDSHEETS,
-            default => throw new InvalidArgumentException("Unsupported category '{$category}'. Expected Women Clothing or Bedsheets."),
+            'jewellery', 'jewelry', 'artificial jewellery', 'imitation jewellery', 'imitation jewelry' => self::CATEGORY_JEWELLERY,
+            default => throw new InvalidArgumentException("Unsupported category '{$category}'. Expected Women Clothing, Bedsheets, or Jewellery."),
         };
     }
 
@@ -43,6 +45,7 @@ class AiProductSchemaRegistry
         return match ($cat) {
             self::CATEGORY_WOMEN => resource_path('templates/ai_products/women_clothing.csv'),
             self::CATEGORY_BEDSHEETS => resource_path('templates/ai_products/bedsheets.csv'),
+            self::CATEGORY_JEWELLERY => resource_path('templates/ai_products/jewellery.csv'),
         };
     }
 
@@ -91,9 +94,11 @@ class AiProductSchemaRegistry
      */
     public static function categoryLabel(string $category): string
     {
-        return self::normalizeCategory($category) === self::CATEGORY_WOMEN
-            ? 'Women Clothing'
-            : 'Bedsheets';
+        return match (self::normalizeCategory($category)) {
+            self::CATEGORY_WOMEN => 'Women Clothing',
+            self::CATEGORY_BEDSHEETS => 'Bedsheets',
+            self::CATEGORY_JEWELLERY => 'Imitation Jewellery',
+        };
     }
 
     /**
@@ -103,15 +108,15 @@ class AiProductSchemaRegistry
      */
     public static function allowedCategorySlugs(string $category): array
     {
-        return self::normalizeCategory($category) === self::CATEGORY_WOMEN
-            ? [
+        return match (self::normalizeCategory($category)) {
+            self::CATEGORY_WOMEN => [
                 'kurta-set' => 'Women Kurta Set',
                 'women-two-piece-sets-co-ord' => 'Women Two-Piece Sets (Co-ord)',
                 'women-suit-set' => 'Women Suit Set',
                 'anarkali-kurta-sets' => 'Anarkali Kurta Sets',
                 'women-fashion' => 'Women Fashion (General)',
-            ]
-            : [
+            ],
+            self::CATEGORY_BEDSHEETS => [
                 'jaipuri-bedsheets' => 'Jaipuri Bedsheets (General)',
                 'sanganeri-bedsheets' => 'Sanganeri Handblock Prints',
                 'bagru-bedsheets' => 'Bagru Motif Bedsheets',
@@ -119,7 +124,22 @@ class AiProductSchemaRegistry
                 'phoolkali-bedsheets' => 'Phoolkali Floral Bedsheets',
                 'super-jumbo-bedsheets' => 'Super Jumbo (120x120) Bedsheets',
                 'king-size-bedsheets' => 'King Size (100x108) Bedsheets',
-            ];
+            ],
+            self::CATEGORY_JEWELLERY => [
+                'jewellery' => 'Artificial Jewellery (General)',
+                'kundan-jewellery' => 'Kundan Jewellery',
+                'american-diamond-necklace-set' => 'American Diamond Necklace Set',
+                'ladies-necklace-set' => 'Ladies Necklace Set',
+                'ladies-earrings' => 'Ladies Earrings',
+                'ladies-mangalsutra' => 'Ladies Mangalsutra',
+                'ladies-necklace' => 'Ladies Necklace',
+                'ladies-choker-set' => 'Ladies Choker Set',
+                'ladies-bangles' => 'Ladies Bangles',
+                'ladies-finger-ring' => 'Ladies Finger Ring',
+                'ladies-pendant-set' => 'Ladies Pendant Set',
+                'ladies-neck-chain' => 'Ladies Neck Chain',
+            ],
+        };
     }
 
     /**
@@ -155,6 +175,39 @@ class AiProductSchemaRegistry
                         'spec_fabric', 'spec_style', 'spec_pattern', 'spec_neckline',
                         'spec_sleeves', 'spec_bottom_type', 'spec_dupatta', 'spec_color',
                         'spec_occasion', 'spec_wash_care', 'spec_country_of_origin',
+                    ],
+                ],
+                'faqs' => [
+                    'title' => '6. FAQs',
+                    'fields' => ['faq_1_question', 'faq_1_answer', 'faq_2_question', 'faq_2_answer', 'faq_3_question', 'faq_3_answer'],
+                ],
+            ];
+        }
+
+        if ($cat === self::CATEGORY_JEWELLERY) {
+            return [
+                'basic' => [
+                    'title' => '1. Basic Product Information',
+                    'fields' => ['name', 'slug', 'category_slug', 'brand', 'card_shape', 'hsn_code', 'gst_rate_bps', 'estimated_weight_grams'],
+                ],
+                'description' => [
+                    'title' => '2. Product Description',
+                    'fields' => ['short_description', 'description'],
+                ],
+                'seo' => [
+                    'title' => '3. SEO Information',
+                    'fields' => ['seo_title', 'seo_description'],
+                ],
+                'options' => [
+                    'title' => '4. Product Options',
+                    'fields' => ['color_options', 'size_options'],
+                ],
+                'specs' => [
+                    'title' => '5. Jewellery Specifications',
+                    'fields' => [
+                        'spec_jewellery_type', 'spec_base_metal', 'spec_plating', 'spec_stone_type',
+                        'spec_closure_type', 'spec_color', 'spec_occasion', 'spec_ideal_for',
+                        'spec_care_instructions', 'spec_country_of_origin',
                     ],
                 ],
                 'faqs' => [
@@ -271,15 +324,21 @@ class AiProductSchemaRegistry
         }
         $allowedSlugsStr = implode(', ', $slugList);
 
-        $categorySpecificRules = $cat === self::CATEGORY_WOMEN
-            ? "- Focus on women ethnic apparel details visible in images or supplied in notes (garment pieces such as kurta/top, bottom/pant/salwar/palazzo, dupatta if visible/mentioned, neckline, sleeve length, print/embroidery pattern, silhouette/style, occasion).\n"
-              . "- Populate color_options (comma-separated colors) and size_options (comma-separated sizes) strictly from supplied details or visible single color; if sizes are not provided, leave size_options as empty string \"\".\n"
-              . "- Use card_shape as \"PORTRAIT\" unless supplier notes specify square.\n"
-              . "- In the 'marketplace' object, populate Meesho/Flipkart/Amazon helpers from verified/visible details: marketplace_generic_name (e.g. \"Kurti With Dupatta & Bottomwear\"), package_contents, net_quantity (e.g. \"Single\"), ideal_for (\"Women\"), kurta_length, stitch_type, sleeve_styling, ornamentation, set_type, bottom_fabric, dupatta_fabric, bottom_color, dupatta_color, marketplace_keywords (5 '::' separated keywords), marketplace_key_features (3-5 '::' separated factual highlights)."
-            : "- Focus on bedding details supplied in notes or visible in images (print motifs/design style, visible design count/names, bedsheet dimensions if provided, pillow cover count/size if provided).\n"
-              . "- Populate design_options (comma-separated designs/variants if supplied or multiple designs visible) and size_options strictly from supplied info; leave unavailable fields as empty string \"\".\n"
-              . "- Use card_shape as \"PORTRAIT\" unless supplier notes specify square.\n"
-              . "- In the 'marketplace' object, populate Meesho/Flipkart/Amazon helpers from verified/visible details: marketplace_generic_name (\"Bedsheets\"), package_contents, net_quantity (e.g. \"1\"), ideal_for (\"Adult\"), bedsheet_variation (King/Queen/Double/Single), bedsheet_dimensions_inches, bedsheet_length, bedsheet_width, thread_count (ONLY if stated, else \"\"), ideal_season, quality, secondary_color, marketplace_keywords (5 '::' separated keywords), marketplace_key_features (3-5 '::' separated factual highlights).";
+        $categorySpecificRules = match ($cat) {
+            self::CATEGORY_WOMEN => "- Focus on women ethnic apparel details visible in images or supplied in notes (garment pieces such as kurta/top, bottom/pant/salwar/palazzo, dupatta if visible/mentioned, neckline, sleeve length, print/embroidery pattern, silhouette/style, occasion).\n"
+                . "- Populate color_options (comma-separated colors) and size_options (comma-separated sizes) strictly from supplied details or visible single color; if sizes are not provided, leave size_options as empty string \"\".\n"
+                . "- Use card_shape as \"PORTRAIT\" unless supplier notes specify square.\n"
+                . "- In the 'marketplace' object, populate Meesho/Flipkart/Amazon helpers from verified/visible details: marketplace_generic_name (\"Kurti With Dupatta & Bottomwear\" or \"Kurta Set\"), package_contents, net_quantity (e.g. \"Single\"), ideal_for (\"Women\"), kurta_length, stitch_type, sleeve_styling, ornamentation, set_type, bottom_fabric, dupatta_fabric, bottom_color, dupatta_color, marketplace_keywords (5 '::' separated keywords), marketplace_key_features (3-5 '::' separated factual highlights).",
+            self::CATEGORY_JEWELLERY => "- CRITICAL: Dhansree sells IMITATION / ARTIFICIAL / FASHION JEWELLERY ONLY — NEVER claim solid gold (18K/22K/24K hallmarked gold), pure silver, or real mined diamonds. Describe as imitation/artificial jewellery with gold-toned, rhodium, or rose-gold plating on brass/copper alloy with Kundan, American Diamond (CZ), pearl, or meenakari stones.\n"
+                . "- Choose the most specific jewellery category_slug from the allowed list (e.g. kundan-jewellery, american-diamond-necklace-set, ladies-necklace-set, ladies-earrings, ladies-mangalsutra, ladies-necklace, ladies-choker-set, ladies-bangles, ladies-finger-ring, ladies-pendant-set, ladies-neck-chain).\n"
+                . "- If hsn_code or gst_rate_bps are not provided in notes, use \"7117\" for hsn_code (imitation jewellery) and \"300\" for gst_rate_bps (3% GST), or leave estimated_weight_grams empty \"\" if not supplied.\n"
+                . "- Populate color_options (e.g. visible finish/stone color like \"Gold, Pearl White\" or \"Silver, Ruby Pink\") and size_options ONLY if applicable (e.g. \"2.4, 2.6, 2.8\" for bangles, \"Adjustable\" for rings, or \"Free Size\" for necklaces/earrings).\n"
+                . "- In the 'marketplace' object, populate marketplace_generic_name (e.g. \"Artificial Necklace Set\", \"Kundan Choker Set\", \"Ladies Earrings\"), package_contents (e.g. \"1 Necklace, 1 Pair of Earrings\"), net_quantity (e.g. \"1 Set\" or \"1 Pair\"), ideal_for (\"Women\"), jewellery_base_material (\"Brass\" / \"Alloy\"), jewellery_plating, jewellery_stone_type, jewellery_clasp_type, jewellery_trend_look (\"Bridal\" / \"Festive\" / \"Contemporary\" / \"Daily Wear\"), marketplace_keywords (5-7 '::' separated keywords), marketplace_key_features (3-5 '::' separated factual highlights).",
+            default => "- Focus on bedding details supplied in notes or visible in images (print motifs/design style, visible design count/names, bedsheet dimensions if provided, pillow cover count/size if provided).\n"
+                . "- Populate design_options (comma-separated designs/variants if supplied or multiple designs visible) and size_options strictly from supplied info; leave unavailable fields as empty string \"\".\n"
+                . "- Use card_shape as \"PORTRAIT\" unless supplier notes specify square.\n"
+                . "- In the 'marketplace' object, populate Meesho/Flipkart/Amazon helpers from verified/visible details: marketplace_generic_name (\"Bedsheets\"), package_contents, net_quantity (e.g. \"1\"), ideal_for (\"Adult\"), bedsheet_variation (King/Queen/Double/Single), bedsheet_dimensions_inches, bedsheet_length, bedsheet_width, thread_count (ONLY if stated, else \"\"), ideal_season, quality, secondary_color, marketplace_keywords (5 '::' separated keywords), marketplace_key_features (3-5 '::' separated factual highlights).",
+        };
 
         $sectionNote = $targetSection !== 'all'
             ? "\nREGENERATION MODE:\nYou are regenerating the '{$targetSection}' section based on the supplier notes, images, and the current product draft context provided by the admin. Return ALL schema fields accurately; preserve existing verified values in untouched sections unless improving consistency, and refresh the '{$targetSection}' fields freshly."
@@ -449,7 +508,7 @@ PROMPT;
 
         $optColours = trim((string) ($optionalDetails['colours'] ?? ''));
         if ($optColours !== '') {
-            $targetColKey = $cat === self::CATEGORY_WOMEN ? 'color_options' : 'design_options';
+            $targetColKey = $cat === self::CATEGORY_BEDSHEETS ? 'design_options' : 'color_options';
             if (($product[$targetColKey] ?? '') === '') {
                 $product[$targetColKey] = $optColours;
             }
@@ -665,8 +724,8 @@ PROMPT;
      */
     public static function specLabelMap(string $category): array
     {
-        return self::normalizeCategory($category) === self::CATEGORY_WOMEN
-            ? [
+        return match (self::normalizeCategory($category)) {
+            self::CATEGORY_WOMEN => [
                 'spec_fabric' => 'Fabric',
                 'spec_style' => 'Style',
                 'spec_pattern' => 'Pattern',
@@ -678,8 +737,20 @@ PROMPT;
                 'spec_occasion' => 'Occasion',
                 'spec_wash_care' => 'Wash Care',
                 'spec_country_of_origin' => 'Country of Origin',
-            ]
-            : [
+            ],
+            self::CATEGORY_JEWELLERY => [
+                'spec_jewellery_type' => 'Jewellery Type',
+                'spec_base_metal' => 'Base Material',
+                'spec_plating' => 'Plating / Finish',
+                'spec_stone_type' => 'Stone / Craft Work',
+                'spec_closure_type' => 'Closure / Clasp',
+                'spec_color' => 'Color',
+                'spec_occasion' => 'Occasion',
+                'spec_ideal_for' => 'Ideal For',
+                'spec_care_instructions' => 'Jewellery Care',
+                'spec_country_of_origin' => 'Country of Origin',
+            ],
+            default => [
                 'spec_fabric' => 'Fabric',
                 'spec_craft_print' => 'Craft / Print',
                 'spec_bedsheet_size' => 'Bedsheet Size',
@@ -689,7 +760,8 @@ PROMPT;
                 'spec_usage' => 'Usage',
                 'spec_wash_care' => 'Wash Care',
                 'spec_country_of_origin' => 'Country of Origin',
-            ];
+            ],
+        };
     }
 
     /**
@@ -706,31 +778,35 @@ PROMPT;
             'marketplace_generic_name' => [
                 'label' => 'Generic Name (Meesho/Amazon)',
                 'attr_label' => 'Generic Name',
-                'description' => $cat === self::CATEGORY_WOMEN
-                    ? 'Generic product type for Meesho/Amazon (e.g. "Kurti With Dupatta & Bottomwear" or "Kurta Set").'
-                    : 'Generic product type for Meesho/Amazon (e.g. "Bedsheets").',
+                'description' => match ($cat) {
+                    self::CATEGORY_WOMEN => 'Generic product type for Meesho/Amazon (e.g. "Kurti With Dupatta & Bottomwear" or "Kurta Set").',
+                    self::CATEGORY_JEWELLERY => 'Generic imitation jewellery type (e.g. "Artificial Necklace Set", "Kundan Choker Set", "Ladies Earrings", "Artificial Mangalsutra").',
+                    default => 'Generic product type for Meesho/Amazon (e.g. "Bedsheets").',
+                },
             ],
             'package_contents' => [
                 'label' => 'Package Contents (Meesho/Flipkart/Amazon)',
                 'attr_label' => 'Package Contents',
-                'description' => 'Exact items included ONLY from verified facts (e.g. "1 Kurta, 1 Salwar, 1 Dupatta" or "1 Double Bedsheet, 2 Pillow Covers"), else "".',
+                'description' => 'Exact items included ONLY from verified facts (e.g. "1 Kurta, 1 Salwar, 1 Dupatta", "1 Necklace, 1 Pair of Earrings", or "1 Double Bedsheet, 2 Pillow Covers"), else "".',
             ],
             'net_quantity' => [
                 'label' => 'Net Quantity (N)',
                 'attr_label' => 'Net Quantity',
-                'description' => $cat === self::CATEGORY_WOMEN
-                    ? 'Meesho Net Quantity ("Single", "Pack of 2", etc.), else "".'
-                    : 'Meesho Bedsheets Net Quantity ("1", "2", etc.), else "".',
+                'description' => match ($cat) {
+                    self::CATEGORY_WOMEN => 'Meesho Net Quantity ("Single", "Pack of 2", etc.), else "".',
+                    self::CATEGORY_JEWELLERY => 'Net Quantity (e.g. "1 Set", "1 Pair", "1 Piece"), else "".',
+                    default => 'Meesho Bedsheets Net Quantity ("1", "2", etc.), else "".',
+                },
             ],
             'ideal_for' => [
                 'label' => 'Ideal For / Department',
                 'attr_label' => 'Ideal For',
-                'description' => $cat === self::CATEGORY_WOMEN ? 'Target audience ("Women").' : 'Target audience ("Adult", "Kids", or "Baby").',
+                'description' => $cat === self::CATEGORY_BEDSHEETS ? 'Target audience ("Adult", "Kids", or "Baby").' : 'Target audience ("Women").',
             ],
             'marketplace_keywords' => [
                 'label' => 'Search Keywords (Flipkart/Amazon)',
                 'attr_label' => 'Search Keywords',
-                'description' => '5-7 relevant search keywords separated by "::" based ONLY on verified facts (no unverified fabric claims).',
+                'description' => '5-7 relevant search keywords separated by "::" based ONLY on verified facts (no unverified claims).',
             ],
             'marketplace_key_features' => [
                 'label' => 'Key Features / Bullet Points (Flipkart/Amazon)',
@@ -738,6 +814,36 @@ PROMPT;
                 'description' => '3-5 concise bullet features separated by "::" grounded ONLY in verified facts.',
             ],
         ];
+
+        if ($cat === self::CATEGORY_JEWELLERY) {
+            return array_merge($common, [
+                'jewellery_base_material' => [
+                    'label' => 'Base Material (Meesho/Amazon)',
+                    'attr_label' => 'Base Material',
+                    'description' => 'Imitation base material if stated or clearly visible (e.g. "Brass", "Alloy", "Copper Alloy"), else "Alloy".',
+                ],
+                'jewellery_plating' => [
+                    'label' => 'Plating / Finish (Meesho/Amazon)',
+                    'attr_label' => 'Plating',
+                    'description' => 'Finish visible or stated (e.g. "Gold Plated", "Rose Gold Plated", "Rhodium Plated", "Oxidised Silver", "Antique Gold"), else "".',
+                ],
+                'jewellery_stone_type' => [
+                    'label' => 'Stone / Embellishment (Meesho/Amazon)',
+                    'attr_label' => 'Stone Type',
+                    'description' => 'Imitation stones/craft (e.g. "Kundan", "American Diamond", "Cubic Zirconia", "Faux Pearl", "Meenakari", "No Gemstone"), else "".',
+                ],
+                'jewellery_clasp_type' => [
+                    'label' => 'Closure / Clasp Type (Meesho/Amazon)',
+                    'attr_label' => 'Closure Type',
+                    'description' => 'Clasp/closure if visible or stated (e.g. "Drawstring", "Hook", "Push Back", "Lobster Claw", "Adjustable", "Slip-On"), else "".',
+                ],
+                'jewellery_trend_look' => [
+                    'label' => 'Style / Look (Meesho/Flipkart)',
+                    'attr_label' => 'Jewellery Look',
+                    'description' => 'Design style (e.g. "Bridal", "Traditional Kundan", "Party Wear AD", "Temple", "Minimalist Daily Wear").',
+                ],
+            ]);
+        }
 
         if ($cat === self::CATEGORY_WOMEN) {
             return array_merge($common, [
@@ -935,17 +1041,15 @@ PROMPT;
             'category_slug' => 'Best matching Dhansree category slug from the allowed list.',
             'brand' => 'Brand name ("Dhansree").',
             'card_shape' => '"PORTRAIT" or "SQUARE".',
-            'hsn_code' => 'HSN code ONLY if supplied by admin, else empty string "".',
-            'gst_rate_bps' => 'GST rate in basis points (e.g. "500" for 5%) ONLY if supplied by admin, else "".',
+            'hsn_code' => $category === self::CATEGORY_JEWELLERY ? 'HSN code ("7117" for imitation jewellery unless another HSN is supplied).' : 'HSN code ONLY if supplied by admin, else empty string "".',
+            'gst_rate_bps' => $category === self::CATEGORY_JEWELLERY ? 'GST rate in basis points ("300" for 3% imitation jewellery unless supplied).' : 'GST rate in basis points (e.g. "500" for 5%) ONLY if supplied by admin, else "".',
             'estimated_weight_grams' => 'Weight in grams ONLY if supplied by admin, else "".',
             'short_description' => 'Concise 1-2 sentence highlight summary (max 300 chars).',
             'description' => 'Detailed customer-friendly description with safe HTML (<p>, <ul>, <li>, <strong>, <br>) using only verified details.',
             'seo_title' => 'Natural SEO meta title (max 70 chars recommended, 120 max).',
             'seo_description' => 'Natural SEO meta description (140-160 chars recommended, 320 max).',
             'size_options' => 'Comma-separated sizes ONLY if provided, else "".',
-            'spec_fabric' => 'Fabric composition ONLY if provided or reliably confirmed, else "".',
-            'spec_wash_care' => 'Washing instructions ONLY if provided, else "".',
-            'spec_country_of_origin' => 'Country/origin ONLY if explicitly provided, else "".',
+            'spec_country_of_origin' => 'Country/origin ONLY if explicitly provided, else "India".',
             'faq_1_question' => 'First helpful product question.',
             'faq_1_answer' => 'Factual answer using only verified facts.',
             'faq_2_question' => 'Second helpful product question.',
@@ -957,6 +1061,8 @@ PROMPT;
         if ($category === self::CATEGORY_WOMEN) {
             return array_merge($common, [
                 'color_options' => 'Comma-separated available colors, else "".',
+                'spec_fabric' => 'Fabric composition ONLY if provided or reliably confirmed, else "".',
+                'spec_wash_care' => 'Washing instructions ONLY if provided, else "".',
                 'spec_style' => 'Outfit silhouette / style (e.g. Straight Kurta Set, Anarkali Set).',
                 'spec_pattern' => 'Print, embroidery, or motif pattern visible or stated.',
                 'spec_neckline' => 'Neckline style if visible or stated, else "".',
@@ -968,8 +1074,25 @@ PROMPT;
             ]);
         }
 
+        if ($category === self::CATEGORY_JEWELLERY) {
+            return array_merge($common, [
+                'color_options' => 'Comma-separated visible finish/stone color options (e.g. "Gold, Pearl White"), else "".',
+                'spec_jewellery_type' => 'Imitation jewellery type (e.g. Kundan Choker Set, AD Necklace Set, Jhumka Earrings, Mangalsutra, Bangles).',
+                'spec_base_metal' => 'Base material (e.g. Brass Alloy, Copper Alloy, German Silver; never claim pure gold).',
+                'spec_plating' => 'Surface finish (e.g. 24K Matte Gold Plated, Rose Gold Plated, Rhodium Silver Plated, Oxidised).',
+                'spec_stone_type' => 'Faux stones or craft work (e.g. Kundan, American Diamond, Faux Pearl, Meenakari).',
+                'spec_closure_type' => 'Closure or clasp type (e.g. Drawstring Dori, Push Back, S-Hook, Adjustable Ring, Slip-On).',
+                'spec_color' => 'Primary finish and stone color combination.',
+                'spec_occasion' => 'Recommended occasions (e.g. Wedding, Festive, Bridal, Party Wear, Daily Elegance).',
+                'spec_ideal_for' => 'Target wearer ("Women & Girls").',
+                'spec_care_instructions' => 'Practical care (e.g. Wipe with soft dry cloth, keep away from water/perfume, store in zip pouch).',
+            ]);
+        }
+
         return array_merge($common, [
             'design_options' => 'Comma-separated design/color variant names if supplied or visible, else "".',
+            'spec_fabric' => 'Fabric composition ONLY if provided or reliably confirmed, else "".',
+            'spec_wash_care' => 'Washing instructions ONLY if provided, else "".',
             'spec_craft_print' => 'Print style or motif details visible or supplied, else "".',
             'spec_bedsheet_size' => 'Bedsheet dimensions ONLY if supplied, else "".',
             'spec_bedsheet_type' => 'Bedsheet type (e.g. Flat Bedsheet) ONLY if supplied or visible, else "".',

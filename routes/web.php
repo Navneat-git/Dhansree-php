@@ -18,6 +18,8 @@ Route::get('/women-catalogue', [CatalogueController::class, 'index']);
 Route::post('/catalogue/check-pincode', [CatalogueController::class, 'checkPincode'])->name('store.catalogue.pincode');
 Route::get('/jaipuri-bedsheets', [StorefrontController::class, 'jaipuriBedsheets'])->name('store.jaipuri-bedsheets');
 Route::get('/bedsheets', [StorefrontController::class, 'jaipuriBedsheets']);
+Route::get('/jewellery/{subcategorySlug?}', [StorefrontController::class, 'jewellery'])->name('store.jewellery');
+Route::get('/artificial-jewellery/{subcategorySlug?}', [StorefrontController::class, 'jewellery']);
 Route::get('/smart-living', [StorefrontController::class, 'smartLiving'])->name('store.smart-living');
 
 // ─── Shopping Bag / Cart ───────────────────────────────────────────────────

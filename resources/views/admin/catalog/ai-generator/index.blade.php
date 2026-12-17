@@ -30,7 +30,7 @@
                         @click="showMemoryPanel = !showMemoryPanel"
                         class="inline-flex items-center gap-1.5 rounded-full bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2.5 py-0.5 text-[11px] font-bold text-purple-800 transition-colors cursor-pointer">
                     <span class="size-1.5 rounded-full bg-purple-600"></span>
-                    <span>Learning Memory: <span x-text="activeLearningCount()"></span> (<span x-text="category === 'women_clothing' ? 'Women' : 'Bedsheets'"></span>)</span>
+                    <span>Learning Memory: <span x-text="activeLearningCount()"></span> (<span x-text="category === 'women_clothing' ? 'Women' : (category === 'jewellery' ? 'Jewellery' : 'Bedsheets')"></span>)</span>
                 </button>
             </div>
             <p class="text-xs sm:text-sm text-slate-500 mt-1">
@@ -46,6 +46,10 @@
             <a href="{{ route('admin.products.ai-template', ['type' => 'bedsheet']) }}"
                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs shadow-2xs transition-colors">
                 Bedsheet Template CSV
+            </a>
+            <a href="{{ route('admin.products.ai-template', ['type' => 'jewellery']) }}"
+               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-xs shadow-2xs transition-colors">
+                Jewellery Template CSV
             </a>
             <a href="{{ route('admin.products.index') }}"
                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs shadow-2xs transition-colors">
@@ -155,6 +159,7 @@
                             class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-semibold text-slate-900 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500">
                         <option value="women_clothing">Women Clothing (31 CSV Fields)</option>
                         <option value="bedsheets">Bedsheets (29 CSV Fields)</option>
+                        <option value="jewellery">Imitation Jewellery (30 CSV Fields)</option>
                     </select>
                 </div>
 
@@ -395,6 +400,13 @@
                                 </button>
 
                                 <button type="button"
+                                        x-show="generatedCategory === 'jewellery'"
+                                        @click="exportCsv('jewellery')"
+                                        class="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-bold text-amber-900">
+                                    Download Jewellery CSV
+                                </button>
+
+                                <button type="button"
                                         @click="saveDraft()"
                                         :disabled="savingDraft || generating"
                                         class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs">
@@ -611,14 +623,26 @@
 @include('admin.catalog.partials.rich-description-helpers')
 <script>
 function aiProductGenerator() {
-    const womenSections = @js($womenSections);
-    const bedsheetSections = @js($bedsheetSections);
-    const womenMarketplaceSection = @js($womenMarketplaceSection);
-    const bedsheetMarketplaceSection = @js($bedsheetMarketplaceSection);
-    const womenHeaders = @js($womenHeaders);
-    const bedsheetHeaders = @js($bedsheetHeaders);
-    const womenSlugs = @js($womenSlugs);
-    const bedsheetSlugs = @js($bedsheetSlugs);
+    const sectionsMap = {
+        women_clothing: @js($womenSections),
+        bedsheets: @js($bedsheetSections),
+        jewellery: @js($jewellerySections),
+    };
+    const marketplaceSectionMap = {
+        women_clothing: @js($womenMarketplaceSection),
+        bedsheets: @js($bedsheetMarketplaceSection),
+        jewellery: @js($jewelleryMarketplaceSection),
+    };
+    const headersMap = {
+        women_clothing: @js($womenHeaders),
+        bedsheets: @js($bedsheetHeaders),
+        jewellery: @js($jewelleryHeaders),
+    };
+    const slugsMap = {
+        women_clothing: @js($womenSlugs),
+        bedsheets: @js($bedsheetSlugs),
+        jewellery: @js($jewellerySlugs),
+    };
 
     return {
         batchToken: @js($batchToken),
@@ -644,7 +668,7 @@ function aiProductGenerator() {
         savingExample: false,
         learnFromEdits: true,
         showMemoryPanel: false,
-        learningCounts: @js($learningCounts ?? ['women_clothing' => 0, 'bedsheets' => 0]),
+        learningCounts: @js($learningCounts ?? ['women_clothing' => 0, 'bedsheets' => 0, 'jewellery' => 0]),
         learningExamples: @js($learningExamples ?? []),
         hasGenerated: false,
         viewTab: 'edit',
@@ -659,19 +683,19 @@ function aiProductGenerator() {
         },
 
         activeCategorySlugOptions() {
-            return this.category === 'women_clothing' ? womenSlugs : bedsheetSlugs;
+            return slugsMap[this.category] || slugsMap.women_clothing;
         },
 
         activeSections() {
-            return this.generatedCategory === 'women_clothing' ? womenSections : bedsheetSections;
+            return sectionsMap[this.generatedCategory] || sectionsMap.women_clothing;
         },
 
         activeMarketplaceSection() {
-            return this.generatedCategory === 'women_clothing' ? womenMarketplaceSection : bedsheetMarketplaceSection;
+            return marketplaceSectionMap[this.generatedCategory] || marketplaceSectionMap.women_clothing;
         },
 
         activeHeaderCount() {
-            return this.generatedCategory === 'women_clothing' ? womenHeaders.length : bedsheetHeaders.length;
+            return (headersMap[this.generatedCategory] || headersMap.women_clothing).length;
         },
 
         activeLearningCount() {

@@ -80,12 +80,16 @@ class AdminAiProductGeneratorController extends Controller
             'categoryOptions' => $this->categoryTreeService->toCategoryOptions(),
             'womenSlugs' => AiProductSchemaRegistry::allowedCategorySlugs(AiProductSchemaRegistry::CATEGORY_WOMEN),
             'bedsheetSlugs' => AiProductSchemaRegistry::allowedCategorySlugs(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
+            'jewellerySlugs' => AiProductSchemaRegistry::allowedCategorySlugs(AiProductSchemaRegistry::CATEGORY_JEWELLERY),
             'womenSections' => AiProductSchemaRegistry::sectionGroups(AiProductSchemaRegistry::CATEGORY_WOMEN),
             'bedsheetSections' => AiProductSchemaRegistry::sectionGroups(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
+            'jewellerySections' => AiProductSchemaRegistry::sectionGroups(AiProductSchemaRegistry::CATEGORY_JEWELLERY),
             'womenMarketplaceSection' => AiProductSchemaRegistry::marketplaceSectionConfig(AiProductSchemaRegistry::CATEGORY_WOMEN),
             'bedsheetMarketplaceSection' => AiProductSchemaRegistry::marketplaceSectionConfig(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
+            'jewelleryMarketplaceSection' => AiProductSchemaRegistry::marketplaceSectionConfig(AiProductSchemaRegistry::CATEGORY_JEWELLERY),
             'womenHeaders' => AiProductSchemaRegistry::csvHeaders(AiProductSchemaRegistry::CATEGORY_WOMEN),
             'bedsheetHeaders' => AiProductSchemaRegistry::csvHeaders(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
+            'jewelleryHeaders' => AiProductSchemaRegistry::csvHeaders(AiProductSchemaRegistry::CATEGORY_JEWELLERY),
             'defaultGstRateBps' => $store->default_gst_rate_bps ?? 500,
             'learningCounts' => $this->learningService->countsByCategory(),
             'learningExamples' => $this->learningService->listExamplesForAdmin(),
@@ -301,7 +305,11 @@ class AdminAiProductGeneratorController extends Controller
             if ($slugPart === '') {
                 $slugPart = 'product';
             }
-            $prefix = $category === AiProductSchemaRegistry::CATEGORY_WOMEN ? 'dhansree-women-clothing' : 'dhansree-bedsheet';
+            $prefix = match ($category) {
+                AiProductSchemaRegistry::CATEGORY_WOMEN => 'dhansree-women-clothing',
+                AiProductSchemaRegistry::CATEGORY_JEWELLERY => 'dhansree-jewellery',
+                default => 'dhansree-bedsheet',
+            };
             $filename = "{$prefix}-{$slugPart}.csv";
 
             return response()->streamDownload(function () use ($csvBytes) {
@@ -383,9 +391,15 @@ class AdminAiProductGeneratorController extends Controller
                     'sku' => $sku !== '' ? $sku : null,
                     'price_rupees' => $sellingPrice,
                     'mrp_rupees' => $mrp,
-                    'weight_grams' => $normalized['estimated_weight_grams'] !== '' ? (int) $normalized['estimated_weight_grams'] : 250,
-                    'hsn_code' => $normalized['hsn_code'] !== '' ? $normalized['hsn_code'] : null,
-                    'gst_rate_bps' => $normalized['gst_rate_bps'] !== '' ? (int) $normalized['gst_rate_bps'] : null,
+                    'weight_grams' => $normalized['estimated_weight_grams'] !== ''
+                        ? (int) $normalized['estimated_weight_grams']
+                        : ($category === AiProductSchemaRegistry::CATEGORY_JEWELLERY ? 100 : 250),
+                    'hsn_code' => $normalized['hsn_code'] !== ''
+                        ? $normalized['hsn_code']
+                        : ($category === AiProductSchemaRegistry::CATEGORY_JEWELLERY ? '7117' : null),
+                    'gst_rate_bps' => $normalized['gst_rate_bps'] !== ''
+                        ? (int) $normalized['gst_rate_bps']
+                        : ($category === AiProductSchemaRegistry::CATEGORY_JEWELLERY ? 300 : null),
                     'brand' => $normalized['brand'] !== '' ? $normalized['brand'] : 'Dhansree',
                     'short_description' => $normalized['short_description'],
                     'description' => AiProductSchemaRegistry::sanitizeDescriptionHtml($normalized['description']),
@@ -420,8 +434,8 @@ class AdminAiProductGeneratorController extends Controller
 
                 // Map Options -> ProductOption / ProductOptionValue
                 $optionsInput = [];
-                $primaryOptKey = $category === AiProductSchemaRegistry::CATEGORY_WOMEN ? 'color_options' : 'design_options';
-                $primaryOptName = $category === AiProductSchemaRegistry::CATEGORY_WOMEN ? 'Color' : 'Design';
+                $primaryOptKey = $category === AiProductSchemaRegistry::CATEGORY_BEDSHEETS ? 'design_options' : 'color_options';
+                $primaryOptName = $category === AiProductSchemaRegistry::CATEGORY_BEDSHEETS ? 'Design' : 'Color';
                 $primaryVals = array_values(array_filter(array_map('trim', explode(',', $normalized[$primaryOptKey] ?? ''))));
                 if (!empty($primaryVals)) {
                     $optionsInput[] = ['name' => $primaryOptName, 'values' => $primaryVals];
@@ -633,9 +647,11 @@ class AdminAiProductGeneratorController extends Controller
             }
         }
 
-        $fallbackSlugs = $mainCategory === AiProductSchemaRegistry::CATEGORY_WOMEN
-            ? ['women-fashion', 'kurta-set', 'women-suit-set']
-            : ['jaipuri-bedsheets', 'sanganeri-bedsheets'];
+        $fallbackSlugs = match ($mainCategory) {
+            AiProductSchemaRegistry::CATEGORY_WOMEN => ['women-fashion', 'kurta-set', 'women-suit-set'],
+            AiProductSchemaRegistry::CATEGORY_JEWELLERY => ['jewellery', 'kundan-jewellery', 'ladies-necklace-set'],
+            default => ['jaipuri-bedsheets', 'sanganeri-bedsheets'],
+        };
 
         foreach ($fallbackSlugs as $slug) {
             $match = Category::where('slug', $slug)->whereNull('archived_at')->first();

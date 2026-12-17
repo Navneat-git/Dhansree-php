@@ -483,6 +483,42 @@
                         </div>
                     </div>
 
+                    @if($storeSettings?->isJewelleryEnabled())
+                        <!-- Mega Menu Trigger 3: Artificial Jewellery -->
+                        <div class="relative h-full flex items-center"
+                             @mouseenter="activeMega = 'jewellery'"
+                             @mouseleave="activeMega = null">
+                            <a href="{{ url('/jewellery') }}"
+                               class="inline-flex items-center gap-1 text-[11px] xl:text-xs uppercase tracking-[0.09em] font-bold whitespace-nowrap py-2 border-b-2 transition-colors {{ request()->is('jewellery*') || request()->is('artificial-jewellery*') || request()->is('kundan-jewellery*') || request()->is('american-diamond-necklace-set*') || request()->is('ladies-*') ? 'border-amber-600 text-amber-800' : 'border-transparent text-rich-black/85 hover:text-amber-800 hover:border-amber-600/50' }}">
+                                <span>Jewellery</span>
+                                <span class="text-[9px] uppercase tracking-wider font-extrabold bg-[#191614] text-[#f5d88e] px-1.5 py-0.5 rounded-full">New</span>
+                            </a>
+
+                            <div x-show="activeMega === 'jewellery'"
+                                 x-cloak
+                                 x-transition:enter="transition ease-out duration-150"
+                                 x-transition:enter-start="opacity-0 translate-y-1"
+                                 x-transition:enter-end="opacity-100 translate-y-0"
+                                 class="absolute left-1/2 -translate-x-1/2 top-full w-[420px] bg-ivory border border-light-gold rounded-b-xl shadow-xl p-5 z-50 text-left">
+                                <p class="text-[10px] font-bold uppercase tracking-[0.16em] text-gold-600 mb-3">Imitation &amp; Bridal Jewellery</p>
+                                <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs font-medium text-rich-black/85">
+                                    <a href="{{ url('/jewellery') }}" class="hover:text-maroon-800 block py-1 font-bold text-maroon-900 col-span-2 border-b border-light-gold/60 pb-1.5 mb-1">All Artificial Jewellery &rarr;</a>
+                                    <a href="{{ url('/jewellery/kundan-jewellery') }}" class="hover:text-maroon-800 block py-1">Kundan Jewellery</a>
+                                    <a href="{{ url('/jewellery/american-diamond-necklace-set') }}" class="hover:text-maroon-800 block py-1">AD Necklace Set</a>
+                                    <a href="{{ url('/jewellery/ladies-necklace-set') }}" class="hover:text-maroon-800 block py-1">Ladies Necklace Set</a>
+                                    <a href="{{ url('/jewellery/ladies-choker-set') }}" class="hover:text-maroon-800 block py-1">Ladies Choker Set</a>
+                                    <a href="{{ url('/jewellery/ladies-earrings') }}" class="hover:text-maroon-800 block py-1">Ladies Earrings</a>
+                                    <a href="{{ url('/jewellery/ladies-mangalsutra') }}" class="hover:text-maroon-800 block py-1">Ladies Mangalsutra</a>
+                                    <a href="{{ url('/jewellery/ladies-necklace') }}" class="hover:text-maroon-800 block py-1">Ladies Necklace</a>
+                                    <a href="{{ url('/jewellery/ladies-bangles') }}" class="hover:text-maroon-800 block py-1">Ladies Bangles</a>
+                                    <a href="{{ url('/jewellery/ladies-finger-ring') }}" class="hover:text-maroon-800 block py-1">Ladies Finger Ring</a>
+                                    <a href="{{ url('/jewellery/ladies-pendant-set') }}" class="hover:text-maroon-800 block py-1">Ladies Pendant Set</a>
+                                    <a href="{{ url('/jewellery/ladies-neck-chain') }}" class="hover:text-maroon-800 block py-1">Ladies Neck Chain</a>
+                                </div>
+                            </div>
+                        </div>
+                    @endif
+
                     <a href="{{ url('/catalogue') }}" class="text-[11px] xl:text-xs uppercase tracking-[0.09em] font-bold whitespace-nowrap py-2 border-b-2 transition-colors {{ request()->is('catalogue*') || request()->is('catalog*') ? 'border-amber-600 text-amber-700' : 'border-transparent text-amber-700 hover:border-amber-700/60' }}">
                         Catalogue
                     </a>
@@ -604,6 +640,15 @@
                             </span>
                             <span class="text-[9.5px] uppercase tracking-wider font-extrabold bg-amber-600 text-white px-2 py-0.5 rounded-full">New</span>
                         </a>
+                        @if($storeSettings?->isJewelleryEnabled())
+                            <a href="{{ url('/jewellery') }}" class="flex items-center justify-between text-sm text-[#f5d88e] hover:text-white font-bold bg-[#170c12] px-3 py-2 rounded-xl border border-[#d4af37]/50 shadow-2xs">
+                                <span class="flex items-center gap-1.5">
+                                    <span>✨</span>
+                                    <span>Artificial &amp; Bridal Jewellery</span>
+                                </span>
+                                <span class="text-[9.5px] uppercase tracking-wider font-extrabold bg-[#d4af37] text-[#170c12] px-2 py-0.5 rounded-full">New</span>
+                            </a>
+                        @endif
                         <a href="{{ url('/catalogue') }}" class="flex items-center justify-between text-sm text-amber-900 hover:text-maroon-800 font-bold bg-amber-50 px-3 py-2 rounded-xl border border-amber-200/80 shadow-2xs">
                             <span class="flex items-center gap-1.5">
                                 <span>📖</span>
@@ -1261,6 +1306,9 @@
                             <li><a href="{{ url('/anarkali-kurta-sets') }}" class="ds-jpr-link">Anarkali Sets</a></li>
                             <li><a href="{{ url('/women-fashion') }}" class="ds-jpr-link">All Ethnic Wear</a></li>
                             <li><a href="{{ url('/jaipuri-bedsheets') }}" class="ds-jpr-link">Jaipuri Bedsheets (100% Cotton)</a></li>
+                            @if($storeSettings?->isJewelleryEnabled())
+                                <li><a href="{{ url('/jewellery') }}" class="ds-jpr-link">Artificial &amp; Kundan Jewellery</a></li>
+                            @endif
                             <li><a href="{{ url('/catalogue') }}" class="ds-jpr-link">Digital Catalogue (Prices &amp; COD)</a></li>
                         </ul>
                     </div>
@@ -1322,6 +1370,9 @@
                                 <li><a href="{{ url('/anarkali-kurta-sets') }}" class="ds-jpr-link">Anarkali Sets</a></li>
                                 <li><a href="{{ url('/women-fashion') }}" class="ds-jpr-link">All Ethnic Wear</a></li>
                                 <li><a href="{{ url('/jaipuri-bedsheets') }}" class="ds-jpr-link">Jaipuri Bedsheets (100% Cotton)</a></li>
+                                @if($storeSettings?->isJewelleryEnabled())
+                                    <li><a href="{{ url('/jewellery') }}" class="ds-jpr-link">Artificial &amp; Kundan Jewellery</a></li>
+                                @endif
                                 <li><a href="{{ url('/catalogue') }}" class="ds-jpr-link">Digital Catalogue (Prices &amp; COD)</a></li>
                             </ul>
                         </div>

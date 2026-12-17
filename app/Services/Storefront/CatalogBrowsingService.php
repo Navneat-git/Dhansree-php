@@ -42,6 +42,25 @@ class CatalogBrowsingService
         'king-size-bedsheets',
     ];
 
+    /** Slugs identifying Imitation / Artificial Jewellery categories (kept separate from Women Fashion & Bedsheets) */
+    public const JEWELLERY_SLUGS = [
+        'jewellery',
+        'jewelry',
+        'artificial-jewellery',
+        'imitation-jewellery',
+        'kundan-jewellery',
+        'american-diamond-necklace-set',
+        'ladies-necklace-set',
+        'ladies-earrings',
+        'ladies-mangalsutra',
+        'ladies-necklace',
+        'ladies-choker-set',
+        'ladies-bangles',
+        'ladies-finger-ring',
+        'ladies-pendant-set',
+        'ladies-neck-chain',
+    ];
+
     /** Slugs or names identifying Smart Living / Essentials categories */
     public const SMART_LIVING_SLUGS = [
         'smart-gadgets',
@@ -63,7 +82,11 @@ class CatalogBrowsingService
 
         $current = $category;
         while ($current) {
-            if (in_array($current->slug, self::WOMEN_FASHION_SLUGS, true) || in_array($current->slug, ['jaipuri-bedsheets', 'bedsheets', 'home-textiles'], true)) {
+            if (
+                in_array($current->slug, self::WOMEN_FASHION_SLUGS, true)
+                || in_array($current->slug, ['jaipuri-bedsheets', 'bedsheets', 'home-textiles'], true)
+                || in_array($current->slug, self::JEWELLERY_SLUGS, true)
+            ) {
                 return false;
             }
             if (in_array($current->slug, self::SMART_LIVING_SLUGS, true)) {
@@ -84,6 +107,25 @@ class CatalogBrowsingService
         while ($current) {
             $slug = strtolower((string) $current->slug);
             if (in_array($slug, self::BEDSHEET_SLUGS, true) || str_contains($slug, 'bedsheet')) {
+                return true;
+            }
+            $current = $current->parent_id
+                ? ($current->relationLoaded('parent') ? $current->parent : Category::find($current->parent_id))
+                : null;
+        }
+
+        return false;
+    }
+
+    /**
+     * Determines whether a given category belongs to Imitation Jewellery (root or subcategory).
+     */
+    public function isJewelleryCategory(?Category $category): bool
+    {
+        $current = $category;
+        while ($current) {
+            $slug = strtolower((string) $current->slug);
+            if (in_array($slug, self::JEWELLERY_SLUGS, true) || str_contains($slug, 'jewel')) {
                 return true;
             }
             $current = $current->parent_id
@@ -252,7 +294,7 @@ class CatalogBrowsingService
                 $q->whereIn('slug', self::WOMEN_FASHION_SLUGS)
                   ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', self::WOMEN_FASHION_SLUGS));
             })
-            ->whereNotIn('slug', self::BEDSHEET_SLUGS)
+            ->whereNotIn('slug', array_merge(self::BEDSHEET_SLUGS, self::JEWELLERY_SLUGS))
             ->orderBy('position')
             ->get();
 
@@ -279,9 +321,9 @@ class CatalogBrowsingService
                 }
             })
             ->whereDoesntHave('category', function (Builder $cq) {
-                $cq->whereIn('slug', self::BEDSHEET_SLUGS)
+                $cq->whereIn('slug', array_merge(self::BEDSHEET_SLUGS, self::JEWELLERY_SLUGS))
                    ->orWhere('slug', 'like', '%bedsheet%')
-                   ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', self::BEDSHEET_SLUGS)->orWhere('slug', 'like', '%bedsheet%'));
+                   ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', array_merge(self::BEDSHEET_SLUGS, self::JEWELLERY_SLUGS))->orWhere('slug', 'like', '%bedsheet%'));
             })
             ->where(function (Builder $pq) {
                 $pq->where('category_id', '!=', 13)
@@ -448,6 +490,33 @@ class CatalogBrowsingService
 
         $bedsheetCards = $this->expandProductsForListing($bedsheetProducts)->take(10);
 
+        // Jewellery spotlight & tab products (loaded ONLY when Jewellery storefront section is enabled)
+        $jewelleryEnabled = $store->isJewelleryEnabled();
+        $jewelleryProducts = collect();
+        $jewelleryCards = collect();
+        if ($jewelleryEnabled) {
+            try {
+                $jewelleryQuery = Product::with([
+                    'category',
+                    'variants.inventoryLevels',
+                    'variants.optionValues.option',
+                    'primaryImage',
+                    'images.productImageOptionValues',
+                    'images.productImageVariants',
+                    'options.values',
+                    'videos',
+                ])
+                    ->where('status', ProductStatus::ACTIVE)
+                    ->whereHas('category', fn(Builder $cq) => $cq->whereIn('slug', self::JEWELLERY_SLUGS)
+                        ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', self::JEWELLERY_SLUGS)));
+                $jewelleryProducts = $this->applyRankingOrder($jewelleryQuery, true)->take(12)->get();
+                $jewelleryCards = $this->expandProductsForListing($jewelleryProducts)->take(10);
+            } catch (\Throwable $e) {
+                $jewelleryProducts = collect();
+                $jewelleryCards = collect();
+            }
+        }
+
         // Build per-tab product collections for interactive New Arrivals tabs
         $tabDefs = [
             'ALL' => 'All New Arrivals',
@@ -457,6 +526,9 @@ class CatalogBrowsingService
             'women-two-piece-sets-co-ord' => 'Co-ord Sets',
             'jaipuri-bedsheets' => 'Jaipuri Bedsheets',
         ];
+        if ($jewelleryEnabled) {
+            $tabDefs['jewellery'] = 'Imitation Jewellery';
+        }
 
         $tabLimit = min(15, max(10, (int) ($cardLimit ?: 15)));
         $homeTabCollections = [];
@@ -494,6 +566,9 @@ class CatalogBrowsingService
             $homeTabCollections[$slugKey] = $this->expandProductsForListing($matching)->take($tabLimit)->values();
         }
         $homeTabCollections['jaipuri-bedsheets'] = $bedsheetCards->take($tabLimit)->values();
+        if ($jewelleryEnabled) {
+            $homeTabCollections['jewellery'] = $jewelleryCards->take($tabLimit)->values();
+        }
 
         // Category image fallback map for story rail / occasion cards
         $categoryImageMap = [
@@ -505,6 +580,9 @@ class CatalogBrowsingService
             '/jaipuri-bedsheets' => $bedsheetCards->first()?->primaryImageUrl ?? asset('images/bedsheets/sanganeri_indigo.webp'),
             '/instragram' => $featuredCards->last()?->primaryImageUrl ?? $featuredCards->first()?->primaryImageUrl,
         ];
+        if ($jewelleryEnabled) {
+            $categoryImageMap['/jewellery'] = $jewelleryCards->first()?->primaryImageUrl ?? $featuredCards->first()?->primaryImageUrl;
+        }
 
         // Approved customer reviews for Voices of Dhansree Women
         $homeReviews = collect();
@@ -529,6 +607,7 @@ class CatalogBrowsingService
             'homeTabDefs' => $tabDefs,
             'homeTabCollections' => $homeTabCollections,
             'bedsheetSpotlightProducts' => $bedsheetProducts->take(4),
+            'jewellerySpotlightProducts' => $jewelleryProducts->take(4),
             'categoryImageMap' => $categoryImageMap,
             'homeReviews' => $homeReviews,
             'smartLivingCategories' => $smartLivingCategories,
@@ -568,7 +647,7 @@ class CatalogBrowsingService
         $womenCategories = Category::whereNull('archived_at')
             ->where('is_visible', true)
             ->whereIn('slug', self::WOMEN_FASHION_SLUGS)
-            ->whereNotIn('slug', self::BEDSHEET_SLUGS)
+            ->whereNotIn('slug', array_merge(self::BEDSHEET_SLUGS, self::JEWELLERY_SLUGS))
             ->orderBy('position')
             ->get();
 
@@ -579,7 +658,7 @@ class CatalogBrowsingService
                    ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', self::WOMEN_FASHION_SLUGS));
             })
             ->whereDoesntHave('category', function (Builder $cq) {
-                $cq->whereIn('slug', self::BEDSHEET_SLUGS)
+                $cq->whereIn('slug', array_merge(self::BEDSHEET_SLUGS, self::JEWELLERY_SLUGS))
                    ->orWhere('slug', 'like', '%bedsheet%');
             })
             ->where('slug', 'not like', '%bedsheet%');
@@ -1124,6 +1203,13 @@ class CatalogBrowsingService
                 }
             });
 
+        if (!StoreSettings::current()->isJewelleryEnabled()) {
+            $query->whereDoesntHave('category', function (Builder $cq) {
+                $cq->whereIn('slug', self::JEWELLERY_SLUGS)
+                   ->orWhereHas('parent', fn(Builder $pq) => $pq->whereIn('slug', self::JEWELLERY_SLUGS));
+            });
+        }
+
         // Price range filter
         if (!empty($filters['min_price'])) {
             $minPaise = (int) round(((float) $filters['min_price']) * 100);
@@ -1471,15 +1557,23 @@ class CatalogBrowsingService
             return $this->resolveExploreBedsheetCategories($excludeCategory, $productLimit);
         }
 
+        if ($this->isJewelleryCategory($excludeCategory)) {
+            return $this->resolveExploreJewelleryCategories($excludeCategory, $productLimit);
+        }
+
         $store = StoreSettings::current();
         $excludeIds = $excludeCategory
             ? ($excludeCategory->slug === 'women-fashion' ? [$excludeCategory->id] : $this->getAllCategoryIds($excludeCategory))
             : [];
 
-        // Prioritize women's fashion leaf categories first, then parent women-fashion or jaipuri-bedsheets
+        // Prioritize women's fashion leaf categories first, then parent women-fashion or jaipuri-bedsheets (and jewellery when live)
+        $extraHubs = ['women-fashion', 'jaipuri-bedsheets'];
+        if ($store->isJewelleryEnabled()) {
+            $extraHubs[] = 'jewellery';
+        }
         $candidateSlugs = array_values(array_unique(array_merge(
             array_values(array_diff(self::WOMEN_FASHION_SLUGS, ['women-fashion'])),
-            ['women-fashion', 'jaipuri-bedsheets']
+            $extraHubs
         )));
 
         $categories = Category::whereNull('archived_at')
@@ -1754,6 +1848,89 @@ class CatalogBrowsingService
                 'cta_url' => url('/jaipuri-bedsheets'),
                 'products_eyebrow' => 'More Bedsheet Designs',
                 'products_heading' => 'Popular Jaipuri Cotton Bedsheets',
+            ],
+        ];
+    }
+
+    /**
+     * Resolve imitation jewellery sibling collections and trending jewellery cards.
+     *
+     * @return array{categories: \Illuminate\Support\Collection, productCards: \Illuminate\Support\Collection, subcategories: \Illuminate\Support\Collection, meta: array<string, mixed>}
+     */
+    public function resolveExploreJewelleryCategories(?Category $currentCategory = null, int $productLimit = 4): array
+    {
+        $rootCategory = Category::whereNull('archived_at')
+            ->whereIn('slug', ['jewellery', 'artificial-jewellery'])
+            ->first();
+
+        $subcategories = Category::whereNull('archived_at')
+            ->where('is_visible', true)
+            ->where(function (Builder $q) use ($rootCategory) {
+                if ($rootCategory) {
+                    $q->where('parent_id', $rootCategory->id);
+                }
+                $q->orWhereIn('slug', array_values(array_diff(self::JEWELLERY_SLUGS, ['jewellery', 'jewelry', 'artificial-jewellery', 'imitation-jewellery'])));
+            })
+            ->orderBy('position')
+            ->orderBy('id')
+            ->get()
+            ->unique('slug')
+            ->values();
+
+        $allJewelleryCatIds = $subcategories->pluck('id')->all();
+        if ($rootCategory) {
+            $allJewelleryCatIds[] = $rootCategory->id;
+        }
+
+        $allProducts = $this->applyRankingOrder(
+            Product::with([
+                'category',
+                'primaryImage',
+                'images.productImageOptionValues',
+                'images.productImageVariants',
+                'options.values',
+                'variants.optionValues',
+                'variants.inventoryLevels',
+                'videos',
+            ])
+                ->where('status', ProductStatus::ACTIVE)
+                ->whereIn('category_id', $allJewelleryCatIds),
+            true
+        )->get()->values();
+
+        $cardsData = $subcategories
+            ->when($currentCategory, fn(Collection $col) => $col->reject(fn(Category $c) => $c->id === $currentCategory->id))
+            ->map(function (Category $cat) use ($allProducts) {
+                $catProducts = $allProducts->where('category_id', $cat->id)->values();
+                $cover = $cat->image_url ?: $catProducts->first()?->primary_image_url;
+                $minPaise = $catProducts->flatMap(fn(Product $p) => $p->variants->whereNull('archived_at')->where('price_paise', '>', 0))->min('price_paise');
+
+                return [
+                    'name' => $cat->name,
+                    'slug' => $cat->slug,
+                    'url' => url('/jewellery/' . $cat->slug),
+                    'image_url' => $cover,
+                    'product_count' => $catProducts->count(),
+                    'starting_price' => $minPaise ? ('₹' . number_format((int) round($minPaise / 100))) : null,
+                ];
+            })
+            ->values();
+
+        $expanded = $this->expandProductsForListing($allProducts->take(12));
+
+        return [
+            'categories' => $cardsData->take(6)->values(),
+            'subcategories' => $subcategories,
+            'productCards' => $expanded->unique('id')->take($productLimit)->values(),
+            'meta' => [
+                'is_jewellery' => true,
+                'eyebrow' => 'Dhansree Zaveri Atelier',
+                'heading' => 'Explore Imitation Jewellery Collections',
+                'subtitle' => 'Skin-friendly handcrafted Kundan, American Diamond, Bridal Chokers, Earrings, Mangalsutras, Bangles & Chains.',
+                'cta_label' => 'View All Jewellery',
+                'cta_url' => url('/jewellery'),
+                'products_eyebrow' => 'Curated Sparkling Finery',
+                'products_heading' => 'Trending Artificial Jewellery',
             ],
         ];
     }

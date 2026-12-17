@@ -124,6 +124,7 @@
             (object)['type' => 'PRODUCT_RAIL', 'is_visible' => true, 'heading' => $featuredBlock?->heading, 'eyebrow' => $featuredBlock?->eyebrow, 'primary_path' => $featuredBlock?->primary_path, 'primary_label' => $featuredBlock?->primary_label],
             (object)['type' => 'CRAFT_GRID', 'is_visible' => true, 'homeBlockItems' => collect()],
             (object)['type' => 'BEDSHEETS_SPOTLIGHT', 'is_visible' => true],
+            (object)['type' => 'JEWELLERY_SPOTLIGHT', 'is_visible' => true],
             (object)['type' => 'INSTAGRAM', 'is_visible' => true, 'heading' => $instagramBlock?->heading, 'eyebrow' => $instagramBlock?->eyebrow, 'body' => $instagramBlock?->body, 'primary_label' => $instagramBlock?->primary_label, 'primary_path' => $instagramBlock?->primary_path],
             (object)['type' => 'OCCASION_GRID', 'is_visible' => true, 'homeBlockItems' => collect()],
             (object)['type' => 'REVIEWS_GRID', 'is_visible' => true, 'homeBlockItems' => collect()],
@@ -339,6 +340,9 @@
                     (object)['label' => 'Kurta Sets', 'link_path' => '/kurta-set', 'image_url' => $catFallbackMap['/kurta-set'] ?? null],
                     (object)['label' => 'Co-ord Sets', 'link_path' => '/women-two-piece-sets-co-ord', 'image_url' => $catFallbackMap['/women-two-piece-sets-co-ord'] ?? null],
                     (object)['label' => 'Jaipuri Bedsheets', 'link_path' => '/jaipuri-bedsheets', 'image_url' => asset('images/bedsheets/sanganeri_indigo.webp')],
+                    ...(($store?->isJewelleryEnabled() ?? false)
+                        ? [(object)['label' => 'Artificial Jewellery', 'link_path' => '/jewellery', 'image_url' => $catFallbackMap['/jewellery'] ?? null]]
+                        : []),
                     (object)['label' => 'Watch Reels ✨', 'link_path' => '/instragram', 'image_url' => $catFallbackMap['/instragram'] ?? null],
                 ]);
         @endphp
@@ -722,6 +726,88 @@
                     <span>{{ $block->primary_label ?: 'Shop All Bedsheets' }}</span>
                     <span>&rarr;</span>
                 </a>
+            </div>
+        </section>
+
+    {{-- ================================================================= --}}
+    {{-- 6B. JEWELLERY_SPOTLIGHT — Bridal & Imitation Jewellery Atelier    --}}
+    {{-- ================================================================= --}}
+    @elseif($blockType === 'JEWELLERY_SPOTLIGHT' && ($store?->isJewelleryEnabled() ?? false))
+        @php
+            $jewelSpotProducts = collect($jewellerySpotlightProducts ?? [])->take(2);
+            $jewelStore = $store ?? \App\Models\StoreSettings::current();
+            $jewelHeroImg = $block->image_url ?: ($jewelSpotProducts->first()?->primary_image_url);
+        @endphp
+        <section id="jewellery-spotlight" class="w-full grid grid-cols-1 lg:grid-cols-[0.95fr_1.05fr] bg-[#170c12] text-[#fcf9f4] border-y border-[#d4af37]/25">
+            <div class="flex flex-col justify-center px-5 py-10 sm:px-10 lg:px-[clamp(32px,4.5vw,68px)] lg:py-14 order-2 lg:order-1">
+                <span class="block text-[11px] font-semibold tracking-[0.22em] uppercase text-[#d4af37] mb-2">
+                    {{ $block->eyebrow ?: 'Dhansree Zaveri • Imitation Jewellery' }}
+                </span>
+                <h2 class="font-serif text-3xl sm:text-4xl lg:text-[42px] font-medium text-[#fcf9f4] leading-[1.12]">
+                    {{ $block->heading ?: 'Kundan, AD & Bridal Imitation Jewellery' }}
+                </h2>
+                <p class="text-sm sm:text-[15px] text-[#e8dfd1]/85 leading-relaxed mt-3.5 mb-5 max-w-md">
+                    {{ $block->body ?: 'Handcrafted nickel-free brass and alloy imitation jewellery — Kundan sets, American Diamond necklaces, bridal chokers, earrings, bangles & mangalsutras with skin-safe gold and rhodium finish.' }}
+                </p>
+
+                <div class="flex flex-wrap gap-2 mb-6">
+                    <a href="{{ url('/jewellery/kundan-jewellery') }}" class="px-3 py-1.5 rounded-full border border-[#d4af37]/40 text-[11px] font-semibold text-[#f5d88e] hover:bg-[#d4af37] hover:text-[#170c12] transition-colors">Kundan Jewellery</a>
+                    <a href="{{ url('/jewellery/american-diamond-necklace-set') }}" class="px-3 py-1.5 rounded-full border border-[#d4af37]/40 text-[11px] font-semibold text-[#f5d88e] hover:bg-[#d4af37] hover:text-[#170c12] transition-colors">American Diamond Sets</a>
+                    <a href="{{ url('/jewellery/ladies-choker-set') }}" class="px-3 py-1.5 rounded-full border border-[#d4af37]/40 text-[11px] font-semibold text-[#f5d88e] hover:bg-[#d4af37] hover:text-[#170c12] transition-colors">Bridal Choker Sets</a>
+                    <a href="{{ url('/jewellery/ladies-earrings') }}" class="px-3 py-1.5 rounded-full border border-[#d4af37]/40 text-[11px] font-semibold text-[#f5d88e] hover:bg-[#d4af37] hover:text-[#170c12] transition-colors">Statement Earrings</a>
+                </div>
+
+                @if($jewelSpotProducts->isNotEmpty())
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+                        @foreach($jewelSpotProducts as $jProd)
+                            @php
+                                $jVar = $jProd->variants->first();
+                                $jRaw = $jVar?->price_rupees ?? $jProd->min_price_rupees ?? 999;
+                                $jMrp = $jVar?->mrp_rupees ?? $jProd->mrp_rupees ?? 1799;
+                                $jCalc = $jewelStore->calculateDiscountedPrice($jRaw, $jMrp);
+                                $jThumb = $jProd->primary_image_url;
+                            @endphp
+                            <a href="{{ $jProd->url ?? url('/product/' . $jProd->slug) }}"
+                               class="flex items-center gap-3 bg-[#24141d] p-2.5 rounded-[8px] border border-[#d4af37]/30 hover:border-[#f5d88e] transition-colors">
+                                @if($jThumb)
+                                    <img src="{{ $jThumb }}" alt="{{ $jProd->name }}" loading="lazy" class="w-13 h-13 rounded-[5px] object-cover shrink-0">
+                                @else
+                                    <div class="w-13 h-13 rounded-[5px] bg-[#311c28] flex items-center justify-center text-[#d4af37] text-lg shrink-0">✨</div>
+                                @endif
+                                <div class="min-w-0">
+                                    <p class="text-[11.5px] font-semibold text-[#fcf9f4] line-clamp-2 leading-tight">{{ $jProd->name }}</p>
+                                    <p class="text-xs font-bold text-[#f5d88e] mt-1">
+                                        {{ $jCalc['formatted_price'] }}
+                                        @if(!empty($jCalc['formatted_mrp']))
+                                            <span class="text-[11px] font-normal text-[#c5b6a6] line-through ml-1">{{ $jCalc['formatted_mrp'] }}</span>
+                                        @endif
+                                    </p>
+                                </div>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+
+                <a href="{{ url($block->primary_path ?: '/jewellery') }}"
+                   class="inline-flex items-center justify-center gap-2 px-7 py-3.5 bg-[#d4af37] hover:bg-[#f5d88e] text-[#170c12] text-xs font-bold tracking-[0.14em] uppercase self-start transition-colors">
+                    <span>{{ $block->primary_label ?: 'Explore Jewellery Boutique' }}</span>
+                    <span>&rarr;</span>
+                </a>
+            </div>
+
+            <div class="relative min-h-[280px] sm:min-h-[380px] lg:min-h-[500px] overflow-hidden order-1 lg:order-2 bg-gradient-to-br from-[#2a1521] via-[#1c1018] to-[#0f070c] flex items-center justify-center">
+                @if($jewelHeroImg)
+                    <img src="{{ $jewelHeroImg }}"
+                         alt="{{ $block->heading ?: 'Dhansree Imitation Jewellery Collection' }}"
+                         loading="lazy"
+                         class="w-full h-full object-cover">
+                @else
+                    <div class="p-10 text-center max-w-md border border-[#d4af37]/30 rounded-2xl bg-[#170c12]/80 backdrop-blur-xs m-6">
+                        <div class="text-4xl mb-3">👑</div>
+                        <p class="font-serif text-2xl text-[#f5d88e]">Jaipur Zaveri Craft</p>
+                        <p class="text-xs text-[#e8dfd1]/80 mt-2 leading-relaxed">Anti-tarnish imitation Kundan, American Diamond, Mangalsutra, Choker &amp; Bangle sets curated to pair seamlessly with your Dhansree ethnic outfits.</p>
+                    </div>
+                @endif
             </div>
         </section>
 

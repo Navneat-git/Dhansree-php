@@ -95,6 +95,48 @@
                             <span>Configure Announcement Bar &rarr;</span>
                         </button>
                     </div>
+
+                    <div class="sm:col-span-2 rounded-xl border {{ ($settings->jewellery_section_enabled ?? false) ? 'border-emerald-200 bg-emerald-50/40' : 'border-amber-200 bg-amber-50/40' }} p-4 space-y-3">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-base">💍</span>
+                                    <span class="text-xs font-bold uppercase tracking-wider text-slate-900">Imitation Jewellery Storefront Section</span>
+                                    @if($settings->jewellery_section_enabled ?? false)
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                            Live on Storefront
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                                            Hidden from Customers (Preview Mode)
+                                        </span>
+                                    @endif
+                                </div>
+                                <p class="text-[11px] text-slate-600 mt-1">
+                                    Keep hidden while you preview the luxury Jewellery page and upload products via AI Generator. Toggle ON and Save when ready to show Jewellery in the header menu, homepage, and footer.
+                                </p>
+                            </div>
+
+                            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                                <input type="checkbox" name="jewellery_section_enabled" value="1"
+                                       {{ old('jewellery_section_enabled', $settings->jewellery_section_enabled ?? false) ? 'checked' : '' }}
+                                       class="sr-only peer">
+                                <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                                <span class="ml-2 text-xs font-bold text-slate-800">Make Live</span>
+                            </label>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            <a href="{{ url('/jewellery') }}" target="_blank"
+                               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-2xs transition-colors">
+                                <span>👁️ Preview Jewellery Page (/jewellery)</span>
+                            </a>
+                            <a href="{{ route('admin.ai-generator.index') }}"
+                               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 text-xs font-semibold shadow-2xs transition-colors">
+                                <span>✨ Add Jewellery Product with AI</span>
+                            </a>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

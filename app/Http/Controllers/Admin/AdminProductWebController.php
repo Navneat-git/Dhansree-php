@@ -139,9 +139,12 @@ class AdminProductWebController extends Controller
      */
     public function downloadAiTemplate(Request $request): StreamedResponse
     {
-        $type = strtolower(trim((string) $request->query('type', 'women'))) === 'bedsheet'
-            ? 'bedsheet'
-            : 'women';
+        $rawType = strtolower(trim((string) $request->query('type', 'women')));
+        $type = match ($rawType) {
+            'bedsheet', 'bedsheets' => 'bedsheet',
+            'jewellery', 'jewelry' => 'jewellery',
+            default => 'women',
+        };
 
         $templates = [
             'women' => [
@@ -212,6 +215,41 @@ class AdminProductWebController extends Controller
                     'faq_2_answer' => 'Wash gently in cold water separately on the first wash with mild detergent and dry in shade to preserve color vibrancy.',
                     'faq_3_question' => 'Is this 100% pure cotton?',
                     'faq_3_answer' => 'Yes, it is woven from breathable pure cotton suited for year-round comfort.',
+                ],
+            ],
+            'jewellery' => [
+                'filename' => 'dhansree-jewellery-ai-template.csv',
+                'columns' => [
+                    'name' => 'Royal Bridal Kundan & Pearl Meenakari Choker Necklace Set with Earrings',
+                    'slug' => 'royal-bridal-kundan-pearl-choker-necklace-set',
+                    'category_slug' => 'kundan-jewellery',
+                    'brand' => 'Dhansree',
+                    'card_shape' => 'PORTRAIT',
+                    'hsn_code' => '7117',
+                    'gst_rate_bps' => '300',
+                    'estimated_weight_grams' => '110',
+                    'short_description' => 'Handcrafted Rajasthani imitation Kundan & pearl choker necklace set in antique gold plating with matching jhumka earrings.',
+                    'description' => "Complete your wedding and festive look with this exquisite handcrafted artificial Kundan choker set.\n\nKey Highlights:\n- Heritage Craftsmanship: Hand-set faux Kundan stones & lustrous pearl drops.\n- Skin-Friendly Plating: Nickel-free brass alloy in antique 24K matte gold finish.\n- Package Contents: 1 Choker Necklace + 1 Pair of Matching Earrings.",
+                    'seo_title' => 'Bridal Kundan & Pearl Imitation Choker Set | Dhansree',
+                    'seo_description' => 'Shop handcrafted artificial Kundan & pearl choker necklace set with matching earrings. Skin-friendly antique gold plating & Pan-India COD.',
+                    'color_options' => 'Gold & Pearl White',
+                    'size_options' => 'Free Size',
+                    'spec_jewellery_type' => 'Imitation Kundan Choker Necklace Set',
+                    'spec_base_metal' => 'Skin-Friendly Brass Alloy',
+                    'spec_plating' => '24K Antique Matte Gold Plated',
+                    'spec_stone_type' => 'Hand-Set Kundan & Faux Pearls',
+                    'spec_closure_type' => 'Adjustable Silk Drawstring Dori & Push-Back Earrings',
+                    'spec_color' => 'Gold & Pearl White',
+                    'spec_occasion' => 'Wedding, Bridal, Sangeet & Festive Celebrations',
+                    'spec_ideal_for' => 'Women & Girls',
+                    'spec_care_instructions' => 'Keep away from perfume and moisture; wipe with dry cloth and store in zip pouch',
+                    'spec_country_of_origin' => 'Jaipur, Rajasthan, India',
+                    'faq_1_question' => 'Is this real gold or imitation jewellery?',
+                    'faq_1_answer' => 'This is handcrafted artificial/imitation jewellery made from brass alloy with 24K antique gold-toned plating.',
+                    'faq_2_question' => 'Is it safe for sensitive skin?',
+                    'faq_2_answer' => 'Yes, our imitation jewellery is nickel-free, lead-free, and comfortable for long festive wear.',
+                    'faq_3_question' => 'How should I store this jewellery set?',
+                    'faq_3_answer' => 'Store in an airtight box or zip pouch away from water, sprays, and perfumes to maintain its shine.',
                 ],
             ],
         ];

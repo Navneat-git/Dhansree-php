@@ -41,7 +41,7 @@ class StorefrontController extends Controller
                     'categories' => \App\Models\Category::whereNull('archived_at')->where('is_visible', true)->orderBy('position')->get(),
                     'featuredProducts' => \App\Models\Product::with(['primaryImage', 'defaultVariant'])
                         ->where('status', \App\Enums\ProductStatus::ACTIVE)
-                        ->whereDoesntHave('category', fn($q) => $q->whereIn('slug', ['jaipuri-bedsheets', 'bedsheets'])->orWhere('slug', 'like', '%bedsheet%'))
+                        ->whereDoesntHave('category', fn($q) => $q->whereIn('slug', array_merge(['jaipuri-bedsheets', 'bedsheets'], CatalogBrowsingService::JEWELLERY_SLUGS))->orWhere('slug', 'like', '%bedsheet%'))
                         ->where('slug', 'not like', '%bedsheet%')
                         ->take(16)->get(),
                     'featuredBlock' => null,
@@ -56,6 +56,7 @@ class StorefrontController extends Controller
                     'homeTabDefs' => [],
                     'homeTabCollections' => [],
                     'bedsheetSpotlightProducts' => collect(),
+                    'jewellerySpotlightProducts' => collect(),
                     'categoryImageMap' => [],
                     'homeReviews' => collect(),
                 ];
@@ -75,6 +76,7 @@ class StorefrontController extends Controller
             'homeTabDefs' => $data['homeTabDefs'] ?? [],
             'homeTabCollections' => $data['homeTabCollections'] ?? [],
             'bedsheetSpotlightProducts' => $data['bedsheetSpotlightProducts'] ?? collect(),
+            'jewellerySpotlightProducts' => $data['jewellerySpotlightProducts'] ?? collect(),
             'categoryImageMap' => $data['categoryImageMap'] ?? [],
             'homeReviews' => $data['homeReviews'] ?? collect(),
             'smartLivingCategories' => $data['smartLivingCategories'],
@@ -207,6 +209,131 @@ class StorefrontController extends Controller
     }
 
     /**
+     * Dedicated Imitation & Bridal Jewellery Boutique Page (supports Admin Preview when hidden).
+     */
+    public function jewellery(Request $request, ?string $subcategorySlug = null): View
+    {
+        $store = StoreSettings::current();
+        $isLive = $store->isJewelleryEnabled();
+        $isAdmin = auth('admin')->check();
+
+        if (!$isLive && !$isAdmin) {
+            abort(404);
+        }
+
+        $rootCategory = Category::whereNull('archived_at')
+            ->whereIn('slug', ['jewellery', 'artificial-jewellery'])
+            ->first();
+        $targetCategory = $rootCategory;
+        $isSubcat = false;
+
+        $slugToMatch = $subcategorySlug ?: $request->query('category');
+        if ($slugToMatch && !in_array($slugToMatch, ['jewellery', 'jewelry', 'artificial-jewellery', 'imitation-jewellery'], true)) {
+            $foundSub = Category::where('slug', $slugToMatch)->whereNull('archived_at')->first();
+            if ($foundSub) {
+                $targetCategory = $foundSub;
+                $isSubcat = true;
+            }
+        }
+
+        $subcategories = Category::whereNull('archived_at')
+            ->where('is_visible', true)
+            ->where(function ($q) use ($rootCategory) {
+                if ($rootCategory) {
+                    $q->where('parent_id', $rootCategory->id);
+                }
+                $q->orWhereIn('slug', array_values(array_diff(
+                    CatalogBrowsingService::JEWELLERY_SLUGS,
+                    ['jewellery', 'jewelry', 'artificial-jewellery', 'imitation-jewellery']
+                )));
+            })
+            ->orderBy('position')
+            ->orderBy('id')
+            ->get()
+            ->unique('slug')
+            ->values();
+
+        $allJewelleryCatIds = $subcategories->pluck('id')->filter()->all();
+        if ($rootCategory && !in_array($rootCategory->id, $allJewelleryCatIds, true)) {
+            $allJewelleryCatIds[] = $rootCategory->id;
+        }
+
+        $allProducts = !empty($allJewelleryCatIds)
+            ? Product::where('status', \App\Enums\ProductStatus::ACTIVE)
+                ->whereIn('category_id', $allJewelleryCatIds)
+                ->with([
+                    'category',
+                    'options.values',
+                    'variants.optionValues.option',
+                    'variants.inventoryLevels',
+                    'images',
+                    'productAttributes',
+                ])
+                ->orderBy('ranking')
+                ->orderByDesc('id')
+                ->get()
+            : collect();
+
+        $products = $allProducts;
+        $activeSubcatBadge = null;
+
+        if ($isSubcat && $targetCategory) {
+            $subProducts = $allProducts->filter(function ($p) use ($targetCategory) {
+                if ((int) $p->category_id === (int) $targetCategory->id) {
+                    return true;
+                }
+                $search = strtolower($p->name . ' ' . $p->slug . ' ' . ($p->short_description ?? ''));
+                $words = array_filter(explode('-', str_replace('ladies-', '', $targetCategory->slug)), fn($w) => strlen($w) > 3);
+                foreach ($words as $kw) {
+                    if (str_contains($search, $kw)) {
+                        return true;
+                    }
+                }
+                return false;
+            })->values();
+
+            $products = $subProducts;
+            $activeSubcatBadge = $targetCategory->name;
+        }
+
+        $categoryCounts = [];
+        foreach ($subcategories as $sub) {
+            $categoryCounts[$sub->slug] = $allProducts->where('category_id', $sub->id)->count();
+        }
+
+        $productCards = $this->catalogService->expandProductsForListing($products);
+        $jewelleryCat = $targetCategory ?? $rootCategory;
+        $jewelleryOgImage = $productCards->first()?->primaryImageUrl
+            ?: $products->first()?->primary_image_url
+            ?: \App\Support\Seo\SchemaBuilder::defaultOgImage($store);
+
+        $jewelleryExplore = $this->catalogService->resolveExploreJewelleryCategories($jewelleryCat);
+
+        return view('store.jewellery', [
+            'category' => $jewelleryCat,
+            'rootCategory' => $rootCategory,
+            'subcategories' => $subcategories,
+            'categoryCounts' => $categoryCounts,
+            'isSubcat' => $isSubcat,
+            'isAdminPreview' => !$isLive && $isAdmin,
+            'activeSubcatBadge' => $activeSubcatBadge,
+            'products' => $products,
+            'productCards' => $productCards,
+            'allProductsCount' => $allProducts->count(),
+            'store' => $store,
+            'quickLinksData' => $this->catalogService->resolveQuickLinksForCategory($jewelleryCat)
+                ?? $this->catalogService->resolveGlobalQuickLinks(),
+            'exploreCategories' => $jewelleryExplore['categories'],
+            'exploreProductCards' => $jewelleryExplore['productCards'],
+            'exploreMeta' => $jewelleryExplore['meta'] ?? null,
+            'bottomSeoData' => $jewelleryCat ? $this->catalogService->resolveBottomContentForCategory($jewelleryCat) : null,
+            'seoImage' => $jewelleryOgImage,
+            'seoTitle' => $targetCategory?->seo_title ?: 'Artificial & Imitation Jewellery | Kundan & AD Sets | Dhansree',
+            'seoDescription' => $targetCategory?->seo_description ?: 'Shop handcrafted imitation jewellery — Kundan sets, American Diamond necklaces, bridal chokers, earrings, mangalsutras, bangles & rings. Skin-friendly alloy with 24K & rose-gold plating.',
+        ]);
+    }
+
+    /**
      * Legacy Smart Living Hub: Permanently redirect to Women's Ethnic Fashion homepage
      */
     public function smartLiving(): RedirectResponse
@@ -236,6 +363,19 @@ class StorefrontController extends Controller
         }
         if ($isBedsheetCategory) {
             return $this->jaipuriBedsheets($request, $slug);
+        }
+
+        // Dedicated handler for Imitation Jewellery & all jewellery subcategories
+        $jewelleryRoot = Category::whereIn('slug', ['jewellery', 'artificial-jewellery'])->first();
+        $isJewelleryCategory = in_array($slug, CatalogBrowsingService::JEWELLERY_SLUGS, true);
+        if (!$isJewelleryCategory && $jewelleryRoot) {
+            $cat = Category::where('slug', $slug)->first();
+            if ($cat && ($cat->parent_id === $jewelleryRoot->id || str_contains($cat->slug, 'jewel'))) {
+                $isJewelleryCategory = true;
+            }
+        }
+        if ($isJewelleryCategory) {
+            return $this->jewellery($request, $slug);
         }
 
         // 2. Redirect non-women's fashion categories to homepage (only direct product links remain accessible)

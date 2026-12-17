@@ -71,6 +71,9 @@ class AdminSettingsWebController extends Controller
                 if ($request->has('featured_coupon_code') && Schema::hasColumn('store_settings', 'featured_coupon_code')) {
                     $settings->featured_coupon_code = strtoupper(trim((string) $request->input('featured_coupon_code')));
                 }
+                if (Schema::hasColumn('store_settings', 'jewellery_section_enabled')) {
+                    $settings->jewellery_section_enabled = $request->boolean('jewellery_section_enabled');
+                }
             }
 
             if ($section === 'announcement_bar' || $section === 'all') {
@@ -383,6 +386,7 @@ class AdminSettingsWebController extends Controller
                 'microsoft_clarity_id' => fn(Blueprint $t) => $t->string('microsoft_clarity_id', 64)->nullable(),
                 'featured_coupon_code' => fn(Blueprint $t) => $t->string('featured_coupon_code', 64)->nullable()->default('FESTIVE10'),
                 'announcement_bar_enabled' => fn(Blueprint $t) => $t->boolean('announcement_bar_enabled')->default(true),
+                'jewellery_section_enabled' => fn(Blueprint $t) => $t->boolean('jewellery_section_enabled')->default(false),
                 'announcement_bar_messages' => fn(Blueprint $t) => $t->text('announcement_bar_messages')->nullable(),
                 'bedsheet_sizes' => fn(Blueprint $t) => $t->text('bedsheet_sizes')->nullable(),
                 'google_automated_discounts_enabled' => fn(Blueprint $t) => $t->boolean('google_automated_discounts_enabled')->default(true),

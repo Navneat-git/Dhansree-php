@@ -197,21 +197,22 @@ class AiProductLearningService
     }
 
     /**
-     * @return array{women_clothing: int, bedsheets: int}
+     * @return array{women_clothing: int, bedsheets: int, jewellery: int}
      */
     public function countsByCategory(): array
     {
         try {
             if (!Schema::hasTable('ai_listing_learning_examples')) {
-                return ['women_clothing' => 0, 'bedsheets' => 0];
+                return ['women_clothing' => 0, 'bedsheets' => 0, 'jewellery' => 0];
             }
 
             return [
                 'women_clothing' => AiListingLearningExample::where('category', AiProductSchemaRegistry::CATEGORY_WOMEN)->count(),
                 'bedsheets' => AiListingLearningExample::where('category', AiProductSchemaRegistry::CATEGORY_BEDSHEETS)->count(),
+                'jewellery' => AiListingLearningExample::where('category', AiProductSchemaRegistry::CATEGORY_JEWELLERY)->count(),
             ];
         } catch (Throwable) {
-            return ['women_clothing' => 0, 'bedsheets' => 0];
+            return ['women_clothing' => 0, 'bedsheets' => 0, 'jewellery' => 0];
         }
     }
 

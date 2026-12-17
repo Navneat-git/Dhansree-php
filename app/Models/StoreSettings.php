@@ -40,6 +40,7 @@ class StoreSettings extends Model
         'newsletter_min_order_paise' => 'integer',
         'newsletter_popup_enabled' => 'boolean',
         'announcement_bar_enabled' => 'boolean',
+        'jewellery_section_enabled' => 'boolean',
         'bedsheet_sizes' => 'array',
         'google_automated_discounts_enabled' => 'boolean',
         'google_min_shipping_addon_paise' => 'integer',
@@ -53,6 +54,11 @@ class StoreSettings extends Model
         return static::findOr(1, function () {
             return static::first() ?? new static(['id' => 1]);
         });
+    }
+
+    public function isJewelleryEnabled(): bool
+    {
+        return (bool) ($this->jewellery_section_enabled ?? false);
     }
 
     public function getFeaturedCouponCodeAttribute(): string
