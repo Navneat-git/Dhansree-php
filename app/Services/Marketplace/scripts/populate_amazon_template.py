@@ -709,6 +709,8 @@ def populate_amazon_template(xlsm_path, json_path):
                 c_put('fulfillment_availability#1.lead_time_to_ship_max_days', 2, as_num=True)
                 c_put('purchasable_offer[marketplace_id=A21TJRUUN4KGV][audience=ALL]#1.our_price#1.schedule#1.value_with_tax', round(sp, 2), as_num=True)
                 c_put('purchasable_offer[marketplace_id=A21TJRUUN4KGV][audience=ALL]#1.maximum_retail_price#1.schedule#1.value_with_tax', round(mrp, 2), as_num=True)
+                c_put('unit_count[marketplace_id=A21TJRUUN4KGV]#1.value', 1, as_num=True)
+                c_put('unit_count[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN].value', 'Count')
 
                 c_put('item_weight[marketplace_id=A21TJRUUN4KGV]#1.value', wt_grams, as_num=True)
                 c_put('item_weight[marketplace_id=A21TJRUUN4KGV]#1.unit', 'Grams')

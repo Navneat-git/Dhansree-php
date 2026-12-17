@@ -855,7 +855,7 @@ class MarketplaceListingsTest extends TestCase
             $bedRows = json_decode((string) shell_exec('python3 -c ' . escapeshellarg(
                 'import json, openpyxl; wb=openpyxl.load_workbook(' . json_encode($bedPath, JSON_UNESCAPED_SLASHES) . '); ws=wb["Template"]; ' .
                 'keys={ws.cell(5, c).value: c for c in range(1, ws.max_column+1) if ws.cell(5, c).value}; ' .
-                'cols=["contribution_sku#1.value","product_type#1.value","brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","compliance_bed_linen_set_components[marketplace_id=A21TJRUUN4KGV]#1.value","flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit"]; ' .
+                'cols=["contribution_sku#1.value","product_type#1.value","brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","compliance_bed_linen_set_components[marketplace_id=A21TJRUUN4KGV]#1.value","flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","unit_count[marketplace_id=A21TJRUUN4KGV]#1.value","unit_count[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN].value"]; ' .
                 'out={"dvs": len(ws.data_validations.dataValidation), "rows": [{k: ws.cell(r, keys[k]).value for k in cols if k in keys} for r in range(7, ws.max_row+1)]}; ' .
                 'print(json.dumps(out))'
             )), true);
@@ -864,9 +864,15 @@ class MarketplaceListingsTest extends TestCase
             $this->assertSame(550, $bedRows['dvs']);
             $this->assertCount(3, $bedRows['rows']); // Parent + Double + Super King
             $this->assertSame('BED_LINEN_SET', $bedRows['rows'][0]['product_type#1.value']);
+            $this->assertNull($bedRows['rows'][0]['unit_count[marketplace_id=A21TJRUUN4KGV]#1.value']);
+            $this->assertNull($bedRows['rows'][0]['unit_count[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN].value']);
             $this->assertSame('Dhansree', $bedRows['rows'][1]['brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
             $this->assertSame('Double', $bedRows['rows'][1]['size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
             $this->assertSame('Super King', $bedRows['rows'][2]['size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
+            $this->assertEquals(1, $bedRows['rows'][1]['unit_count[marketplace_id=A21TJRUUN4KGV]#1.value']);
+            $this->assertSame('Count', $bedRows['rows'][1]['unit_count[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN].value']);
+            $this->assertEquals(1, $bedRows['rows'][2]['unit_count[marketplace_id=A21TJRUUN4KGV]#1.value']);
+            $this->assertSame('Count', $bedRows['rows'][2]['unit_count[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN].value']);
             $this->assertSame('Centimeters', $bedRows['rows'][1]['flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit']);
             $this->assertSame('Centimetres', $bedRows['rows'][1]['item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit']);
             $this->assertSame('Migrated Template', $bedRows['rows'][1]['merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value']);
