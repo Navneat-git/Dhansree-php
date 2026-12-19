@@ -22,6 +22,7 @@ class ProductImage extends Model
         'height' => 'integer',
         'byte_size' => 'integer',
         'is_actual_product_image' => 'boolean',
+        'is_amazon_main_image' => 'boolean',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];

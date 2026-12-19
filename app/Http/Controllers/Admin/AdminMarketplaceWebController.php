@@ -13,8 +13,10 @@ use App\Models\Product;
 use App\Models\ProductMarketplaceValue;
 use App\Models\StoreSettings;
 use App\Models\VariantMarketplaceValue;
+use App\Services\Catalog\AmazonMainImageAiService;
 use App\Services\Marketplace\FlipkartInventorySyncService;
 use App\Services\Marketplace\MarketplaceListingService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -53,6 +55,7 @@ class AdminMarketplaceWebController extends Controller
                 'category',
                 'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position'),
                 'images',
+                'amazonImages',
                 'marketplaceSyncs' => fn($q) => $q->where('platform', 'FLIPKART'),
             ])
             ->orderBy('name')
@@ -745,6 +748,7 @@ class AdminMarketplaceWebController extends Controller
             ->with([
                 'variants' => fn($q) => $q->whereNull('archived_at')->orderBy('position')->with(['optionValues.option', 'inventoryLevels']),
                 'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues.optionValue']),
+                'amazonImages' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues.optionValue']),
                 'category',
                 'productAttributes',
             ])
@@ -810,6 +814,15 @@ class AdminMarketplaceWebController extends Controller
                 }
             }
 
+            $amazonProductUrls = [];
+            foreach ($product->amazonImages as $aImg) {
+                $resolved = MarketplaceListingService::marketplaceImageUrl($aImg->url, $siteUrl);
+                if ($resolved !== '' && !in_array($resolved, $amazonProductUrls, true)) {
+                    $amazonProductUrls[] = $resolved;
+                }
+            }
+            $productLevelImages = array_values(array_unique(array_merge($amazonProductUrls, $imageUrls)));
+
             $firstSku = $product->variants->first()?->sku;
             $baseStyleCode = $firstSku
                 ? preg_replace($sizeSuffixRegex, '', $firstSku)
@@ -863,6 +876,38 @@ class AdminMarketplaceWebController extends Controller
                 }
 
                 $variantImages = $this->collectVariantImageUrls($product, $matchedImages, $imageUrls, $siteUrl);
+
+                // Prioritize matching Amazon Pure White-BG main images as Image #0 (main_product_image_locator)
+                // while preserving storefront photos as secondary images (other_product_image_locator_1..8).
+                if ($product->amazonImages->isNotEmpty()) {
+                    $matchedAmazon = $product->amazonImages->filter(function ($img) use ($variant, $colorName, $designName) {
+                        if ($img->productImageVariants->contains('variant_id', $variant->id)) {
+                            return true;
+                        }
+                        return $img->productImageOptionValues->contains(function ($iov) use ($colorName, $designName) {
+                            $val = (string) ($iov->optionValue?->value ?? '');
+                            return ($colorName !== '' && strcasecmp($val, $colorName) === 0)
+                                || ($designName !== null && $designName !== '' && strcasecmp($val, $designName) === 0);
+                        });
+                    })->values();
+
+                    if ($matchedAmazon->isEmpty()) {
+                        $matchedAmazon = $product->amazonImages;
+                    }
+
+                    $amazonUrls = [];
+                    foreach ($matchedAmazon as $aImg) {
+                        $resolved = MarketplaceListingService::marketplaceImageUrl($aImg->url, $siteUrl);
+                        if ($resolved !== '' && !in_array($resolved, $amazonUrls, true)) {
+                            $amazonUrls[] = $resolved;
+                        }
+                    }
+
+                    if (!empty($amazonUrls)) {
+                        $variantImages = array_values(array_unique(array_merge($amazonUrls, $variantImages)));
+                    }
+                }
+
                 $sp = $variant->price_rupees > 0 ? $variant->price_rupees : ($kind === 'bedsheet' ? 899.0 : 1299.0);
                 $mrp = $variant->mrp_rupees > $sp ? $variant->mrp_rupees : round($sp * 1.4);
                 $weightGrams = $variant->weight_grams ?: ($kind === 'bedsheet' ? 850 : 350);
@@ -900,7 +945,7 @@ class AdminMarketplaceWebController extends Controller
                 ],
                 'attributes' => (object) $attrs,
                 'variants' => $variantsPayload,
-                'images' => $imageUrls,
+                'images' => $productLevelImages,
             ];
         }
 
@@ -928,6 +973,46 @@ class AdminMarketplaceWebController extends Controller
         return response()->download($tempExcelPath, $downloadName, [
             'Content-Type' => 'application/vnd.ms-excel.sheet.macroEnabled.12',
         ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * Generate missing Amazon pure-white-background main images via AI for a single product (AJAX from Amazon tab).
+     */
+    public function generateAmazonWhiteBg(Request $request, Product $product, AmazonMainImageAiService $aiService): JsonResponse
+    {
+        $validated = $request->validate([
+            'provider' => 'nullable|string|in:auto,gemini,openai',
+            'mode' => 'nullable|string|in:model_studio,white_bg_clean',
+            'custom_prompt' => 'nullable|string|max:600',
+            'force' => 'nullable|boolean',
+        ]);
+
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(240);
+        }
+
+        $adminUser = $request->attributes->get('admin_user');
+        $result = $aiService->generateMissingForProduct(
+            product: $product,
+            provider: (string) ($validated['provider'] ?? 'auto'),
+            mode: (string) ($validated['mode'] ?? 'model_studio'),
+            customPrompt: (string) ($validated['custom_prompt'] ?? ''),
+            force: (bool) ($validated['force'] ?? false),
+            adminUserId: $adminUser?->id,
+            request: $request
+        );
+
+        $totalAmazon = $product->amazonImages()->count();
+
+        return response()->json([
+            'success' => empty($result['errors']) || !empty($result['generated']),
+            'product_id' => $product->id,
+            'generated_count' => count($result['generated']),
+            'skipped' => $result['skipped'],
+            'errors' => $result['errors'],
+            'amazon_images_count' => $totalAmazon,
+            'generated_urls' => collect($result['generated'])->map(fn($img) => $img->url)->values()->all(),
+        ], !empty($result['errors']) && empty($result['generated']) ? 422 : 200);
     }
 
     /**

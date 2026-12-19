@@ -750,6 +750,17 @@
                             </label>
                             <p class="text-[11px] text-slate-400 mt-0.5">Displays an authentic "Actual Product Image" trust badge on these photos in the storefront gallery.</p>
                         </div>
+                        <div class="mt-2 pt-2 border-t border-slate-100">
+                            <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                                <input type="checkbox" name="is_amazon_main_image" value="1"
+                                       class="rounded border-slate-300 text-amber-600 focus:ring-amber-500">
+                                <span class="flex items-center gap-1.5">
+                                    <span>Save as Amazon Pure White-BG Main Image</span>
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-900 text-amber-300">AMAZON ONLY</span>
+                                </span>
+                            </label>
+                            <p class="text-[11px] text-slate-400 mt-0.5">Auto-padded to a #FFFFFF white JPEG canvas for Amazon's MAIN image slot. Never shown on dhansree.com.</p>
+                        </div>
                     </div>
                 </div>
 
@@ -1520,6 +1531,109 @@
             </div>
         </div>
 
+        <!-- Amazon Compliant Pure White-BG Main Images (Hidden on Storefront) -->
+        <div class="rounded-xl border border-amber-300/80 bg-gradient-to-br from-amber-50/60 via-white to-white shadow-xs p-6 space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 border-b border-amber-200/70 pb-3">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                        <span>Amazon MAIN Images — Pure White Background (#FFFFFF)</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-900 text-amber-300">
+                            {{ $product->amazonImages->count() }} Ready
+                        </span>
+                    </h2>
+                    <p class="text-xs text-slate-600 mt-0.5">
+                        Used <strong>only</strong> as Amazon's <code>main_product_image_locator</code> during Excel export (your website keeps your original styled photos). Fits full outfit/product uncropped on a 1200&times;1600 / 1600&times;1600 pure white JPEG canvas.
+                    </p>
+                </div>
+
+                @if($product->images->isNotEmpty())
+                    <form method="POST" action="{{ route('admin.products.amazon-white-bg', $product) }}"
+                          x-data="{ generating: false }"
+                          @submit="generating = true; saveScrollPosition()"
+                          class="flex flex-wrap items-center gap-2 shrink-0">
+                        @csrf
+                        <select name="provider" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 font-medium">
+                            <option value="auto">AI: Auto (Gemini &rarr; OpenAI)</option>
+                            <option value="gemini">Google Gemini (Nano Banana 2)</option>
+                            <option value="openai">OpenAI ChatGPT (gpt-image-2)</option>
+                        </select>
+                        <select name="mode" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 font-medium">
+                            <option value="model_studio">New Studio Model (Full Body + White BG)</option>
+                            <option value="white_bg_clean">Keep Same Pose (Pure White BG + Uncrop)</option>
+                        </select>
+                        <button type="submit" :disabled="generating"
+                                class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-amber-300 text-xs font-bold shadow-xs cursor-pointer transition-colors">
+                            <span x-show="!generating">✨ Generate Missing Colors with AI</span>
+                            <span x-show="generating" x-cloak>⏳ Generating with AI (15–40s)...</span>
+                        </button>
+                    </form>
+                @endif
+            </div>
+
+            @if($product->amazonImages->isNotEmpty())
+                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                    @foreach($product->amazonImages as $aImg)
+                        @php
+                            $aPinnedVals = $product->options->flatMap->values->whereIn('id', $aImg->productImageOptionValues->pluck('option_value_id')->all());
+                            $aPinnedVars = $product->variants->whereIn('id', $aImg->productImageVariants->pluck('variant_id')->all());
+                        @endphp
+                        <div class="rounded-xl border border-amber-200 bg-white p-3 space-y-2.5 shadow-2xs flex flex-col justify-between">
+                            <div class="space-y-2">
+                                <div class="aspect-square rounded-lg overflow-hidden bg-white relative border border-slate-200">
+                                    <img src="{{ $aImg->url }}" alt="{{ $aImg->alt_text }}" class="w-full h-full object-contain">
+                                    <span class="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-slate-900 text-amber-300 shadow-xs">
+                                        AMAZON MAIN
+                                    </span>
+                                    <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded text-[9px] font-mono bg-black/70 text-white">
+                                        #{{ $aImg->position }}
+                                    </span>
+                                </div>
+                                <div class="text-[11px] text-slate-500 font-mono">
+                                    {{ $aImg->width }} &times; {{ $aImg->height }} px ({{ round($aImg->byte_size / 1024) }} KB)
+                                </div>
+                                <div class="flex items-center gap-1 flex-wrap">
+                                    @if($aPinnedVals->isNotEmpty() || $aPinnedVars->isNotEmpty())
+                                        @foreach($aPinnedVals as $pv)
+                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                                                {{ $optionNameByValueId[$pv->id] ?? 'Option' }}: {{ $pv->value }}
+                                            </span>
+                                        @endforeach
+                                        @foreach($aPinnedVars as $pVar)
+                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 font-mono">
+                                                {{ $pVar->display_option_label }}
+                                            </span>
+                                        @endforeach
+                                    @else
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] text-amber-800 bg-amber-50 border border-amber-200">
+                                            Default Product White-BG Main
+                                        </span>
+                                    @endif
+                                </div>
+                            </div>
+
+                            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                                <a href="{{ $aImg->url }}" download="amazon-main-{{ $product->id }}-{{ $aImg->id }}.jpg"
+                                   class="font-semibold text-emerald-700 hover:underline">
+                                    Download JPG
+                                </a>
+                                <form method="POST" action="{{ route('admin.images.delete', $aImg) }}" @submit="saveScrollPosition()">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="font-semibold text-rose-600 hover:underline cursor-pointer">
+                                        Delete
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            @else
+                <div class="rounded-lg border border-dashed border-amber-300 bg-white/70 p-4 text-xs text-slate-600">
+                    No Amazon Pure White-BG main images generated yet. Click <strong>"✨ Generate Missing Colors with AI"</strong> above, or click <strong>"✨ Make Amazon White-BG"</strong> on any individual photo below.
+                </div>
+            @endif
+        </div>
+
         <!-- Images Grid -->
         <div id="product-gallery"
              class="rounded-xl border border-slate-200/80 bg-white shadow-xs p-6 space-y-4"
@@ -1583,7 +1697,7 @@
                          x-show="!isDeleted({{ $img->id }})"
                          class="rounded-xl border p-3 space-y-2.5 relative flex flex-col justify-between shadow-2xs hover:shadow-xs transition-all"
                          :class="isSelected({{ $img->id }}) ? 'border-rose-500 ring-2 ring-rose-500/25 bg-rose-50/20' : 'border-slate-200 bg-white'"
-                         x-data="{ editModal: false }">
+                         x-data="{ editModal: false, amzModal: false, amzBusy: false }">
                         <div class="space-y-2">
                             <div @click="toggleSelect({{ $img->id }})"
                                  class="aspect-square rounded-lg overflow-hidden bg-slate-100 relative border border-slate-200 cursor-pointer group">
@@ -1695,6 +1809,11 @@
                                     class="w-full py-2 px-3 rounded-lg text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 transition-colors flex items-center justify-center gap-1.5 shadow-2xs">
                                 <svg class="w-3.5 h-3.5 text-amber-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
                                 <span>Pin to Color / Edit Alt</span>
+                            </button>
+
+                            <button type="button" @click="amzModal = true"
+                                    class="w-full py-1.5 px-3 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-800 transition-colors flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer">
+                                <span>✨ Make Amazon White-BG</span>
                             </button>
 
                             <div class="flex items-center justify-between gap-1 text-[11px]">
@@ -1872,6 +1991,69 @@
                                         <button type="submit" class="px-5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-all flex items-center gap-1.5">
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                                             <span>Save Changes</span>
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+
+                        <!-- Amazon White-BG AI Generator Modal -->
+                        <div x-show="amzModal" x-cloak
+                             class="fixed inset-0 z-50 overflow-y-auto bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+                             @keydown.escape.window="amzModal = false">
+                            <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 text-left"
+                                 @click.outside="amzModal = false">
+                                <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                                    <div>
+                                        <h3 class="text-sm font-bold text-slate-900">Generate Amazon Pure White-BG Main Image</h3>
+                                        <p class="text-[11px] text-slate-500">Preserves your exact outfit, color &amp; embroidery on a pure #FFFFFF background.</p>
+                                    </div>
+                                    <button type="button" @click="amzModal = false" class="text-slate-400 hover:text-slate-600 text-lg leading-none">&times;</button>
+                                </div>
+
+                                <form method="POST" action="{{ route('admin.images.amazon-white-bg', $img) }}"
+                                      @submit="amzBusy = true; saveScrollPosition()"
+                                      class="space-y-3.5">
+                                    @csrf
+                                    <div class="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                                        <img src="{{ $img->url }}" class="w-16 h-16 rounded-lg object-contain border border-slate-200 bg-white shrink-0">
+                                        <div class="text-[11px] text-slate-600 leading-relaxed">
+                                            Saves a <strong>1200&times;1600 / 1600&times;1600 px</strong> uncropped pure-white JPG under <strong>Amazon MAIN Images</strong> (keeping website photos untouched) with the same pinned color tags.
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-semibold text-slate-700 mb-1">AI Image Engine</label>
+                                        <select name="provider" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-900 bg-white">
+                                            <option value="auto">Auto (Google Gemini Nano Banana 2 &rarr; OpenAI Fallback)</option>
+                                            <option value="gemini">Google Gemini (Nano Banana 2 / Image)</option>
+                                            <option value="openai">OpenAI ChatGPT Image (gpt-image-2)</option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-semibold text-slate-700 mb-1">Framing &amp; Model Mode</label>
+                                        <select name="mode" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-900 bg-white">
+                                            <option value="model_studio">New Full-Length Studio Model (White BG, No Cropping, Exact Outfit)</option>
+                                            <option value="white_bg_clean">Keep Same Model / Product Pose (Pure White BG + Uncrop Padding)</option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs font-semibold text-slate-700 mb-1">Optional Notes for AI</label>
+                                        <input type="text" name="custom_prompt" maxlength="500"
+                                               placeholder="e.g. Drape dupatta over shoulder, show full ankle-length salwar clearly"
+                                               class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-900">
+                                    </div>
+
+                                    <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                                        <button type="button" @click="amzModal = false" class="px-3.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-800">
+                                            Cancel
+                                        </button>
+                                        <button type="submit" :disabled="amzBusy"
+                                                class="px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-amber-300 font-bold text-xs shadow-xs transition-all cursor-pointer">
+                                            <span x-show="!amzBusy">✨ Generate White-BG Image</span>
+                                            <span x-show="amzBusy" x-cloak>⏳ Generating with AI...</span>
                                         </button>
                                     </div>
                                 </form>

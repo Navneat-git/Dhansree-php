@@ -385,6 +385,8 @@ Route::prefix('admin')->group(function () {
         Route::put('/catalog/images/{image}', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'updateImage'])->name('admin.images.update');
         Route::post('/catalog/images/{image}/set-primary', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'setPrimaryImage'])->name('admin.images.set-primary');
         Route::post('/catalog/images/{image}/move/{direction}', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'moveImage'])->name('admin.images.move');
+        Route::post('/catalog/images/{image}/amazon-white-bg', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'generateAmazonMainImage'])->name('admin.images.amazon-white-bg');
+        Route::post('/catalog/products/{product}/amazon-white-bg', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'generateAmazonMissingImages'])->name('admin.products.amazon-white-bg');
 
         Route::post('/catalog/products/{product}/upload-video', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'uploadVideo'])->name('admin.products.upload-video');
         Route::put('/catalog/videos/{video}', [\App\Http\Controllers\Admin\AdminProductWebController::class, 'updateVideo'])->name('admin.videos.update');
@@ -404,6 +406,7 @@ Route::prefix('admin')->group(function () {
             Route::post('/meesho-populate', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'populateMeeshoTemplate'])->name('meesho-populate');
             Route::get('/amazon-template', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'downloadAmazonTemplate'])->name('amazon-template');
             Route::post('/amazon-populate', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'populateAmazonTemplate'])->name('amazon-populate');
+            Route::post('/amazon-white-bg/{product}', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'generateAmazonWhiteBg'])->name('amazon-white-bg');
             Route::get('/copy', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'copyTsv'])->name('copy');
             Route::post('/products/{product}/values', [\App\Http\Controllers\Admin\AdminMarketplaceWebController::class, 'saveProductValues'])->name('products.values');
         });

@@ -77,7 +77,9 @@ class Product extends Model
 
     public function images(): HasMany
     {
-        return $this->hasMany(ProductImage::class, 'product_id', 'id')->orderBy('position');
+        return $this->hasMany(ProductImage::class, 'product_id', 'id')
+            ->where('is_amazon_main_image', false)
+            ->orderBy('position');
     }
 
     public function productImages(): HasMany
@@ -85,9 +87,25 @@ class Product extends Model
         return $this->images();
     }
 
+    public function amazonImages(): HasMany
+    {
+        return $this->hasMany(ProductImage::class, 'product_id', 'id')
+            ->where('is_amazon_main_image', true)
+            ->orderBy('position');
+    }
+
+    public function allImages(): HasMany
+    {
+        return $this->hasMany(ProductImage::class, 'product_id', 'id')
+            ->orderBy('is_amazon_main_image')
+            ->orderBy('position');
+    }
+
     public function primaryImage(): HasOne
     {
-        return $this->hasOne(ProductImage::class, 'product_id', 'id')->where('position', 0);
+        return $this->hasOne(ProductImage::class, 'product_id', 'id')
+            ->where('is_amazon_main_image', false)
+            ->where('position', 0);
     }
 
     public function videos(): HasMany

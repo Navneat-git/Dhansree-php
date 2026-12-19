@@ -30,6 +30,14 @@
     amazonCategoryId: '',
     amazonBrandMode: 'generic',
     amazonShippingTemplate: 'Migrated Template',
+    amazonAiProvider: 'auto',
+    amazonAiMode: 'model_studio',
+    amazonAiCustomPrompt: '',
+    amazonAiForce: false,
+    amazonAiRunning: false,
+    amazonAiProgressText: '',
+    amazonAiSummary: '',
+    amazonAiError: '',
     isSubmitting: false,
     downloadDone: false,
     products: {{ \Illuminate\Support\Js::from($products->map(function ($p) {
@@ -45,6 +53,8 @@
             'flipkart_uploaded' => $fkSync !== null,
             'flipkart_fsn' => $fkSync?->external_id ?? '',
             'flipkart_skus_count' => (int) ($fkSync?->matched_skus_count ?? 0),
+            'amazon_images_count' => $p->amazonImages->count(),
+            'amazon_ready' => $p->amazonImages->isNotEmpty(),
             'image' => $p->primary_image_url ?: '/assets/images/placeholder.png',
             'variants_count' => $p->variants->count(),
             'sizes' => $p->variants->map(fn($v) => $v->size_option ?: $v->display_option_label)->filter()->values()->all(),
@@ -218,6 +228,58 @@
             || document.getElementById('amazon-template-card');
         if (el) {
             el.scrollIntoView({ behavior: 'smooth' });
+        }
+    },
+    async generateSelectedAmazonWhiteBg() {
+        if (this.amazonAiRunning || this.selectedProductIds.length === 0) return;
+        this.amazonAiRunning = true;
+        this.amazonAiSummary = '';
+        this.amazonAiError = '';
+        const ids = [...this.selectedProductIds];
+        let totalGenerated = 0;
+        let totalSkipped = 0;
+        const errList = [];
+        const csrf = document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || @js(csrf_token());
+
+        for (let i = 0; i < ids.length; i++) {
+            const pid = String(ids[i]);
+            const prod = this.products.find(p => String(p.id) === pid);
+            this.amazonAiProgressText = `Processing ${i + 1} / ${ids.length}: ${prod ? prod.name.slice(0, 32) : ('#' + pid)}...`;
+            try {
+                const res = await fetch(`{{ url('/admin/marketplace/amazon-white-bg') }}/${pid}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrf,
+                    },
+                    body: JSON.stringify({
+                        provider: this.amazonAiProvider,
+                        mode: this.amazonAiMode,
+                        custom_prompt: this.amazonAiCustomPrompt,
+                        force: Boolean(this.amazonAiForce),
+                    }),
+                });
+                const data = await res.json();
+                totalGenerated += Number(data.generated_count || 0);
+                totalSkipped += Number(data.skipped || 0);
+                if (prod && typeof data.amazon_images_count !== 'undefined') {
+                    prod.amazon_images_count = Number(data.amazon_images_count);
+                    prod.amazon_ready = prod.amazon_images_count > 0;
+                }
+                if (Array.isArray(data.errors) && data.errors.length > 0) {
+                    errList.push(...data.errors);
+                }
+            } catch (e) {
+                errList.push(`#${pid}: ${e.message}`);
+            }
+        }
+
+        this.amazonAiRunning = false;
+        this.amazonAiProgressText = '';
+        this.amazonAiSummary = `Done: ${totalGenerated} White-BG image(s) generated` + (totalSkipped > 0 ? `, ${totalSkipped} color(s) already ready` : '') + '.';
+        if (errList.length > 0) {
+            this.amazonAiError = errList.slice(0, 3).join(' | ');
         }
     },
     async copyTable() {
@@ -1105,8 +1167,13 @@
                                                 <span class="truncate text-slate-500" x-text="prod.category_name"></span>
                                             </div>
                                         </div>
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 shrink-0"
-                                              x-text="prod.variants_count + ' variants'"></span>
+                                        <div class="flex flex-col items-end gap-1 shrink-0">
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800"
+                                                  x-text="prod.variants_count + ' variants'"></span>
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold"
+                                                  :class="prod.amazon_ready ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700 border border-rose-200'"
+                                                  x-text="prod.amazon_ready ? ('✓ White-BG (' + prod.amazon_images_count + ')') : 'Needs White-BG'"></span>
+                                        </div>
                                     </label>
                                 </template>
                                 <div x-show="filteredAmazonProducts.length === 0" class="p-6 text-center text-xs text-slate-400">
@@ -1139,6 +1206,56 @@
                                        placeholder="Migrated Template">
                                 <p class="text-[10px] text-slate-500 mt-1">Default from sheet dropdown: <code>Migrated Template</code></p>
                             </div>
+                        </div>
+
+                        <!-- AI Amazon White-BG Image Studio -->
+                        <div class="rounded-xl border border-slate-200 bg-slate-900 text-white p-3.5 space-y-2.5 shadow-xs">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <div class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                                        <span>✨ AI Amazon White-BG Main Image Studio</span>
+                                    </div>
+                                    <p class="text-[10.5px] text-slate-300 mt-0.5">
+                                        Prevents "Search Suppressed" errors by generating 1200&times;1600 pure <code>#FFFFFF</code> uncropped MAIN images per color while keeping your website photos untouched.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <select x-model="amazonAiProvider"
+                                        class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-white">
+                                    <option value="auto">AI Engine: Auto (Gemini &rarr; OpenAI)</option>
+                                    <option value="gemini">Google Gemini (Nano Banana 2)</option>
+                                    <option value="openai">OpenAI ChatGPT (gpt-image-2)</option>
+                                </select>
+                                <select x-model="amazonAiMode"
+                                        class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-white">
+                                    <option value="model_studio">New Studio Model (Full Body + Exact Outfit)</option>
+                                    <option value="white_bg_clean">Keep Same Pose (Remove BG + White Pad)</option>
+                                </select>
+                            </div>
+
+                            <div class="flex flex-col sm:flex-row gap-2">
+                                <input type="text" x-model="amazonAiCustomPrompt"
+                                       placeholder="Optional note (e.g. show full bottom & dupatta clearly)"
+                                       class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-white placeholder:text-slate-400">
+                                <label class="inline-flex items-center gap-1.5 text-[10.5px] text-slate-300 shrink-0 cursor-pointer px-1">
+                                    <input type="checkbox" x-model="amazonAiForce" class="rounded border-slate-600 bg-slate-800 text-amber-500">
+                                    <span>Regenerate existing</span>
+                                </label>
+                            </div>
+
+                            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <button type="button"
+                                        @click="generateSelectedAmazonWhiteBg()"
+                                        :disabled="amazonAiRunning || selectedProductIds.length === 0"
+                                        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-[11px] font-extrabold transition-colors cursor-pointer">
+                                    <span x-show="!amazonAiRunning">✨ Generate White-BG Images for Selected (<span x-text="selectedProductIds.length"></span>)</span>
+                                    <span x-show="amazonAiRunning" x-cloak x-text="amazonAiProgressText || 'Generating...'"></span>
+                                </button>
+                                <span x-show="amazonAiSummary" x-cloak class="text-[11px] font-semibold text-emerald-300" x-text="amazonAiSummary"></span>
+                            </div>
+                            <p x-show="amazonAiError" x-cloak class="text-[10.5px] text-rose-300" x-text="amazonAiError"></p>
                         </div>
 
                         <div>

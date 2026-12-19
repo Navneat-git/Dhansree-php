@@ -1,0 +1,316 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Enums\AdminUserStatus;
+use App\Enums\ProductStatus;
+use App\Models\AdminRole;
+use App\Models\AdminUser;
+use App\Models\Category;
+use App\Models\MarketplaceTemplate;
+use App\Models\Product;
+use App\Models\ProductImage;
+use App\Models\ProductOption;
+use App\Models\ProductOptionValue;
+use App\Models\ProductVariant;
+use App\Services\Catalog\ProductImageService;
+use App\Support\Auth\AdminSessionManager;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class AmazonWhiteBgImageAiTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private AdminUser $admin;
+    private string $rawToken;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withCredentials();
+
+        $role = AdminRole::firstOrCreate(
+            ['code' => 'SUPER_ADMIN'],
+            ['name' => 'Super Administrator', 'grants_all_permissions' => true]
+        );
+
+        $this->admin = AdminUser::create([
+            'email' => 'amz_img_admin_' . uniqid() . '@dhansree.test',
+            'name' => 'Amazon Image Admin',
+            'password_hash' => '$argon2id$v=19$m=19456,t=2,p=1$fakehash',
+            'status' => AdminUserStatus::ACTIVE,
+            'failed_login_attempts' => 0,
+            'locked_until' => null,
+            'password_change_required' => false,
+        ]);
+        $this->admin->roles()->attach($role->id);
+
+        $session = AdminSessionManager::createSession($this->admin);
+        $this->rawToken = $session['token'];
+    }
+
+    private function asAdmin()
+    {
+        return $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawToken);
+    }
+
+    private function makePngBytes(int $w = 400, int $h = 500, int $r = 210, int $g = 90, int $b = 45): string
+    {
+        $im = imagecreatetruecolor($w, $h);
+        $bg = imagecolorallocate($im, $r, $g, $b);
+        imagefilledrectangle($im, 0, 0, $w, $h, $bg);
+        ob_start();
+        imagepng($im);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($im);
+
+        return $bytes;
+    }
+
+    private function createFakeImage(string $filename, int $w = 400, int $h = 500, int $r = 210, int $g = 90, int $b = 45): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent($filename, $this->makePngBytes($w, $h, $r, $g, $b));
+    }
+
+    public function test_gemini_white_bg_image_generation_preserves_storefront_gallery_and_uses_pure_white_canvas(): void
+    {
+        Config::set('services.gemini.api_key', 'AIzaSyTestWhiteBgKey');
+        Config::set('services.gemini.image_model', 'gemini-3.1-flash-image');
+
+        $cat = Category::firstOrCreate(
+            ['slug' => 'women-suit-set'],
+            ['name' => 'Women Suit Set', 'is_visible' => true]
+        );
+
+        $uid = uniqid();
+        $product = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Cotton Farshi Suit Set Test ' . $uid,
+            'slug' => 'cotton-farshi-suit-test-' . $uid,
+            'brand' => 'Dhansree',
+            'card_shape' => 'PORTRAIT',
+            'status' => ProductStatus::ACTIVE,
+            'published_at' => now(),
+        ]);
+
+        $colorOpt = ProductOption::create([
+            'product_id' => $product->id,
+            'name' => 'Color',
+            'position' => 0,
+        ]);
+        $orangeVal = ProductOptionValue::create([
+            'option_id' => $colorOpt->id,
+            'value' => 'Orange',
+            'position' => 0,
+        ]);
+
+        $imageService = app(ProductImageService::class);
+        $storefrontImg = $imageService->addImage(
+            $product,
+            $this->createFakeImage('orange-suit.png', 500, 700, 220, 120, 60),
+            'Orange Farshi Suit',
+            [],
+            [$orangeVal->id],
+            $this->admin->id
+        );
+
+        // Mock Gemini image generation response returning a valid 900x1200 image
+        $aiOutBytes = $this->makePngBytes(900, 1200, 255, 255, 255);
+        $capturedRequest = null;
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent' => function ($req) use (&$capturedRequest, $aiOutBytes) {
+                $capturedRequest = $req->data();
+                return Http::response([
+                    'candidates' => [
+                        [
+                            'content' => [
+                                'parts' => [
+                                    [
+                                        'inlineData' => [
+                                            'mimeType' => 'image/png',
+                                            'data' => base64_encode($aiOutBytes),
+                                        ],
+                                    ],
+                                ],
+                            ],
+                            'finishReason' => 'STOP',
+                        ],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        $res = $this->asAdmin()->postJson(route('admin.images.amazon-white-bg', $storefrontImg), [
+            'provider' => 'gemini',
+            'mode' => 'model_studio',
+            'custom_prompt' => 'Keep embroidered border intact',
+        ]);
+
+        $res->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('width', 1200)
+            ->assertJsonPath('height', 1600);
+
+        $this->assertNotNull($capturedRequest);
+        $this->assertSame('3:4', $capturedRequest['generationConfig']['imageConfig']['aspectRatio']);
+        $promptText = $capturedRequest['contents'][0]['parts'][1]['text'] ?? '';
+        $this->assertStringContainsString('PURE WHITE STUDIO BACKGROUND', $promptText);
+        $this->assertStringContainsString('Keep embroidered border intact', $promptText);
+
+        $product->refresh();
+        // Storefront gallery still only sees the original 1 photo
+        $this->assertCount(1, $product->images);
+        $this->assertSame($storefrontImg->id, $product->images->first()->id);
+
+        // Amazon White-BG gallery has the 1200x1600 JPG linked to Orange
+        $this->assertCount(1, $product->amazonImages);
+        $amzImg = $product->amazonImages->first();
+        $this->assertTrue($amzImg->is_amazon_main_image);
+        $this->assertSame(1200, $amzImg->width);
+        $this->assertSame(1600, $amzImg->height);
+        $this->assertStringEndsWith('.jpg', $amzImg->storage_key);
+        $this->assertSame([$orangeVal->id], $amzImg->productImageOptionValues->pluck('option_value_id')->all());
+
+        // Check outer corner pixel RGB is pure white (255,255,255)
+        $savedPath = storage_path('app/public/media/' . $amzImg->storage_key);
+        $this->assertFileExists($savedPath);
+        $gd = imagecreatefromjpeg($savedPath);
+        $rgb = imagecolorat($gd, 0, 0);
+        imagedestroy($gd);
+        $this->assertSame(255, ($rgb >> 16) & 0xFF);
+        $this->assertSame(255, ($rgb >> 8) & 0xFF);
+        $this->assertSame(255, $rgb & 0xFF);
+
+        // Deleting the Amazon image must succeed cleanly without touching the last active storefront image guard
+        $delRes = $this->asAdmin()->deleteJson(route('admin.images.delete', $amzImg));
+        $delRes->assertOk()->assertJsonPath('success', true);
+        $this->assertCount(0, $product->amazonImages()->get());
+        $this->assertCount(1, $product->images()->get());
+    }
+
+    public function test_openai_batch_generation_deduplicates_by_color_and_amazon_xlsm_uses_white_bg_as_main(): void
+    {
+        Config::set('services.openai.api_key', 'sk-test-openai-img-key');
+        Config::set('services.openai.image_model', 'gpt-image-2');
+
+        MarketplaceTemplate::firstOrCreate(
+            ['platform' => 'AMAZON'],
+            ['name' => 'Amazon India', 'description' => 'Amazon Seller Central Bulk Template', 'is_active' => true]
+        );
+
+        $cat = Category::firstOrCreate(
+            ['slug' => 'women-suit-set'],
+            ['name' => 'Women Suit Set', 'is_visible' => true]
+        );
+
+        $uid = uniqid();
+        $product = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Multi Color Embroidery Kurta Set ' . $uid,
+            'slug' => 'multi-color-kurta-set-' . $uid,
+            'brand' => 'Dhansree',
+            'card_shape' => 'PORTRAIT',
+            'hsn_code' => '62041200',
+            'gst_rate_bps' => 500,
+            'status' => ProductStatus::ACTIVE,
+            'published_at' => now(),
+        ]);
+
+        $colorOpt = ProductOption::create(['product_id' => $product->id, 'name' => 'Color', 'position' => 0]);
+        $sizeOpt = ProductOption::create(['product_id' => $product->id, 'name' => 'Size', 'position' => 1]);
+        $blueVal = ProductOptionValue::create(['option_id' => $colorOpt->id, 'value' => 'Blue', 'position' => 0]);
+        $pinkVal = ProductOptionValue::create(['option_id' => $colorOpt->id, 'value' => 'Pink', 'position' => 1]);
+        $mVal = ProductOptionValue::create(['option_id' => $sizeOpt->id, 'value' => 'M', 'position' => 0]);
+        $lVal = ProductOptionValue::create(['option_id' => $sizeOpt->id, 'value' => 'L', 'position' => 1]);
+
+        $vBlueM = ProductVariant::create(['product_id' => $product->id, 'sku' => "DS-AMZ-BLU-M-{$uid}", 'price_paise' => 129900, 'mrp_paise' => 199900, 'option_signature' => 'Blue|M', 'position' => 0]);
+        $vBlueL = ProductVariant::create(['product_id' => $product->id, 'sku' => "DS-AMZ-BLU-L-{$uid}", 'price_paise' => 129900, 'mrp_paise' => 199900, 'option_signature' => 'Blue|L', 'position' => 1]);
+        $vPinkM = ProductVariant::create(['product_id' => $product->id, 'sku' => "DS-AMZ-PNK-M-{$uid}", 'price_paise' => 139900, 'mrp_paise' => 219900, 'option_signature' => 'Pink|M', 'position' => 2]);
+        $vBlueM->optionValues()->attach([$blueVal->id => ['option_id' => $colorOpt->id], $mVal->id => ['option_id' => $sizeOpt->id]]);
+        $vBlueL->optionValues()->attach([$blueVal->id => ['option_id' => $colorOpt->id], $lVal->id => ['option_id' => $sizeOpt->id]]);
+        $vPinkM->optionValues()->attach([$pinkVal->id => ['option_id' => $colorOpt->id], $mVal->id => ['option_id' => $sizeOpt->id]]);
+
+        $imageService = app(ProductImageService::class);
+        $blueStoreImg = $imageService->addImage($product, $this->createFakeImage('blue-studio.png'), 'Blue Studio', [], [$blueVal->id], $this->admin->id);
+        $pinkStoreImg = $imageService->addImage($product, $this->createFakeImage('pink-studio.png'), 'Pink Studio', [], [$pinkVal->id], $this->admin->id);
+
+        $openaiCalls = 0;
+        $fakeOut = $this->makePngBytes(1024, 1536, 255, 255, 255);
+        Http::fake([
+            'https://api.openai.com/v1/images/edits' => function () use (&$openaiCalls, $fakeOut) {
+                $openaiCalls++;
+                return Http::response([
+                    'data' => [
+                        ['b64_json' => base64_encode($fakeOut)],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        // 1. Trigger batch generation for product from Amazon Marketplace tab (only 2 calls for Blue & Pink, not 3 variants!)
+        $genRes = $this->asAdmin()->postJson(route('admin.marketplace.amazon-white-bg', $product), [
+            'provider' => 'openai',
+            'mode' => 'model_studio',
+        ]);
+        $genRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('generated_count', 2)
+            ->assertJsonPath('amazon_images_count', 2);
+        $this->assertSame(2, $openaiCalls);
+
+        // Second call without force=true should skip already-ready colors cleanly (0 API calls)
+        $skipRes = $this->asAdmin()->postJson(route('admin.marketplace.amazon-white-bg', $product), [
+            'provider' => 'openai',
+            'mode' => 'model_studio',
+        ]);
+        $skipRes->assertOk()
+            ->assertJsonPath('generated_count', 0)
+            ->assertJsonPath('skipped', 2);
+        $this->assertSame(2, $openaiCalls);
+
+        // 2. Populate Amazon Salwar Suit .xlsm and verify each color puts its Amazon White-BG .jpg as MAIN
+        //    and its original storefront studio photo as Other Image 1
+        $xlsmRes = $this->asAdmin()->post(route('admin.marketplace.amazon-populate'), [
+            'template_kind' => 'salwar_suit',
+            'brand_mode' => 'generic',
+            'shipping_template' => 'Migrated Template',
+            'product_ids' => [$product->id],
+        ]);
+        $xlsmRes->assertOk();
+        $xlsmPath = $xlsmRes->getFile()->getPathname();
+
+        $rows = json_decode((string) shell_exec('python3 -c ' . escapeshellarg(
+            'import json, openpyxl; wb=openpyxl.load_workbook(' . json_encode($xlsmPath, JSON_UNESCAPED_SLASHES) . '); ws=wb["Template"]; ' .
+            'keys={ws.cell(5, c).value: c for c in range(1, ws.max_column+1) if ws.cell(5, c).value}; ' .
+            'cols=["contribution_sku#1.value","main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location","other_product_image_locator_1[marketplace_id=A21TJRUUN4KGV]#1.media_location"]; ' .
+            'print(json.dumps([{k: ws.cell(r, keys[k]).value for k in cols if k in keys} for r in range(7, ws.max_row+1)]))'
+        )), true);
+
+        $this->assertCount(4, $rows); // Parent + 3 variants
+        $bySku = collect($rows)->keyBy(fn($r) => $r['contribution_sku#1.value']);
+        $blueSku = "DS-AMZ-BLU-M-{$uid}";
+        $pinkSku = "DS-AMZ-PNK-M-{$uid}";
+        $this->assertTrue($bySku->has($blueSku), 'Missing SKU in ' . json_encode($rows));
+        $this->assertTrue($bySku->has($pinkSku), 'Missing SKU in ' . json_encode($rows));
+
+        $blueMain = (string) $bySku->get($blueSku)['main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location'];
+        $blueOther = (string) $bySku->get($blueSku)['other_product_image_locator_1[marketplace_id=A21TJRUUN4KGV]#1.media_location'];
+        $pinkMain = (string) $bySku->get($pinkSku)['main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location'];
+        $pinkOther = (string) $bySku->get($pinkSku)['other_product_image_locator_1[marketplace_id=A21TJRUUN4KGV]#1.media_location'];
+
+        $this->assertStringContainsString('/amz_', $blueMain);
+        $this->assertStringEndsWith('.jpg', $blueMain);
+        $this->assertStringContainsString(pathinfo($blueStoreImg->storage_key, PATHINFO_FILENAME), $blueOther);
+
+        $this->assertStringContainsString('/amz_', $pinkMain);
+        $this->assertNotSame($blueMain, $pinkMain);
+        $this->assertStringContainsString(pathinfo($pinkStoreImg->storage_key, PATHINFO_FILENAME), $pinkOther);
+    }
+}

@@ -38,39 +38,37 @@ class ProductImageService
         array $optionValueIds = [],
         ?int $adminUserId = null,
         ?Request $request = null,
-        bool $isActualProductImage = false
+        bool $isActualProductImage = false,
+        bool $isAmazonMainImage = false
     ): ProductImage {
+        if ($isAmazonMainImage) {
+            $raw = file_get_contents($file->getRealPath());
+            if ($raw === false || $raw === '') {
+                throw new InvalidArgumentException('Could not read uploaded Amazon image file.');
+            }
+            $aspect = $product->card_shape === 'SQUARE' ? 'square' : 'portrait';
+
+            return $this->addAmazonMainImageFromBytes(
+                $product,
+                $raw,
+                $altText,
+                $variantIds,
+                $optionValueIds,
+                $adminUserId,
+                $request,
+                $aspect
+            );
+        }
+
         return DB::transaction(function () use ($product, $file, $altText, $variantIds, $optionValueIds, $adminUserId, $request, $isActualProductImage) {
             $processed = $this->processor->process($file);
             $storageKey = sprintf('products/%d/%s.webp', $product->id, (string) Str::uuid());
 
-            // Save to storage
-            Storage::disk('public')->put('media/' . $storageKey, $processed['data']);
-            @chmod(storage_path('app/public/media/' . $storageKey), 0664);
+            $this->persistPhysicalMediaFile($storageKey, $processed['data']);
 
-            // Also mirror directly into public/media for direct static serving
-            $publicFile = public_path('media/' . $storageKey);
-            $publicDir = dirname($publicFile);
-            if (!is_dir($publicDir)) {
-                @mkdir($publicDir, 0775, true);
-            }
-            if (!file_exists($publicFile)) {
-                @file_put_contents($publicFile, $processed['data']);
-                @chmod($publicFile, 0664);
-            }
-
-            $extraDir = config('store.media_local_directory') ?: (is_dir('/home/dhansree/files/ds-assets/ds-web') ? '/home/dhansree/files/ds-assets/ds-web' : null);
-            if ($extraDir) {
-                $targetFile = rtrim($extraDir, '/') . '/' . ltrim($storageKey, '/');
-                $targetDir = dirname($targetFile);
-                if (!is_dir($targetDir)) {
-                    @mkdir($targetDir, 0775, true);
-                }
-                @file_put_contents($targetFile, $processed['data']);
-                @chmod($targetFile, 0664);
-            }
-
-            $maxPos = ProductImage::where('product_id', $product->id)->max('position');
+            $maxPos = ProductImage::where('product_id', $product->id)
+                ->where('is_amazon_main_image', false)
+                ->max('position');
             $position = $maxPos !== null ? $maxPos + 1 : 0;
 
             $image = ProductImage::create([
@@ -82,9 +80,9 @@ class ProductImageService
                 'height' => $processed['height'],
                 'byte_size' => $processed['byteSize'],
                 'is_actual_product_image' => $isActualProductImage,
+                'is_amazon_main_image' => false,
             ]);
 
-            // Link to variants
             foreach ($variantIds as $vId) {
                 ProductImageVariant::create([
                     'image_id' => $image->id,
@@ -92,7 +90,6 @@ class ProductImageService
                 ]);
             }
 
-            // Link to option values
             foreach ($optionValueIds as $ovId) {
                 ProductImageOptionValue::create([
                     'image_id' => $image->id,
@@ -123,18 +120,191 @@ class ProductImageService
     }
 
     /**
+     * Save an Amazon-compliant pure #FFFFFF white-background JPEG main image (>= 1200px, uncropped padding).
+     *
+     * @param int[] $variantIds
+     * @param int[] $optionValueIds
+     */
+    public function addAmazonMainImageFromBytes(
+        Product $product,
+        string $rawBytes,
+        string $altText,
+        array $variantIds = [],
+        array $optionValueIds = [],
+        ?int $adminUserId = null,
+        ?Request $request = null,
+        string $aspect = 'portrait'
+    ): ProductImage {
+        $canvas = $this->prepareAmazonWhiteCanvasJpeg($rawBytes, $aspect);
+
+        return DB::transaction(function () use ($product, $canvas, $altText, $variantIds, $optionValueIds, $adminUserId, $request) {
+            $storageKey = sprintf('products/%d/amz_%s.jpg', $product->id, (string) Str::uuid());
+            $this->persistPhysicalMediaFile($storageKey, $canvas['data']);
+
+            // Shift existing Amazon images down so the newly generated one sits first (#0)
+            ProductImage::where('product_id', $product->id)
+                ->where('is_amazon_main_image', true)
+                ->increment('position');
+
+            $image = ProductImage::create([
+                'product_id' => $product->id,
+                'storage_key' => $storageKey,
+                'alt_text' => Str::limit(trim($altText ?: ($product->name . ' - Amazon Main')), 157, '...'),
+                'position' => 0,
+                'width' => $canvas['width'],
+                'height' => $canvas['height'],
+                'byte_size' => $canvas['byteSize'],
+                'is_actual_product_image' => false,
+                'is_amazon_main_image' => true,
+            ]);
+
+            foreach ($variantIds as $vId) {
+                ProductImageVariant::create([
+                    'image_id' => $image->id,
+                    'variant_id' => (int) $vId,
+                ]);
+            }
+
+            foreach ($optionValueIds as $ovId) {
+                ProductImageOptionValue::create([
+                    'image_id' => $image->id,
+                    'option_value_id' => (int) $ovId,
+                ]);
+            }
+
+            $this->resequenceImages($product->id, true);
+
+            if ($adminUserId) {
+                AuditLogger::log(
+                    'catalog.image.amazon_generated',
+                    AuditActorType::ADMIN,
+                    actorAdminUserId: $adminUserId,
+                    entityType: 'product_image',
+                    entityId: $image->id,
+                    metadata: [
+                        'product_id' => $product->id,
+                        'width' => $canvas['width'],
+                        'height' => $canvas['height'],
+                        'byte_size' => $canvas['byteSize'],
+                        'option_values' => $optionValueIds,
+                    ],
+                    request: $request
+                );
+            }
+
+            return $image;
+        });
+    }
+
+    /**
+     * Fit decoded image bytes centered on a pure #FFFFFF white JPEG canvas (>= 1200x1600 or 1600x1600)
+     * with 4% breathing room so no product edge is cropped and outer edges are guaranteed RGB(255,255,255).
+     *
+     * @return array{data: string, width: int, height: int, byteSize: int}
+     */
+    public function prepareAmazonWhiteCanvasJpeg(string $rawBytes, string $aspect = 'portrait'): array
+    {
+        if ($rawBytes === '') {
+            throw new InvalidArgumentException('Generated image payload is empty.');
+        }
+
+        $source = @imagecreatefromstring($rawBytes);
+        if ($source === false) {
+            throw new InvalidArgumentException('Unable to decode generated image bytes.');
+        }
+
+        $srcW = imagesx($source);
+        $srcH = imagesy($source);
+        if ($srcW < 100 || $srcH < 100) {
+            imagedestroy($source);
+            throw new InvalidArgumentException('Generated image dimensions are too small.');
+        }
+
+        $canvasW = $aspect === 'square' ? 1600 : 1200;
+        $canvasH = $aspect === 'square' ? 1600 : 1600;
+
+        $canvas = imagecreatetruecolor($canvasW, $canvasH);
+        if ($canvas === false) {
+            imagedestroy($source);
+            throw new \RuntimeException('Failed to allocate GD canvas for Amazon white-background image.');
+        }
+
+        $pureWhite = imagecolorallocate($canvas, 255, 255, 255);
+        imagefill($canvas, 0, 0, $pureWhite);
+        imagealphablending($canvas, true);
+
+        // Leave clean ~4% white margin on all 4 sides to satisfy Amazon's uncropped full-garment check
+        $maxInnerW = (int) round($canvasW * 0.92);
+        $maxInnerH = (int) round($canvasH * 0.94);
+        $scale = min($maxInnerW / $srcW, $maxInnerH / $srcH);
+        $drawW = max(1, (int) round($srcW * $scale));
+        $drawH = max(1, (int) round($srcH * $scale));
+        $dstX = (int) round(($canvasW - $drawW) / 2);
+        $dstY = (int) round(($canvasH - $drawH) / 2);
+
+        imagecopyresampled($canvas, $source, $dstX, $dstY, 0, 0, $drawW, $drawH, $srcW, $srcH);
+        imagedestroy($source);
+
+        ob_start();
+        imagejpeg($canvas, null, 94);
+        $jpegBytes = (string) ob_get_clean();
+        imagedestroy($canvas);
+
+        if ($jpegBytes === '') {
+            throw new \RuntimeException('Failed to encode Amazon white-background JPEG.');
+        }
+
+        return [
+            'data' => $jpegBytes,
+            'width' => $canvasW,
+            'height' => $canvasH,
+            'byteSize' => strlen($jpegBytes),
+        ];
+    }
+
+    private function persistPhysicalMediaFile(string $storageKey, string $bytes): void
+    {
+        Storage::disk('public')->put('media/' . $storageKey, $bytes);
+        @chmod(storage_path('app/public/media/' . $storageKey), 0664);
+
+        $publicFile = public_path('media/' . $storageKey);
+        $publicDir = dirname($publicFile);
+        if (!is_dir($publicDir)) {
+            @mkdir($publicDir, 0775, true);
+        }
+        if (!file_exists($publicFile)) {
+            @file_put_contents($publicFile, $bytes);
+            @chmod($publicFile, 0664);
+        }
+
+        $extraDir = config('store.media_local_directory') ?: (is_dir('/home/dhansree/files/ds-assets/ds-web') ? '/home/dhansree/files/ds-assets/ds-web' : null);
+        if ($extraDir) {
+            $targetFile = rtrim($extraDir, '/') . '/' . ltrim($storageKey, '/');
+            $targetDir = dirname($targetFile);
+            if (!is_dir($targetDir)) {
+                @mkdir($targetDir, 0775, true);
+            }
+            @file_put_contents($targetFile, $bytes);
+            @chmod($targetFile, 0664);
+        }
+    }
+
+    /**
      * Delete product image.
      */
     public function deleteImage(ProductImage $image, ?int $adminUserId = null, ?Request $request = null): void
     {
         DB::transaction(function () use ($image, $adminUserId, $request) {
             $product = Product::findOrFail($image->product_id);
+            $isAmazon = (bool) $image->is_amazon_main_image;
 
-            // If product is ACTIVE, verify it has at least one other image
-            if ($product->status === ProductStatus::ACTIVE) {
-                $count = ProductImage::where('product_id', $product->id)->count();
+            // If product is ACTIVE and deleting a storefront image, verify it has at least one other storefront image
+            if ($product->status === ProductStatus::ACTIVE && !$isAmazon) {
+                $count = ProductImage::where('product_id', $product->id)
+                    ->where('is_amazon_main_image', false)
+                    ->count();
                 if ($count <= 1) {
-                    throw new InvalidArgumentException('Cannot delete the last image of an active product. Upload a replacement image or unpublish the product first.');
+                    throw new InvalidArgumentException('Cannot delete the last storefront image of an active product. Upload a replacement image or unpublish the product first.');
                 }
             }
 
@@ -142,13 +312,12 @@ class ProductImageService
             $productId = $image->product_id;
             $imageId = $image->id;
 
-            // Delete links
             ProductImageVariant::where('image_id', $imageId)->delete();
             ProductImageOptionValue::where('image_id', $imageId)->delete();
 
             $image->delete();
 
-            $this->resequenceImages($productId);
+            $this->resequenceImages($productId, $isAmazon);
             $this->deletePhysicalImageFile($storageKey);
 
             if ($adminUserId) {
@@ -158,7 +327,7 @@ class ProductImageService
                     actorAdminUserId: $adminUserId,
                     entityType: 'product_image',
                     entityId: $imageId,
-                    metadata: ['product_id' => $productId],
+                    metadata: ['product_id' => $productId, 'is_amazon_main_image' => $isAmazon],
                     request: $request
                 );
             }
@@ -192,11 +361,14 @@ class ProductImageService
             }
 
             $targetIds = $images->pluck('id')->all();
-            $totalCount = ProductImage::where('product_id', $product->id)->count();
-            $remainingCount = $totalCount - count($targetIds);
+            $deletingStorefrontCount = $images->where('is_amazon_main_image', false)->count();
+            $totalStorefrontCount = ProductImage::where('product_id', $product->id)
+                ->where('is_amazon_main_image', false)
+                ->count();
+            $remainingStorefrontCount = $totalStorefrontCount - $deletingStorefrontCount;
 
-            if ($product->status === ProductStatus::ACTIVE && $remainingCount < 1) {
-                throw new InvalidArgumentException('Cannot delete all images of an active product. Leave at least 1 image or unpublish the product first.');
+            if ($product->status === ProductStatus::ACTIVE && $deletingStorefrontCount > 0 && $remainingStorefrontCount < 1) {
+                throw new InvalidArgumentException('Cannot delete all storefront images of an active product. Leave at least 1 storefront image or unpublish the product first.');
             }
 
             $storageKeys = $images->pluck('storage_key')->filter()->all();
@@ -205,7 +377,8 @@ class ProductImageService
             ProductImageOptionValue::whereIn('image_id', $targetIds)->delete();
             ProductImage::whereIn('id', $targetIds)->delete();
 
-            $this->resequenceImages($product->id);
+            $this->resequenceImages($product->id, false);
+            $this->resequenceImages($product->id, true);
 
             foreach ($storageKeys as $storageKey) {
                 $this->deletePhysicalImageFile($storageKey);
@@ -228,24 +401,28 @@ class ProductImageService
     }
 
     /**
-     * Re-sequence positions (0, 1, 2, ...) for remaining images of a product.
+     * Re-sequence positions (0, 1, 2, ...) independently for storefront vs Amazon images.
      */
-    private function resequenceImages(int $productId): void
+    private function resequenceImages(int $productId, ?bool $isAmazon = null): void
     {
-        $remaining = ProductImage::where('product_id', $productId)
-            ->orderBy('position')
-            ->orderBy('id')
-            ->get();
+        $buckets = $isAmazon === null ? [false, true] : [$isAmazon];
+        foreach ($buckets as $amazonFlag) {
+            $remaining = ProductImage::where('product_id', $productId)
+                ->where('is_amazon_main_image', $amazonFlag)
+                ->orderBy('position')
+                ->orderBy('id')
+                ->get();
 
-        foreach ($remaining as $idx => $remImg) {
-            if ($remImg->position !== $idx) {
-                $remImg->update(['position' => $idx]);
+            foreach ($remaining as $idx => $remImg) {
+                if ($remImg->position !== $idx) {
+                    $remImg->update(['position' => $idx]);
+                }
             }
         }
     }
 
     /**
-     * Remove physical image file from public disk and optional local media mirror.
+     * Remove physical image file from public disk, public/media mirror, and optional local media mirror.
      */
     private function deletePhysicalImageFile(?string $storageKey): void
     {
@@ -254,6 +431,11 @@ class ProductImageService
         }
 
         Storage::disk('public')->delete('media/' . $storageKey);
+
+        $publicFile = public_path('media/' . ltrim($storageKey, '/'));
+        if (file_exists($publicFile)) {
+            @unlink($publicFile);
+        }
 
         $extraDir = config('store.media_local_directory');
         if ($extraDir) {
@@ -265,12 +447,13 @@ class ProductImageService
     }
 
     /**
-     * Set an image as primary (moves it to position 0).
+     * Set an image as primary (moves it to position 0 within its bucket).
      */
     public function setPrimary(ProductImage $image, ?int $adminUserId = null, ?Request $request = null): void
     {
         DB::transaction(function () use ($image, $adminUserId, $request) {
             $all = ProductImage::where('product_id', $image->product_id)
+                ->where('is_amazon_main_image', (bool) $image->is_amazon_main_image)
                 ->orderBy('position')
                 ->get();
 
@@ -300,12 +483,13 @@ class ProductImageService
     }
 
     /**
-     * Move an image up (earlier) or down (later) in the product gallery sequence.
+     * Move an image up (earlier) or down (later) within its bucket.
      */
     public function movePosition(ProductImage $image, string $direction, ?int $adminUserId = null, ?Request $request = null): void
     {
         DB::transaction(function () use ($image, $direction, $adminUserId, $request) {
             $images = ProductImage::where('product_id', $image->product_id)
+                ->where('is_amazon_main_image', (bool) $image->is_amazon_main_image)
                 ->orderBy('position')
                 ->orderBy('id')
                 ->get();

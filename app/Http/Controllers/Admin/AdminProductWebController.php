@@ -13,6 +13,7 @@ use App\Models\ProductVideo;
 use App\Models\StoreSettings;
 use App\Services\Catalog\AiProductLearningService;
 use App\Services\Catalog\AiProductSchemaRegistry;
+use App\Services\Catalog\AmazonMainImageAiService;
 use App\Services\Catalog\CategoryTreeService;
 use App\Services\Catalog\ProductImageService;
 use App\Services\Catalog\ProductService;
@@ -836,6 +837,7 @@ class AdminProductWebController extends Controller
         $variantIds = $request->input('variant_ids', []);
         $optionValueIds = $request->input('option_value_ids', []);
         $isActualProductImage = $request->boolean('is_actual_product_image');
+        $isAmazonMainImage = $request->boolean('is_amazon_main_image');
 
         try {
             $uploadedCount = 0;
@@ -849,7 +851,8 @@ class AdminProductWebController extends Controller
                         $optionValueIds,
                         $adminUser?->id,
                         $request,
-                        $isActualProductImage
+                        $isActualProductImage,
+                        $isAmazonMainImage
                     );
                     $uploadedCount++;
                 }
@@ -1039,6 +1042,123 @@ class AdminProductWebController extends Controller
                 ->with('active_tab', 'media')
                 ->with('error', $e->getMessage());
         }
+    }
+
+    /**
+     * Generate an Amazon-compliant pure #FFFFFF white-background main image via AI from a single ProductImage.
+     */
+    public function generateAmazonMainImage(Request $request, ProductImage $image, AmazonMainImageAiService $aiService): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'provider' => 'nullable|string|in:auto,gemini,openai',
+            'mode' => 'nullable|string|in:model_studio,white_bg_clean',
+            'custom_prompt' => 'nullable|string|max:600',
+        ]);
+
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(180);
+        }
+
+        $adminUser = $request->attributes->get('admin_user');
+        $product = Product::findOrFail($image->product_id);
+
+        try {
+            $res = $aiService->generateFromProductImage(
+                product: $product,
+                sourceImage: $image,
+                provider: (string) ($validated['provider'] ?? 'auto'),
+                mode: (string) ($validated['mode'] ?? 'model_studio'),
+                customPrompt: (string) ($validated['custom_prompt'] ?? ''),
+                adminUserId: $adminUser?->id,
+                request: $request
+            );
+
+            $generated = $res['image'];
+            $msg = "Amazon White-BG main image generated ({$generated->width}×{$generated->height} px via {$res['provider']} / {$res['model']}).";
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => $msg,
+                    'image_id' => $generated->id,
+                    'url' => $generated->url,
+                    'width' => $generated->width,
+                    'height' => $generated->height,
+                ]);
+            }
+
+            return redirect()->route('admin.products.edit', ['product' => $product->id, 'tab' => 'media'])
+                ->with('active_tab', 'media')
+                ->with('success', $msg);
+        } catch (Throwable $e) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
+
+            return redirect()->route('admin.products.edit', ['product' => $product->id, 'tab' => 'media'])
+                ->with('active_tab', 'media')
+                ->with('error', 'AI image generation failed: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Generate missing Amazon pure-white-background main images via AI for all color variations of a product.
+     */
+    public function generateAmazonMissingImages(Request $request, Product $product, AmazonMainImageAiService $aiService): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'provider' => 'nullable|string|in:auto,gemini,openai',
+            'mode' => 'nullable|string|in:model_studio,white_bg_clean',
+            'custom_prompt' => 'nullable|string|max:600',
+            'force' => 'nullable|boolean',
+        ]);
+
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
+
+        $adminUser = $request->attributes->get('admin_user');
+        $result = $aiService->generateMissingForProduct(
+            product: $product,
+            provider: (string) ($validated['provider'] ?? 'auto'),
+            mode: (string) ($validated['mode'] ?? 'model_studio'),
+            customPrompt: (string) ($validated['custom_prompt'] ?? ''),
+            force: (bool) ($validated['force'] ?? false),
+            adminUserId: $adminUser?->id,
+            request: $request
+        );
+
+        $count = count($result['generated']);
+        $errText = implode(' ', $result['errors']);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => $count > 0 || empty($result['errors']),
+                'generated_count' => $count,
+                'skipped' => $result['skipped'],
+                'errors' => $result['errors'],
+            ], $count === 0 && !empty($result['errors']) ? 422 : 200);
+        }
+
+        $redirect = redirect()->route('admin.products.edit', ['product' => $product->id, 'tab' => 'media'])
+            ->with('active_tab', 'media');
+
+        if ($count > 0) {
+            $msg = "Generated {$count} Amazon Pure White-BG main " . Str::plural('image', $count) . ($result['skipped'] > 0 ? " ({$result['skipped']} color(s) already ready)." : '.');
+            if ($errText !== '') {
+                $msg .= ' Warnings: ' . $errText;
+            }
+            return $redirect->with('success', $msg);
+        }
+
+        if ($errText !== '') {
+            return $redirect->with('error', 'AI image generation failed: ' . $errText);
+        }
+
+        return $redirect->with('success', 'All colors on this product already have Amazon White-BG main images.');
     }
 
     /**

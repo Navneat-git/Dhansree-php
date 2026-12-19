@@ -64,8 +64,11 @@ return [
     'openai' => [
         'api_key' => env('OPENAI_API_KEY', ''),
         'model' => env('OPENAI_MODEL', 'gpt-6.2-sol'),
+        'image_model' => env('OPENAI_IMAGE_MODEL', 'gpt-image-2'),
+        'image_fallback_models' => env('OPENAI_IMAGE_FALLBACK_MODELS', 'gpt-image-2.6-sunburst,gpt-image-2.5-sunburst'),
         'timeout' => (int) env('OPENAI_TIMEOUT', 120),
         'responses_url' => env('OPENAI_RESPONSES_URL', 'https://api.openai.com/v1/responses'),
+        'images_edits_url' => env('OPENAI_IMAGES_EDITS_URL', 'https://api.openai.com/v1/images/edits'),
     ],
 
     'ai_generator' => [
@@ -76,6 +79,8 @@ return [
         'api_key' => env('GEMINI_API_KEY', ''),
         'model' => env('GEMINI_MODEL', 'gemini-3.5-flash-lite'),
         'fallback_models' => env('GEMINI_FALLBACK_MODELS', 'gemini-3.1-flash-lite,gemini-3.6-flash'),
+        'image_model' => env('GEMINI_IMAGE_MODEL', 'gemini-3.1-flash-image'),
+        'image_fallback_models' => env('GEMINI_IMAGE_FALLBACK_MODELS', 'gemini-2.5-flash-image,gemini-3-pro-image'),
         'timeout' => (int) env('GEMINI_TIMEOUT', 120),
         'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
     ],

@@ -125,6 +125,7 @@ class ProductService
             'variants' => fn($q) => $q->orderBy('position')->with(['optionValues', 'inventoryItem', 'inventoryLevels']),
             'options' => fn($q) => $q->orderBy('position')->with(['values' => fn($vq) => $vq->orderBy('position')]),
             'images' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues', 'variants', 'optionValues']),
+            'amazonImages' => fn($q) => $q->orderBy('position')->with(['productImageVariants', 'productImageOptionValues', 'variants', 'optionValues']),
             'productAttributes' => fn($q) => $q->orderBy('position'),
             'videos' => fn($q) => $q->orderByDesc('is_primary')->orderBy('position')->latest('id'),
         ])->findOrFail($id);
