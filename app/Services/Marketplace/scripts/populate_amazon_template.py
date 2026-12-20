@@ -349,6 +349,164 @@ def normalize_amz_care(raw_care):
     return 'Hand Wash Only'
 
 
+def normalize_amz_sleeve_length(attrs, title_text):
+    ctx = f"{attrs.get('sleeve length description', '')} {attrs.get('sleeves', '')} {attrs.get('sleeve length', '')} {attrs.get('sleeve styling', '')} {title_text}".lower()
+    if 'sleeveless' in ctx or 'no sleeve' in ctx or 'strap' in ctx:
+        return 'Sleeveless'
+    if 'short sleeve' in ctx or 'cap sleeve' in ctx:
+        return 'Short Sleeve'
+    if 'half sleeve' in ctx or 'elbow' in ctx:
+        return 'Half Sleeve'
+    if 'bracelet' in ctx:
+        return 'Bracelet Sleeve'
+    if 'long sleeve' in ctx or 'full sleeve' in ctx or 'churidar sleeve' in ctx:
+        return 'Long Sleeve'
+    if '3/4' in ctx or '3-4' in ctx or 'three-quarter' in ctx or 'three quarter' in ctx:
+        return '3/4 Sleeve'
+    return '3/4 Sleeve'
+
+
+def normalize_amz_sleeve_type(attrs, title_text):
+    ctx = f"{attrs.get('sleeve type', '')} {attrs.get('sleeve styling', '')} {attrs.get('sleeves', '')} {title_text}".lower()
+    mapping = [
+        ('balloon', 'Balloon Sleeve'),
+        ('batwing', 'Batwing Sleeve'),
+        ('kaftan', 'Batwing Sleeve'),
+        ('bell', 'Bell Sleeve'),
+        ('bishop', 'Bishop Sleeve'),
+        ('butterfly', 'Butterfly Sleeve'),
+        ('cap sleeve', 'Cap Sleeve'),
+        ('cape', 'Cape Sleeve'),
+        ('cold shoulder', 'Cold Shoulder Sleeve'),
+        ('cold-shoulder', 'Cold Shoulder Sleeve'),
+        ('dolman', 'Dolman Sleeve'),
+        ('flutter', 'Flutter Sleeve'),
+        ('flare', 'Bell Sleeve'),
+        ('gather', 'Gathered Sleeve'),
+        ('kimono', 'Kimono Sleeve'),
+        ('lantern', 'Lantern Sleeve'),
+        ('puff', 'Puff Sleeve'),
+        ('raglan', 'Raglan Sleeve'),
+        ('ruffle', 'Ruffle Sleeve'),
+        ('frill', 'Ruffle Sleeve'),
+        ('split', 'Split Sleeve'),
+        ('tulip', 'Tulip Sleeve'),
+        ('cuff', 'Cuff Sleeve'),
+    ]
+    for needle, val in mapping:
+        if needle in ctx:
+            return val
+    return 'Cuff Sleeve'
+
+
+def normalize_amz_neck_style(attrs, title_text):
+    ctx = f"{attrs.get('neck style', '')} {attrs.get('neckline', '')} {title_text}".lower()
+    mapping = [
+        ('asymmetric', 'Asymmetric Neck'),
+        ('angrakha', 'Asymmetric Neck'),
+        ('boat', 'Boat Neck'),
+        ('cowl', 'Cowl Neck'),
+        ('halter', 'Halter Neck'),
+        ('high neck', 'High Neck'),
+        ('mandarin', 'High Neck'),
+        ('stand collar', 'High Neck'),
+        ('chinese collar', 'High Neck'),
+        ('collar', 'Notch Neck'),
+        ('jewel', 'Jewel Neck'),
+        ('keyhole', 'Keyhole Neck'),
+        ('leaf', 'Leaf Neck'),
+        ('paan', 'Leaf Neck'),
+        ('notch', 'Notch Neck'),
+        ('off shoulder', 'Off Shoulder Neck'),
+        ('one shoulder', 'One Shoulder Neck'),
+        ('plunging', 'Plunging Neck'),
+        ('scallop', 'Scallop Neck'),
+        ('scoop', 'Scoop Neck'),
+        ('split', 'Split Neck'),
+        ('square', 'Square Neck'),
+        ('sweetheart', 'Sweetheart Neck'),
+        ('u neck', 'U Neck'),
+        ('u-neck', 'U Neck'),
+        ('v neck', 'V Neck'),
+        ('v-neck', 'V Neck'),
+        ('crew', 'Crew Neck'),
+        ('round', 'Crew Neck'),
+    ]
+    for needle, val in mapping:
+        if needle in ctx:
+            return val
+    return 'Crew Neck'
+
+
+def normalize_amz_embellishment_features(attrs, title_text):
+    ctx = f"{attrs.get('embellishment feature', '')} {attrs.get('ornamentation', '')} {attrs.get('craft / print', '')} {attrs.get('pattern', '')} {attrs.get('work', '')} {title_text}".lower()
+    mapping = [
+        ('mirror', 'Mirror Work'),
+        ('sequin', 'Sequin'),
+        ('sitara', 'Sequin'),
+        ('lace', 'Lace'),
+        ('crochet', 'Lace'),
+        ('gota', 'Lace'),
+        ('bead', 'Bead'),
+        ('pearl', 'Bead'),
+        ('moti', 'Bead'),
+        ('tassel', 'Tassel'),
+        ('latkan', 'Tassel'),
+        ('rhinestone', 'Rhinestone'),
+        ('kundan', 'Rhinestone'),
+        ('stone', 'Rhinestone'),
+        ('glitter', 'Glitter'),
+        ('zari', 'Glitter'),
+        ('fringe', 'Fringe'),
+        ('bow', 'Bow'),
+        ('piping', 'Piping'),
+    ]
+    found = []
+    for needle, val in mapping:
+        if needle in ctx and val not in found:
+            found.append(val)
+        if len(found) >= 2:
+            break
+    return found or ['Piping']
+
+
+def normalize_amz_number_of_packs(attrs, title_text):
+    raw_packs = str(attrs.get('number of packs') or '').strip()
+    m = re.search(r'(\d+)', raw_packs)
+    if m and 1 <= int(m.group(1)) <= 100:
+        return int(m.group(1))
+    m_title = re.search(r'\bpack\s+of\s+(\d+)\b', str(title_text or ''), re.I)
+    if m_title and 1 <= int(m_title.group(1)) <= 100:
+        return int(m_title.group(1))
+    return 1
+
+
+def normalize_amz_chest_size_inches(raw_size, attrs):
+    s = re.sub(r'\s+', ' ', str(raw_size or '').strip().upper())
+    size_map = {
+        '3XS': 30, 'XXXS': 30,
+        '2XS': 32, 'XXS': 32,
+        'XS': 34,
+        'S': 36, 'SMALL': 36,
+        'M': 38, 'MEDIUM': 38,
+        'L': 40, 'LARGE': 40,
+        'XL': 42,
+        '2XL': 44, 'XXL': 44, 'XXLL': 44,
+        '3XL': 46, 'XXXL': 46,
+        '4XL': 48,
+        '5XL': 50,
+    }
+    if s in size_map:
+        return size_map[s]
+    raw_chest = str(attrs.get('chest size') or '').strip()
+    m = re.search(r'(\d{2}(?:\.\d+)?)', raw_chest)
+    if m:
+        val = float(m.group(1))
+        if 24 <= val <= 70:
+            return int(val) if val.is_integer() else val
+    return 40
+
+
 def resolve_bedsheet_cm(attrs, size_label, *sources):
     for src in sources:
         if not src:
@@ -540,6 +698,11 @@ def populate_amazon_template(xlsm_path, json_path):
             length_desc_val = normalize_amz_length_desc(attrs, raw_title)
             design_name_val = normalize_amz_design_name(attrs, raw_title)
             care_val = normalize_amz_care(attrs.get('wash care') or attrs.get('care instructions') or '')
+            sleeve_len_val = normalize_amz_sleeve_length(attrs, raw_title)
+            sleeve_type_val = normalize_amz_sleeve_type(attrs, raw_title)
+            neck_style_val = normalize_amz_neck_style(attrs, raw_title)
+            embellishment_vals = normalize_amz_embellishment_features(attrs, raw_title)
+            packs_val = normalize_amz_number_of_packs(attrs, raw_title)
             hsn_code = xml_safe_str(prod.get('hsn') or ('630221' if is_bedsheet else '6211'))
 
             gst_bps = int(prod.get('gst_rate_bps') or 500)
@@ -610,6 +773,7 @@ def populate_amazon_template(xlsm_path, json_path):
                     put('included_components[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#2.value', 'Pillowcase')
                     put('number_of_items[marketplace_id=A21TJRUUN4KGV]#1.value', 3, as_num=True)
                     put('number_of_pieces[marketplace_id=A21TJRUUN4KGV]#1.value', 3, as_num=True)
+                    put('number_of_packs[marketplace_id=A21TJRUUN4KGV]#1.value', packs_val, as_num=True)
                     put('pillowcase_quantity[marketplace_id=A21TJRUUN4KGV]#1.value', 2, as_num=True)
                     tc_digits = ''.join(ch for ch in str(attrs.get('thread count', '144')) if ch.isdigit()) or '144'
                     put('thread[marketplace_id=A21TJRUUN4KGV]#1.count#1.value', int(tc_digits), as_num=True)
@@ -635,6 +799,12 @@ def populate_amazon_template(xlsm_path, json_path):
                     put('occasion_type[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', 'Ceremony' if 'festive' in raw_title.lower() or 'party' in raw_title.lower() else 'Casual')
                     put('included_components[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', 'With Dupatta' if 'dupatta' in raw_title.lower() else 'Kurta')
                     put('number_of_items[marketplace_id=A21TJRUUN4KGV]#1.value', 3 if 'dupatta' in raw_title.lower() else 2, as_num=True)
+                    put('number_of_packs[marketplace_id=A21TJRUUN4KGV]#1.value', packs_val, as_num=True)
+                    put('sleeve[marketplace_id=A21TJRUUN4KGV]#1.length_description#1.value', sleeve_len_val)
+                    put('sleeve[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN]#1.value', sleeve_type_val)
+                    put('neck[marketplace_id=A21TJRUUN4KGV]#1.neck_style[language_tag=en_IN]#1.value', neck_style_val)
+                    for emb_i, emb_val in enumerate(embellishment_vals[:5], 1):
+                        put(f'embellishment_feature[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#{emb_i}.value', emb_val)
 
                 return cells
 
@@ -742,12 +912,15 @@ def populate_amazon_template(xlsm_path, json_path):
                     c_put('pillowcase_length[marketplace_id=A21TJRUUN4KGV]#1.value', 69, as_num=True)
                     c_put('pillowcase_length[marketplace_id=A21TJRUUN4KGV]#1.unit', 'Centimeters')
                 else:
+                    chest_inches = normalize_amz_chest_size_inches(raw_size, attrs)
                     c_put('color[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.standardized_values#1', amz_color_map)
                     c_put('color[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', amz_color_val)
                     if amz_size_val not in ('Free Size', 'One Size'):
                         c_put('apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system', 'IN')
                         c_put('apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_class', 'Alpha')
                     c_put('apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size', amz_size_val)
+                    c_put('chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.value', chest_inches, as_num=True)
+                    c_put('chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.unit', 'Inches')
                     c_put('item_length_description[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', length_desc_val)
                     c_put('design_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', design_name_val)
                     c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value', 30, as_num=True)

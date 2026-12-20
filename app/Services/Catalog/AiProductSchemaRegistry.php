@@ -328,7 +328,7 @@ class AiProductSchemaRegistry
             self::CATEGORY_WOMEN => "- Focus on women ethnic apparel details visible in images or supplied in notes (garment pieces such as kurta/top, bottom/pant/salwar/palazzo, dupatta if visible/mentioned, neckline, sleeve length, print/embroidery pattern, silhouette/style, occasion).\n"
                 . "- Populate color_options (comma-separated colors) and size_options (comma-separated sizes) strictly from supplied details or visible single color; if sizes are not provided, leave size_options as empty string \"\".\n"
                 . "- Use card_shape as \"PORTRAIT\" unless supplier notes specify square.\n"
-                . "- In the 'marketplace' object, populate Meesho/Flipkart/Amazon helpers from verified/visible details: marketplace_generic_name (\"Kurti With Dupatta & Bottomwear\" or \"Kurta Set\"), package_contents, net_quantity (e.g. \"Single\"), ideal_for (\"Women\"), kurta_length, stitch_type, sleeve_styling, ornamentation, set_type, bottom_fabric, dupatta_fabric, bottom_color, dupatta_color, marketplace_keywords (5 '::' separated keywords), marketplace_key_features (3-5 '::' separated factual highlights).",
+                . "- In the 'marketplace' object, populate Meesho/Flipkart/Amazon helpers from verified/visible details: marketplace_generic_name (\"Kurti With Dupatta & Bottomwear\" or \"Kurta Set\"), package_contents, net_quantity (e.g. \"Single\"), ideal_for (\"Women\"), kurta_length, stitch_type, sleeve_styling, ornamentation, set_type, bottom_fabric, dupatta_fabric, bottom_color, dupatta_color, amazon_sleeve_length (\"Sleeveless\" / \"Short Sleeve\" / \"Half Sleeve\" / \"3/4 Sleeve\" / \"Bracelet Sleeve\" / \"Long Sleeve\"), amazon_sleeve_type (\"Cuff Sleeve\" / \"Bell Sleeve\" / \"Puff Sleeve\" / \"Balloon Sleeve\" / \"Cap Sleeve\" / \"Cold Shoulder Sleeve\" / \"Flutter Sleeve\" / \"Gathered Sleeve\"), amazon_neck_style (\"Crew Neck\" / \"V Neck\" / \"Boat Neck\" / \"Notch Neck\" / \"Keyhole Neck\" / \"Square Neck\" / \"Sweetheart Neck\" / \"Scoop Neck\" / \"High Neck\" / \"U Neck\"), amazon_embellishment_feature (\"Mirror Work\" / \"Sequin\" / \"Lace\" / \"Bead\" / \"Tassel\" / \"Piping\" / \"Rhinestone\" / \"Glitter\"), amazon_number_of_packs (\"1\"), amazon_chest_size (ONLY if stated in supplier text, else \"\"), marketplace_keywords (5 '::' separated keywords), marketplace_key_features (3-5 '::' separated factual highlights).",
             self::CATEGORY_JEWELLERY => "- CRITICAL: Dhansree sells IMITATION / ARTIFICIAL / FASHION JEWELLERY ONLY — NEVER claim solid gold (18K/22K/24K hallmarked gold), pure silver, or real mined diamonds. Describe as imitation/artificial jewellery with gold-toned, rhodium, or rose-gold plating on brass/copper alloy with Kundan, American Diamond (CZ), pearl, or meenakari stones.\n"
                 . "- Choose the most specific jewellery category_slug from the allowed list (e.g. kundan-jewellery, american-diamond-necklace-set, ladies-necklace-set, ladies-earrings, ladies-mangalsutra, ladies-necklace, ladies-choker-set, ladies-bangles, ladies-finger-ring, ladies-pendant-set, ladies-neck-chain).\n"
                 . "- If hsn_code or gst_rate_bps are not provided in notes, use \"7117\" for hsn_code (imitation jewellery) and \"300\" for gst_rate_bps (3% GST), or leave estimated_weight_grams empty \"\" if not supplied.\n"
@@ -891,6 +891,36 @@ PROMPT;
                     'label' => 'Dupatta Color (Meesho)',
                     'attr_label' => 'Dupatta Color',
                     'description' => 'Visible color of dupatta (or "No Dupatta" if none), else "".',
+                ],
+                'amazon_sleeve_length' => [
+                    'label' => 'Sleeve Length Description (Amazon)',
+                    'attr_label' => 'Sleeve Length Description',
+                    'description' => 'Amazon exact value: one of "Sleeveless", "Short Sleeve", "Half Sleeve", "3/4 Sleeve", "Bracelet Sleeve", "Long Sleeve" if visible/stated, else "".',
+                ],
+                'amazon_sleeve_type' => [
+                    'label' => 'Sleeve Type (Amazon)',
+                    'attr_label' => 'Sleeve Type',
+                    'description' => 'Amazon exact value: one of "Cuff Sleeve", "Bell Sleeve", "Balloon Sleeve", "Puff Sleeve", "Cap Sleeve", "Cold Shoulder Sleeve", "Flutter Sleeve", "Gathered Sleeve", "Bishop Sleeve", "Ruffle Sleeve" if visible, else "".',
+                ],
+                'amazon_neck_style' => [
+                    'label' => 'Neck Style (Amazon)',
+                    'attr_label' => 'Neck Style',
+                    'description' => 'Amazon exact value: one of "Crew Neck", "V Neck", "Boat Neck", "Notch Neck", "Keyhole Neck", "Square Neck", "Sweetheart Neck", "Scoop Neck", "High Neck", "U Neck", "Asymmetric Neck", "Leaf Neck", "Scallop Neck" if visible/stated, else "".',
+                ],
+                'amazon_embellishment_feature' => [
+                    'label' => 'Embellishment Feature (Amazon)',
+                    'attr_label' => 'Embellishment Feature',
+                    'description' => 'Amazon exact value(s): "Mirror Work", "Sequin", "Lace", "Bead", "Tassel", "Piping", "Rhinestone", "Glitter", "Fringe", "Bow" if visible/stated, else "".',
+                ],
+                'amazon_number_of_packs' => [
+                    'label' => 'Number of Packs (Amazon)',
+                    'attr_label' => 'Number of Packs',
+                    'description' => 'Numeric pack count ("1" for single kurta/suit set unless multi-pack stated).',
+                ],
+                'amazon_chest_size' => [
+                    'label' => 'Chest Size in Inches (Amazon)',
+                    'attr_label' => 'Chest Size',
+                    'description' => 'Numeric chest size in inches (e.g. "38") ONLY if explicitly provided in supplier notes, else "".',
                 ],
             ]);
         }

@@ -804,7 +804,7 @@ class MarketplaceListingsTest extends TestCase
                     'template_kind' => 'salwar_suit',
                     'brand_mode' => 'generic',
                     'shipping_template' => 'Migrated Template',
-                    'product_ids' => [$suitProduct->id],
+            'product_ids' => [$suitProduct->id],
                 ]);
             $suitRes->assertStatus(200);
             $suitPath = $suitRes->getFile()->getPathname();
@@ -812,7 +812,7 @@ class MarketplaceListingsTest extends TestCase
             $suitRows = json_decode((string) shell_exec('python3 -c ' . escapeshellarg(
                 'import json, openpyxl; wb=openpyxl.load_workbook(' . json_encode($suitPath, JSON_UNESCAPED_SLASHES) . '); ws=wb["Template"]; ' .
                 'keys={ws.cell(5, c).value: c for c in range(1, ws.max_column+1) if ws.cell(5, c).value}; ' .
-                'cols=["contribution_sku#1.value","product_type#1.value","::record_action","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","child_parent_sku_relationship[marketplace_id=A21TJRUUN4KGV]#1.parent_sku","variation_theme#1.name","item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","amzn1.volt.ca.product_id_type","product_tax_code#1.value","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size","model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","part_number[marketplace_id=A21TJRUUN4KGV]#1.value","item_length_description[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","design_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location"]; ' .
+                'cols=["contribution_sku#1.value","product_type#1.value","::record_action","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","child_parent_sku_relationship[marketplace_id=A21TJRUUN4KGV]#1.parent_sku","variation_theme#1.name","item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","amzn1.volt.ca.product_id_type","product_tax_code#1.value","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size","model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","part_number[marketplace_id=A21TJRUUN4KGV]#1.value","item_length_description[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","design_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location","sleeve[marketplace_id=A21TJRUUN4KGV]#1.length_description#1.value","sleeve[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN]#1.value","number_of_packs[marketplace_id=A21TJRUUN4KGV]#1.value","neck[marketplace_id=A21TJRUUN4KGV]#1.neck_style[language_tag=en_IN]#1.value","chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.value","chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.unit","embellishment_feature[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value"]; ' .
                 'out={"dvs": len(ws.data_validations.dataValidation), "row1": str(ws.cell(1,1).value)[:30], "rows": [{k: ws.cell(r, keys[k]).value for k in cols if k in keys} for r in range(7, ws.max_row+1)]}; ' .
                 'print(json.dumps(out))'
             )), true);
@@ -830,6 +830,14 @@ class MarketplaceListingsTest extends TestCase
             $this->assertSame('Child', $suitRows['rows'][1]['parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('M (m)', $suitRows['rows'][1]['apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size']);
             $this->assertSame('2XL (2x_l)', $suitRows['rows'][2]['apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size']);
+            $this->assertEquals(38, $suitRows['rows'][1]['chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.value']);
+            $this->assertSame('Inches', $suitRows['rows'][1]['chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.unit']);
+            $this->assertEquals(44, $suitRows['rows'][2]['chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.value']);
+            $this->assertSame('3/4 Sleeve', $suitRows['rows'][1]['sleeve[marketplace_id=A21TJRUUN4KGV]#1.length_description#1.value']);
+            $this->assertSame('Cuff Sleeve', $suitRows['rows'][1]['sleeve[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN]#1.value']);
+            $this->assertEquals(1, $suitRows['rows'][1]['number_of_packs[marketplace_id=A21TJRUUN4KGV]#1.value']);
+            $this->assertSame('Crew Neck', $suitRows['rows'][1]['neck[marketplace_id=A21TJRUUN4KGV]#1.neck_style[language_tag=en_IN]#1.value']);
+            $this->assertSame('Piping', $suitRows['rows'][1]['embellishment_feature[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
             $this->assertNotEmpty($suitRows['rows'][1]['model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
             $this->assertNotEmpty($suitRows['rows'][1]['part_number[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('Calf Length', $suitRows['rows'][1]['item_length_description[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);

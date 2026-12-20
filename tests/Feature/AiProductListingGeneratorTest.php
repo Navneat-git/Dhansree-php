@@ -914,6 +914,12 @@ class AiProductListingGeneratorTest extends TestCase
             'dupatta_fabric' => 'Cotton',
             'bottom_color' => 'Pink',
             'dupatta_color' => 'Pink',
+            'amazon_sleeve_length' => '3/4 Sleeve',
+            'amazon_sleeve_type' => 'Bell Sleeve',
+            'amazon_neck_style' => 'V Neck',
+            'amazon_embellishment_feature' => 'Mirror Work',
+            'amazon_number_of_packs' => '1',
+            'amazon_chest_size' => '',
         ];
 
         $capturedPayload = null;
@@ -946,6 +952,7 @@ class AiProductListingGeneratorTest extends TestCase
         $genRes->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('marketplace.kurta_length', 'Calf Length')
+            ->assertJsonPath('marketplace.amazon_neck_style', 'V Neck')
             ->assertJsonPath('marketplace.package_contents', '1 Kurta, 1 Pant, 1 Dupatta');
 
         // Schema sent to Gemini must request both `product` and `marketplace` objects
@@ -969,6 +976,11 @@ class AiProductListingGeneratorTest extends TestCase
         $this->assertSame('1 Kurta, 1 Pant, 1 Dupatta', $attrMap->get('Package Contents'));
         $this->assertSame('Calf Length', $attrMap->get('Kurta Length'));
         $this->assertSame('Stitched', $attrMap->get('Stitch Type'));
+        $this->assertSame('V Neck', $attrMap->get('Neck Style'));
+        $this->assertSame('Mirror Work', $attrMap->get('Embellishment Feature'));
+        $this->assertSame('3/4 Sleeve', $attrMap->get('Sleeve Length Description'));
+        $this->assertSame('Bell Sleeve', $attrMap->get('Sleeve Type'));
+        $this->assertSame('1', $attrMap->get('Number of Packs'));
         $this->assertSame('cotton kurta set::jaipuri kurta pant dupatta::women ethnic suit set', $attrMap->get('Search Keywords'));
     }
 
