@@ -927,4 +927,111 @@ class MarketplaceListingsTest extends TestCase
             $bedCat->delete();
         }
     }
+
+    public function test_amazon_bedsheet_design_variants_use_set_name_and_duplicate_titles_disambiguate(): void
+    {
+        $uid = (string) random_int(10000, 99999);
+        $bedCat = \App\Models\Category::create([
+            'name' => 'Bedsheets ' . $uid,
+            'slug' => 'amz-design-bed-cat-' . $uid,
+            'is_visible' => true,
+        ]);
+
+        // Product A: 2 Design variants (D1, D2) that share identical (Multicolor, Super King) -> triggers COLOR/SIZE/SET_NAME
+        $designBed = \App\Models\Product::create([
+            'category_id' => $bedCat->id,
+            'name' => 'Super Jumbo Pure Cotton Bedsheet Set ' . $uid,
+            'slug' => 'amz-design-bed-' . $uid,
+            'brand' => 'Dhansree',
+            'status' => \App\Enums\ProductStatus::ACTIVE,
+            'published_at' => now(),
+        ]);
+        $designOpt = \App\Models\ProductOption::create(['product_id' => $designBed->id, 'name' => 'Design', 'position' => 0]);
+        $d1Val = \App\Models\ProductOptionValue::create(['option_id' => $designOpt->id, 'value' => 'D1', 'position' => 0]);
+        $d2Val = \App\Models\ProductOptionValue::create(['option_id' => $designOpt->id, 'value' => 'D2', 'position' => 1]);
+        $v1 = \App\Models\ProductVariant::create(['product_id' => $designBed->id, 'sku' => 'DSBKH-120-' . $uid . '-D1', 'price_paise' => 129900, 'mrp_paise' => 199900, 'option_signature' => 'D1', 'position' => 0]);
+        $v2 = \App\Models\ProductVariant::create(['product_id' => $designBed->id, 'sku' => 'DSBKH-120-' . $uid . '-D2', 'price_paise' => 129900, 'mrp_paise' => 199900, 'option_signature' => 'D2', 'position' => 1]);
+        $v1->optionValues()->attach($d1Val->id, ['option_id' => $designOpt->id]);
+        $v2->optionValues()->attach($d2Val->id, ['option_id' => $designOpt->id]);
+        \App\Models\ProductAttribute::insert([
+            ['product_id' => $designBed->id, 'label' => 'Fabric', 'value' => 'Cotton', 'position' => 0],
+            ['product_id' => $designBed->id, 'label' => 'Dimensions (Inches)', 'value' => '120 x 120', 'position' => 1],
+        ]);
+        \App\Models\ProductImage::create([
+            'product_id' => $designBed->id, 'storage_key' => 'products/amz-des-' . $uid . '.webp',
+            'alt_text' => 'Design bed', 'width' => 1200, 'height' => 1200, 'byte_size' => 102400, 'position' => 0,
+        ]);
+
+        // Product B & C: Identical product names (mirroring P60 vs P61) -> second product auto-disambiguates
+        $dupTitle = 'Phookali Cotton Super King Bedsheet Set ' . $uid;
+        $ph1 = \App\Models\Product::create([
+            'category_id' => $bedCat->id, 'name' => $dupTitle, 'slug' => 'ph1-' . $uid,
+            'brand' => 'Dhansree', 'status' => \App\Enums\ProductStatus::ACTIVE, 'published_at' => now(),
+        ]);
+        $ph1Var = \App\Models\ProductVariant::create(['product_id' => $ph1->id, 'sku' => 'DSKBH-108-211126D1-GRN-' . $uid, 'price_paise' => 99900, 'mrp_paise' => 159900, 'option_signature' => 'Green', 'position' => 0]);
+        $ph2 = \App\Models\Product::create([
+            'category_id' => $bedCat->id, 'name' => $dupTitle, 'slug' => 'ph2-' . $uid,
+            'brand' => 'Dhansree', 'status' => \App\Enums\ProductStatus::ACTIVE, 'published_at' => now(),
+        ]);
+        $ph2Var = \App\Models\ProductVariant::create(['product_id' => $ph2->id, 'sku' => 'DSBKH-108-211126D2-GRN-' . $uid, 'price_paise' => 99900, 'mrp_paise' => 159900, 'option_signature' => 'Green', 'position' => 0]);
+
+        foreach ([$ph1, $ph2] as $p) {
+            $cOpt = \App\Models\ProductOption::create(['product_id' => $p->id, 'name' => 'Color', 'position' => 0]);
+            $gVal = \App\Models\ProductOptionValue::create(['option_id' => $cOpt->id, 'value' => 'Green', 'position' => 0]);
+            $p->variants()->first()->optionValues()->attach($gVal->id, ['option_id' => $cOpt->id]);
+            \App\Models\ProductImage::create([
+                'product_id' => $p->id, 'storage_key' => 'products/amz-ph-' . $p->id . '.webp',
+                'alt_text' => 'Ph', 'width' => 1200, 'height' => 1200, 'byte_size' => 102400, 'position' => 0,
+            ]);
+        }
+
+        try {
+            $res = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+                ->post(route('admin.marketplace.amazon-populate'), [
+                    'template_kind' => 'bedsheet',
+                    'brand_mode' => 'dhansree',
+                    'product_ids' => [$designBed->id, $ph1->id, $ph2->id],
+                ]);
+            $res->assertStatus(200);
+            $xlsmPath = $res->getFile()->getPathname();
+
+            $parsed = json_decode((string) shell_exec('python3 -c ' . escapeshellarg(
+                'import json, openpyxl; wb=openpyxl.load_workbook(' . json_encode($xlsmPath, JSON_UNESCAPED_SLASHES) . '); ws=wb["Template"]; ' .
+                'keys={ws.cell(5, c).value: c for c in range(1, ws.max_column+1) if ws.cell(5, c).value}; ' .
+                'cols=["contribution_sku#1.value","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","variation_theme#1.name","item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","color[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","set_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value"]; ' .
+                'print(json.dumps([{k: ws.cell(r, keys[k]).value for k in cols if k in keys} for r in range(7, ws.max_row+1)]))'
+            )), true);
+
+            // Rows: 0=Parent designBed, 1=D1, 2=D2, 3=ph1, 4=ph2
+            $this->assertCount(5, $parsed);
+            $this->assertSame('COLOR/SIZE/SET_NAME', $parsed[0]['variation_theme#1.name']);
+            $this->assertNull($parsed[0]['set_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
+            $this->assertSame('COLOR/SIZE/SET_NAME', $parsed[1]['variation_theme#1.name']);
+            $this->assertSame('D1', $parsed[1]['set_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
+            $this->assertSame('D2', $parsed[2]['set_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
+
+            // Duplicate product titles are automatically differentiated
+            $this->assertSame($dupTitle, $parsed[3]['item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
+            $this->assertStringContainsString('(Design D2)', $parsed[4]['item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
+            $this->assertNotSame(
+                $parsed[3]['item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value'],
+                $parsed[4]['item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']
+            );
+        } finally {
+            foreach ([$designBed, $ph1, $ph2] as $p) {
+                $p->variants()->each(function ($v) {
+                    $v->optionValues()->detach();
+                    $v->delete();
+                });
+                $p->options()->each(function ($o) {
+                    $o->values()->delete();
+                    $o->delete();
+                });
+                $p->images()->delete();
+                $p->productAttributes()->delete();
+                $p->delete();
+            }
+            $bedCat->delete();
+        }
+    }
 }

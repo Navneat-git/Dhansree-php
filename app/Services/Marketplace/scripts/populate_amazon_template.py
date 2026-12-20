@@ -655,6 +655,7 @@ def populate_amazon_template(xlsm_path, json_path):
             return None
 
         rows_to_write = []
+        seen_titles = {}
 
         for item in product_list:
             prod = item.get('product') or {}
@@ -668,6 +669,22 @@ def populate_amazon_template(xlsm_path, json_path):
             prod_brand = xml_safe_str(prod.get('brand') or 'Dhansree') or 'Dhansree'
             brand_name = brand_override or prod_brand
             raw_title = xml_safe_str(prod.get('name') or ('Dhansree Cotton Bedsheet Set' if is_bedsheet else 'Dhansree Women Kurta Suit Set'))[:200]
+            title_dedup_key = f"{brand_name.lower()}||{' '.join(raw_title.lower().split())}"
+            if title_dedup_key in seen_titles:
+                seen_titles[title_dedup_key] += 1
+                first_sku = xml_safe_str(variants[0].get('sku') or '')
+                style_val = xml_safe_str(prod.get('style_code') or '')
+                m_des = re.search(r'(?:^|[-_\d])(D\d+)(?:[-_]|$)', f"{style_val} {first_sku}", flags=re.I)
+                if m_des:
+                    diff_token = f"Design {m_des.group(1).upper()}"
+                elif style_val and '-' not in style_val and len(style_val) <= 20:
+                    diff_token = style_val
+                else:
+                    diff_token = f"Design {seen_titles[title_dedup_key]}"
+                base_room = max(40, 200 - len(diff_token) - 3)
+                raw_title = xml_safe_str(f"{raw_title[:base_room].rstrip()} ({diff_token})")[:200]
+            else:
+                seen_titles[title_dedup_key] = 1
             model_name_val = xml_safe_str(re.sub(r'^(dhansree|dhanshree)\s+', '', raw_title, flags=re.I))[:80] or xml_safe_str(prod.get('style_code') or raw_title)[:80]
             desc = xml_safe_str(prod.get('description') or raw_title)[:1950]
 
@@ -723,7 +740,25 @@ def populate_amazon_template(xlsm_path, json_path):
 
             has_parent = len(variants) > 1
             parent_sku = xml_safe_str(f"DS-AMZ-P{prod.get('id', 1)}")[:40]
-            variation_theme = 'COLOR/SIZE' if is_bedsheet else 'SIZE/COLOR'
+            prepped_bedsheet_keys = []
+            bedsheet_needs_set_name = False
+            if is_bedsheet and has_parent:
+                seen_cs = set()
+                seen_set_names = set()
+                for v_i, var in enumerate(variants):
+                    rc = var.get('brand_color') or var.get('color') or prod.get('color') or 'Multicolor'
+                    rs = var.get('raw_size') or var.get('size') or 'Double'
+                    ac = normalize_amz_bedsheet_color(rc)
+                    asz = normalize_amz_bedsheet_size(rs, f"{raw_title} {prod.get('dimensions', '')}")
+                    if (ac, asz) in seen_cs:
+                        bedsheet_needs_set_name = True
+                    seen_cs.add((ac, asz))
+                    cand = xml_safe_str(var.get('brand_color') or var.get('color') or var.get('sku') or f"Design {v_i + 1}")[:40]
+                    if not cand or cand in seen_set_names:
+                        cand = xml_safe_str(f"{cand or 'Design'}-{v_i + 1}")[:40]
+                    seen_set_names.add(cand)
+                    prepped_bedsheet_keys.append((ac, asz, cand))
+            variation_theme = ('COLOR/SIZE/SET_NAME' if bedsheet_needs_set_name else 'COLOR/SIZE') if is_bedsheet else 'SIZE/COLOR'
 
             unique_global_imgs = []
             for u in global_imgs:
@@ -846,9 +881,13 @@ def populate_amazon_template(xlsm_path, json_path):
                 raw_color = var.get('brand_color') or var.get('color') or prod.get('color') or 'Multicolor'
                 raw_size = var.get('raw_size') or var.get('size') or ('Double' if is_bedsheet else 'Free Size')
 
+                bedsheet_set_name = None
                 if is_bedsheet:
-                    amz_color = normalize_amz_bedsheet_color(raw_color)
-                    amz_size = normalize_amz_bedsheet_size(raw_size, f"{raw_title} {prod.get('dimensions', '')}")
+                    if prepped_bedsheet_keys:
+                        amz_color, amz_size, bedsheet_set_name = prepped_bedsheet_keys[v_idx]
+                    else:
+                        amz_color = normalize_amz_bedsheet_color(raw_color)
+                        amz_size = normalize_amz_bedsheet_size(raw_size, f"{raw_title} {prod.get('dimensions', '')}")
                     suffix_parts = [amz_size]
                     if var.get('brand_color') and str(var.get('brand_color')) not in suffix_parts:
                         suffix_parts.append(str(var.get('brand_color')))
@@ -907,6 +946,8 @@ def populate_amazon_template(xlsm_path, json_path):
                     w_cm, l_cm = resolve_bedsheet_cm(attrs, amz_size, prod.get('dimensions', ''), raw_title)
                     c_put('color[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', amz_color)
                     c_put('size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', amz_size)
+                    if bedsheet_needs_set_name and bedsheet_set_name:
+                        c_put('set_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', bedsheet_set_name)
                     c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value', l_cm, as_num=True)
                     c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit', 'Centimetres')
                     c_put('item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.width.value', w_cm, as_num=True)
