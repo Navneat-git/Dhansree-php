@@ -812,7 +812,7 @@ class MarketplaceListingsTest extends TestCase
             $suitRows = json_decode((string) shell_exec('python3 -c ' . escapeshellarg(
                 'import json, openpyxl; wb=openpyxl.load_workbook(' . json_encode($suitPath, JSON_UNESCAPED_SLASHES) . '); ws=wb["Template"]; ' .
                 'keys={ws.cell(5, c).value: c for c in range(1, ws.max_column+1) if ws.cell(5, c).value}; ' .
-                'cols=["contribution_sku#1.value","product_type#1.value","::record_action","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","child_parent_sku_relationship[marketplace_id=A21TJRUUN4KGV]#1.parent_sku","variation_theme#1.name","item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","amzn1.volt.ca.product_id_type","product_tax_code#1.value","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size","model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","part_number[marketplace_id=A21TJRUUN4KGV]#1.value","item_length_description[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","design_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location","sleeve[marketplace_id=A21TJRUUN4KGV]#1.length_description#1.value","sleeve[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN]#1.value","number_of_packs[marketplace_id=A21TJRUUN4KGV]#1.value","neck[marketplace_id=A21TJRUUN4KGV]#1.neck_style[language_tag=en_IN]#1.value","chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.value","chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.unit","embellishment_feature[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value"]; ' .
+                'cols=["contribution_sku#1.value","product_type#1.value","::record_action","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","child_parent_sku_relationship[marketplace_id=A21TJRUUN4KGV]#1.parent_sku","variation_theme#1.name","item_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","amzn1.volt.ca.product_id_type","product_tax_code#1.value","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system","apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size","model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","model_number[marketplace_id=A21TJRUUN4KGV]#1.value","part_number[marketplace_id=A21TJRUUN4KGV]#1.value","item_length_description[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","design_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","main_product_image_locator[marketplace_id=A21TJRUUN4KGV]#1.media_location","sleeve[marketplace_id=A21TJRUUN4KGV]#1.length_description#1.value","sleeve[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN]#1.value","number_of_packs[marketplace_id=A21TJRUUN4KGV]#1.value","neck[marketplace_id=A21TJRUUN4KGV]#1.neck_style[language_tag=en_IN]#1.value","chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.value","chest[marketplace_id=A21TJRUUN4KGV]#1.size#1.unit","embellishment_feature[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value"]; ' .
                 'out={"dvs": len(ws.data_validations.dataValidation), "row1": str(ws.cell(1,1).value)[:30], "rows": [{k: ws.cell(r, keys[k]).value for k in cols if k in keys} for r in range(7, ws.max_row+1)]}; ' .
                 'print(json.dumps(out))'
             )), true);
@@ -826,6 +826,7 @@ class MarketplaceListingsTest extends TestCase
             $this->assertSame('Parent', $suitRows['rows'][0]['parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('SALWAR_SUIT_SET', $suitRows['rows'][0]['product_type#1.value']);
             $this->assertNull($suitRows['rows'][0]['apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size_system']);
+            $this->assertNull($suitRows['rows'][0]['model_number[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('Generic', $suitRows['rows'][0]['brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
             $this->assertSame('Child', $suitRows['rows'][1]['parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('M (m)', $suitRows['rows'][1]['apparel_size[marketplace_id=A21TJRUUN4KGV]#1.size']);
@@ -839,6 +840,7 @@ class MarketplaceListingsTest extends TestCase
             $this->assertSame('Crew Neck', $suitRows['rows'][1]['neck[marketplace_id=A21TJRUUN4KGV]#1.neck_style[language_tag=en_IN]#1.value']);
             $this->assertSame('Piping', $suitRows['rows'][1]['embellishment_feature[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
             $this->assertNotEmpty($suitRows['rows'][1]['model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
+            $this->assertNull($suitRows['rows'][1]['model_number[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertNotEmpty($suitRows['rows'][1]['part_number[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('Calf Length', $suitRows['rows'][1]['item_length_description[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
             $this->assertSame('Embroidered', $suitRows['rows'][1]['design_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
@@ -863,7 +865,7 @@ class MarketplaceListingsTest extends TestCase
             $bedRows = json_decode((string) shell_exec('python3 -c ' . escapeshellarg(
                 'import json, openpyxl; wb=openpyxl.load_workbook(' . json_encode($bedPath, JSON_UNESCAPED_SLASHES) . '); ws=wb["Template"]; ' .
                 'keys={ws.cell(5, c).value: c for c in range(1, ws.max_column+1) if ws.cell(5, c).value}; ' .
-                'cols=["contribution_sku#1.value","product_type#1.value","brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","skip_offer[marketplace_id=A21TJRUUN4KGV]#1.value","amzn1.volt.ca.product_id_type","fulfillment_availability#1.fulfillment_channel_code","fulfillment_availability#1.quantity","purchasable_offer[marketplace_id=A21TJRUUN4KGV][audience=ALL]#1.our_price#1.schedule#1.value_with_tax","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","compliance_bed_linen_set_components[marketplace_id=A21TJRUUN4KGV]#1.value","flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","unit_count[marketplace_id=A21TJRUUN4KGV]#1.value","unit_count[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN].value"]; ' .
+                'cols=["contribution_sku#1.value","product_type#1.value","brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","model_number[marketplace_id=A21TJRUUN4KGV]#1.value","parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value","skip_offer[marketplace_id=A21TJRUUN4KGV]#1.value","amzn1.volt.ca.product_id_type","fulfillment_availability#1.fulfillment_channel_code","fulfillment_availability#1.quantity","purchasable_offer[marketplace_id=A21TJRUUN4KGV][audience=ALL]#1.our_price#1.schedule#1.value_with_tax","recommended_browse_nodes[marketplace_id=A21TJRUUN4KGV]#1.value","size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value","compliance_bed_linen_set_components[marketplace_id=A21TJRUUN4KGV]#1.value","flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","pillowcase_width[marketplace_id=A21TJRUUN4KGV]#1.unit","pillowcase_length[marketplace_id=A21TJRUUN4KGV]#1.unit","merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value","item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit","unit_count[marketplace_id=A21TJRUUN4KGV]#1.value","unit_count[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN].value"]; ' .
                 'out={"dvs": len(ws.data_validations.dataValidation), "rows": [{k: ws.cell(r, keys[k]).value for k in cols if k in keys} for r in range(7, ws.max_row+1)]}; ' .
                 'print(json.dumps(out))'
             )), true);
@@ -872,6 +874,7 @@ class MarketplaceListingsTest extends TestCase
             $this->assertSame(550, $bedRows['dvs']);
             $this->assertCount(3, $bedRows['rows']); // Parent + Double + Super King
             $this->assertSame('BED_LINEN_SET', $bedRows['rows'][0]['product_type#1.value']);
+            $this->assertNotEmpty($bedRows['rows'][0]['model_number[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('Yes', $bedRows['rows'][0]['skip_offer[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('GTIN Exempt', $bedRows['rows'][0]['amzn1.volt.ca.product_id_type']);
             $this->assertNull($bedRows['rows'][0]['unit_count[marketplace_id=A21TJRUUN4KGV]#1.value']);
@@ -882,6 +885,7 @@ class MarketplaceListingsTest extends TestCase
             $this->assertEquals(899, $bedRows['rows'][1]['purchasable_offer[marketplace_id=A21TJRUUN4KGV][audience=ALL]#1.our_price#1.schedule#1.value_with_tax']);
             $this->assertEquals(1199, $bedRows['rows'][2]['purchasable_offer[marketplace_id=A21TJRUUN4KGV][audience=ALL]#1.our_price#1.schedule#1.value_with_tax']);
             $this->assertSame('Dhansree', $bedRows['rows'][1]['brand[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
+            $this->assertNotEmpty($bedRows['rows'][1]['model_number[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('Double', $bedRows['rows'][1]['size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
             $this->assertSame('Super King', $bedRows['rows'][2]['size[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value']);
             $this->assertEquals(1, $bedRows['rows'][1]['unit_count[marketplace_id=A21TJRUUN4KGV]#1.value']);
@@ -889,6 +893,8 @@ class MarketplaceListingsTest extends TestCase
             $this->assertEquals(1, $bedRows['rows'][2]['unit_count[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('Count', $bedRows['rows'][2]['unit_count[marketplace_id=A21TJRUUN4KGV]#1.type[language_tag=en_IN].value']);
             $this->assertSame('Centimeters', $bedRows['rows'][1]['flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit']);
+            $this->assertSame('Centimetres', $bedRows['rows'][1]['pillowcase_width[marketplace_id=A21TJRUUN4KGV]#1.unit']);
+            $this->assertSame('Centimetres', $bedRows['rows'][1]['pillowcase_length[marketplace_id=A21TJRUUN4KGV]#1.unit']);
             $this->assertSame('Centimetres', $bedRows['rows'][1]['item_dimensions[marketplace_id=A21TJRUUN4KGV]#1.length.unit']);
             $this->assertSame('Migrated Template', $bedRows['rows'][1]['merchant_shipping_group[marketplace_id=A21TJRUUN4KGV]#1.value']);
             $this->assertSame('Bed Sheet and Pillow Case', $bedRows['rows'][1]['compliance_bed_linen_set_components[marketplace_id=A21TJRUUN4KGV]#1.value']);

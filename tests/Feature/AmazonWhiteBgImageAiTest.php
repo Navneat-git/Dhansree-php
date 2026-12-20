@@ -120,8 +120,14 @@ class AmazonWhiteBgImageAiTest extends TestCase
             $this->admin->id
         );
 
-        // Mock Gemini image generation response returning a valid 900x1200 image
-        $aiOutBytes = $this->makePngBytes(900, 1200, 255, 255, 255);
+        // Mock Gemini image generation response returning a 900x1200 off-white (248,248,248) studio frame around a centered dark garment box
+        $im = imagecreatetruecolor(900, 1200);
+        imagefilledrectangle($im, 0, 0, 899, 1199, imagecolorallocate($im, 248, 248, 248));
+        imagefilledrectangle($im, 300, 350, 599, 950, imagecolorallocate($im, 90, 40, 25));
+        ob_start();
+        imagepng($im);
+        $aiOutBytes = (string) ob_get_clean();
+        imagedestroy($im);
         $capturedRequest = null;
 
         Http::fake([
@@ -178,15 +184,22 @@ class AmazonWhiteBgImageAiTest extends TestCase
         $this->assertStringEndsWith('.jpg', $amzImg->storage_key);
         $this->assertSame([$orangeVal->id], $amzImg->productImageOptionValues->pluck('option_value_id')->all());
 
-        // Check outer corner pixel RGB is pure white (255,255,255)
+        // Check outer corner AND interior studio backdrop pixels are pure white (255,255,255), while centered garment stays dark
         $savedPath = storage_path('app/public/media/' . $amzImg->storage_key);
         $this->assertFileExists($savedPath);
         $gd = imagecreatefromjpeg($savedPath);
-        $rgb = imagecolorat($gd, 0, 0);
+        $cornerRgb = imagecolorat($gd, 0, 0);
+        $studioRgb = imagecolorat($gd, 120, 120);
+        $garmentRgb = imagecolorat($gd, 600, 800);
         imagedestroy($gd);
-        $this->assertSame(255, ($rgb >> 16) & 0xFF);
-        $this->assertSame(255, ($rgb >> 8) & 0xFF);
-        $this->assertSame(255, $rgb & 0xFF);
+        $this->assertSame(255, ($cornerRgb >> 16) & 0xFF);
+        $this->assertSame(255, ($cornerRgb >> 8) & 0xFF);
+        $this->assertSame(255, $cornerRgb & 0xFF);
+        $this->assertSame(255, ($studioRgb >> 16) & 0xFF);
+        $this->assertSame(255, ($studioRgb >> 8) & 0xFF);
+        $this->assertSame(255, $studioRgb & 0xFF);
+        $this->assertLessThan(120, ($garmentRgb >> 16) & 0xFF);
+        $this->assertLessThan(80, ($garmentRgb >> 8) & 0xFF);
 
         // Deleting the Amazon image must succeed cleanly without touching the last active storefront image guard
         $delRes = $this->asAdmin()->deleteJson(route('admin.images.delete', $amzImg));

@@ -824,7 +824,8 @@ def populate_amazon_template(xlsm_path, json_path):
                 p_put('skip_offer[marketplace_id=A21TJRUUN4KGV]#1.value', 'Yes')
                 p_put('amzn1.volt.ca.product_id_type', 'GTIN Exempt')
                 p_put('model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', model_name_val)
-                p_put('model_number[marketplace_id=A21TJRUUN4KGV]#1.value', xml_safe_str(prod.get('style_code') or parent_sku)[:40])
+                if is_bedsheet:
+                    p_put('model_number[marketplace_id=A21TJRUUN4KGV]#1.value', xml_safe_str(prod.get('style_code') or parent_sku)[:40])
                 rows_to_write.append(p_cells)
 
             for v_idx, var in enumerate(variants):
@@ -877,7 +878,8 @@ def populate_amazon_template(xlsm_path, json_path):
                 c_put('skip_offer[marketplace_id=A21TJRUUN4KGV]#1.value', 'No')
                 c_put('amzn1.volt.ca.product_id_type', 'GTIN Exempt')
                 c_put('model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', model_name_val)
-                c_put('model_number[marketplace_id=A21TJRUUN4KGV]#1.value', part_or_model)
+                if is_bedsheet:
+                    c_put('model_number[marketplace_id=A21TJRUUN4KGV]#1.value', part_or_model)
                 c_put('part_number[marketplace_id=A21TJRUUN4KGV]#1.value', part_or_model)
                 c_put('condition_type[marketplace_id=A21TJRUUN4KGV]#1.value', 'New')
                 c_put('product_tax_code#1.value', tax_code)
@@ -916,9 +918,9 @@ def populate_amazon_template(xlsm_path, json_path):
                     c_put('flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.width.value', w_cm, as_num=True)
                     c_put('flat_sheet_dimensions[marketplace_id=A21TJRUUN4KGV]#1.width.unit', 'Centimeters')
                     c_put('pillowcase_width[marketplace_id=A21TJRUUN4KGV]#1.value', 46, as_num=True)
-                    c_put('pillowcase_width[marketplace_id=A21TJRUUN4KGV]#1.unit', 'Centimeters')
+                    c_put('pillowcase_width[marketplace_id=A21TJRUUN4KGV]#1.unit', 'Centimetres')
                     c_put('pillowcase_length[marketplace_id=A21TJRUUN4KGV]#1.value', 69, as_num=True)
-                    c_put('pillowcase_length[marketplace_id=A21TJRUUN4KGV]#1.unit', 'Centimeters')
+                    c_put('pillowcase_length[marketplace_id=A21TJRUUN4KGV]#1.unit', 'Centimetres')
                 else:
                     chest_inches = normalize_amz_chest_size_inches(raw_size, attrs)
                     c_put('color[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.standardized_values#1', amz_color_map)

@@ -245,6 +245,8 @@ class ProductImageService
         imagecopyresampled($canvas, $source, $dstX, $dstY, 0, 0, $drawW, $drawH, $srcW, $srcH);
         imagedestroy($source);
 
+        $this->whitenEdgeConnectedStudioBackground($canvas);
+
         ob_start();
         imagejpeg($canvas, null, 94);
         $jpegBytes = (string) ob_get_clean();
@@ -260,6 +262,88 @@ class ProductImageService
             'height' => $canvasH,
             'byteSize' => strlen($jpegBytes),
         ];
+    }
+
+    /**
+     * Flood-whiten near-white AI studio backdrops (e.g. RGB 240..254) connected to the outer edges
+     * into pure RGB(255,255,255) so there is zero rectangular box seam and Amazon's white-BG check passes,
+     * while leaving interior white embroidery/fabric untouched.
+     */
+    private function whitenEdgeConnectedStudioBackground(\GdImage $canvas): void
+    {
+        $w = imagesx($canvas);
+        $h = imagesy($canvas);
+        if ($w < 10 || $h < 10) {
+            return;
+        }
+
+        $total = $w * $h;
+        $visited = str_repeat("\0", $total);
+        $queue = new \SplQueue();
+
+        // Start from outer-edge pixel (0,0) which is pure #FFFFFF margin and walks into connected backdrop
+        $visited[0] = "\1";
+        $queue->enqueue(0);
+
+        $pureWhite = imagecolorallocate($canvas, 255, 255, 255);
+
+        while (!$queue->isEmpty()) {
+            $idx = $queue->dequeue();
+            $x = $idx % $w;
+            $y = intdiv($idx, $w);
+
+            $rgb = imagecolorat($canvas, $x, $y);
+            $r = ($rgb >> 16) & 0xFF;
+            $g = ($rgb >> 8) & 0xFF;
+            $b = $rgb & 0xFF;
+
+            $minC = min($r, $g, $b);
+            $maxC = max($r, $g, $b);
+            $chroma = $maxC - $minC;
+
+            // Pure or near-white neutral studio backdrop (<= 254 -> normalize to exact #FFFFFF)
+            if ($minC >= 238 && $chroma <= 10) {
+                if ($r !== 255 || $g !== 255 || $b !== 255) {
+                    imagesetpixel($canvas, $x, $y, $pureWhite);
+                }
+
+                // Expand 4-neighbors
+                if ($x > 0) {
+                    $n = $idx - 1;
+                    if ($visited[$n] === "\0") {
+                        $visited[$n] = "\1";
+                        $queue->enqueue($n);
+                    }
+                }
+                if ($x + 1 < $w) {
+                    $n = $idx + 1;
+                    if ($visited[$n] === "\0") {
+                        $visited[$n] = "\1";
+                        $queue->enqueue($n);
+                    }
+                }
+                if ($y > 0) {
+                    $n = $idx - $w;
+                    if ($visited[$n] === "\0") {
+                        $visited[$n] = "\1";
+                        $queue->enqueue($n);
+                    }
+                }
+                if ($y + 1 < $h) {
+                    $n = $idx + $w;
+                    if ($visited[$n] === "\0") {
+                        $visited[$n] = "\1";
+                        $queue->enqueue($n);
+                    }
+                }
+            } elseif ($minC >= 226 && $chroma <= 12) {
+                // Softly feather 1px light-grey anti-aliased boundary pixels toward white
+                $nr = (int) min(255, round(($r + 255) / 2));
+                $ng = (int) min(255, round(($g + 255) / 2));
+                $nb = (int) min(255, round(($b + 255) / 2));
+                imagesetpixel($canvas, $x, $y, ($nr << 16) | ($ng << 8) | $nb);
+            }
+        }
     }
 
     private function persistPhysicalMediaFile(string $storageKey, string $bytes): void
