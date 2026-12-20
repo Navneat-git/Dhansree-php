@@ -811,13 +811,20 @@ def populate_amazon_template(xlsm_path, json_path):
             if has_parent:
                 p_main = unique_global_imgs[0] if unique_global_imgs else ''
                 p_cells = common_product_cells(raw_title, p_main, unique_global_imgs[1:])
-                p_cells[find_col('contribution_sku#1.value')] = (parent_sku, False)
-                p_cells[find_col('parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value')] = ('Parent', False)
-                p_cells[find_col('variation_theme#1.name')] = (variation_theme, False)
-                col_mn = find_col('model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value')
-                if col_mn:
-                    p_cells[col_mn] = (model_name_val, False)
-                p_cells[find_col('model_number[marketplace_id=A21TJRUUN4KGV]#1.value')] = (xml_safe_str(prod.get('style_code') or parent_sku)[:40], False)
+                def p_put(key, val, as_num=False):
+                    if val is None or str(val).strip() == '':
+                        return
+                    col = find_col(key)
+                    if col is not None:
+                        p_cells[col] = (val if as_num else xml_safe_str(val), as_num)
+
+                p_put('contribution_sku#1.value', parent_sku)
+                p_put('parentage_level[marketplace_id=A21TJRUUN4KGV]#1.value', 'Parent')
+                p_put('variation_theme#1.name', variation_theme)
+                p_put('skip_offer[marketplace_id=A21TJRUUN4KGV]#1.value', 'Yes')
+                p_put('amzn1.volt.ca.product_id_type', 'GTIN Exempt')
+                p_put('model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', model_name_val)
+                p_put('model_number[marketplace_id=A21TJRUUN4KGV]#1.value', xml_safe_str(prod.get('style_code') or parent_sku)[:40])
                 rows_to_write.append(p_cells)
 
             for v_idx, var in enumerate(variants):
@@ -867,6 +874,7 @@ def populate_amazon_template(xlsm_path, json_path):
                     c_put('variation_theme#1.name', variation_theme)
 
                 part_or_model = xml_safe_str(var.get('style_code') or sku)[:40]
+                c_put('skip_offer[marketplace_id=A21TJRUUN4KGV]#1.value', 'No')
                 c_put('amzn1.volt.ca.product_id_type', 'GTIN Exempt')
                 c_put('model_name[marketplace_id=A21TJRUUN4KGV][language_tag=en_IN]#1.value', model_name_val)
                 c_put('model_number[marketplace_id=A21TJRUUN4KGV]#1.value', part_or_model)
