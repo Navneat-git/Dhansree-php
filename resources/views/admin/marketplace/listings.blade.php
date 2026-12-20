@@ -30,7 +30,8 @@
     amazonCategoryId: '',
     amazonBrandMode: 'generic',
     amazonShippingTemplate: 'Migrated Template',
-    amazonAiProvider: 'auto',
+    amazonAiProvider: 'openai',
+    amazonAiQuality: 'medium',
     amazonAiMode: 'model_studio',
     amazonAiCustomPrompt: '',
     amazonAiForce: false,
@@ -255,6 +256,7 @@
                     },
                     body: JSON.stringify({
                         provider: this.amazonAiProvider,
+                        quality: this.amazonAiQuality,
                         mode: this.amazonAiMode,
                         custom_prompt: this.amazonAiCustomPrompt,
                         force: Boolean(this.amazonAiForce),
@@ -1221,12 +1223,17 @@
                                 </div>
                             </div>
 
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                 <select x-model="amazonAiProvider"
                                         class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-white">
-                                    <option value="auto">AI Engine: Auto (Gemini &rarr; OpenAI)</option>
-                                    <option value="gemini">Google Gemini (Nano Banana 2)</option>
                                     <option value="openai">OpenAI ChatGPT (gpt-image-2)</option>
+                                    <option value="auto">Auto (OpenAI &rarr; Gemini)</option>
+                                    <option value="gemini">Google Gemini (Nano Banana 2)</option>
+                                </select>
+                                <select x-model="amazonAiQuality"
+                                        class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-white">
+                                    <option value="medium">Quality: Medium (~&#8377;4.50/img)</option>
+                                    <option value="high">Quality: High (~&#8377;15.50/img)</option>
                                 </select>
                                 <select x-model="amazonAiMode"
                                         class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-white">

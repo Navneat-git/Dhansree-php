@@ -18,6 +18,100 @@ class AmazonMainImageAiService
     ) {}
 
     /**
+     * Catalog photoshoot shot definitions shared by controller and UI.
+     *
+     * @return array<string, array{label: string, badge: string, is_amazon: bool}>
+     */
+    public static function catalogShotDefinitions(): array
+    {
+        return [
+            'shot_1_hero' => [
+                'label' => '1. Front Studio Hero (Website / Meesho / Flipkart Primary)',
+                'badge' => 'AI Hero',
+                'is_amazon' => false,
+            ],
+            'shot_2_angle' => [
+                'label' => '2. 3/4 Turn & Dupatta / Flare Showcase',
+                'badge' => 'AI 3/4 Pose',
+                'is_amazon' => false,
+            ],
+            'shot_3_lifestyle' => [
+                'label' => '3. Festive Heritage / Lifestyle Studio Pose',
+                'badge' => 'AI Lifestyle',
+                'is_amazon' => false,
+            ],
+            'shot_4_closeup' => [
+                'label' => '4. Neckline / Embroidery Detail Portrait',
+                'badge' => 'AI Detail',
+                'is_amazon' => false,
+            ],
+            'amazon_white_bg' => [
+                'label' => '5. Amazon MAIN (Pure #FFFFFF White BG — Hidden on Website)',
+                'badge' => 'Amazon White-BG',
+                'is_amazon' => true,
+            ],
+        ];
+    }
+
+    /**
+     * Generate a staged catalog image or Amazon Pure White-BG main image from raw uploaded bytes.
+     *
+     * @return array{bytes: string, width: int, height: int, is_amazon: bool, provider: string, model: string, shot_type: string}
+     */
+    public function generateCatalogShotFromBytes(
+        string $rawSourceBytes,
+        string $category,
+        string $shotType,
+        string $sourceType = 'model_wearing',
+        string $provider = 'openai',
+        string $quality = 'medium',
+        string $customPrompt = '',
+        string $productHint = ''
+    ): array {
+        $normCategory = AiProductSchemaRegistry::normalizeCategory($category);
+        $isSquare = in_array($normCategory, [
+            AiProductSchemaRegistry::CATEGORY_BEDSHEETS,
+            AiProductSchemaRegistry::CATEGORY_JEWELLERY,
+        ], true);
+        $aspect = $isSquare ? 'square' : 'portrait';
+        $isAmazon = $shotType === 'amazon_white_bg';
+
+        $sourcePng = $this->normalizeBytesToPng($rawSourceBytes);
+        $prompt = $this->buildCatalogShotPrompt(
+            category: $normCategory,
+            shotType: $shotType,
+            sourceType: $sourceType,
+            customPrompt: $customPrompt,
+            productHint: $productHint,
+            isSquare: $isSquare
+        );
+
+        $result = $this->dispatchImageGeneration(
+            sourcePngBytes: $sourcePng,
+            prompt: $prompt,
+            provider: $provider,
+            aspect: $aspect,
+            quality: $quality
+        );
+
+        if ($isAmazon) {
+            $processed = $this->imageService->prepareAmazonWhiteCanvasJpeg($result['bytes'], $aspect);
+        } else {
+            $processed = $this->encodeCatalogJpegBytes($result['bytes'], $aspect);
+        }
+
+        return [
+            'bytes' => $processed['data'],
+            'width' => $processed['width'],
+            'height' => $processed['height'],
+            'is_amazon' => $isAmazon,
+            'provider' => $result['provider'],
+            'model' => $result['model'],
+            'shot_type' => $shotType,
+        ];
+    }
+
+    /**
      * Generate an Amazon-compliant pure #FFFFFF white-background main image from an existing ProductImage
      * and save it as a dedicated Amazon Main Image (is_amazon_main_image = true) with the same color/variant tags.
      *
@@ -30,7 +124,8 @@ class AmazonMainImageAiService
         string $mode = 'model_studio',
         string $customPrompt = '',
         ?int $adminUserId = null,
-        ?Request $request = null
+        ?Request $request = null,
+        string $quality = 'medium'
     ): array {
         $product->loadMissing(['category', 'options.values', 'variants']);
         $sourceImage->loadMissing(['productImageVariants', 'productImageOptionValues']);
@@ -46,7 +141,8 @@ class AmazonMainImageAiService
             sourcePngBytes: $sourcePng,
             prompt: $prompt,
             provider: $provider,
-            aspect: $aspect
+            aspect: $aspect,
+            quality: $quality
         );
 
         $variantIds = $sourceImage->productImageVariants->pluck('variant_id')->map(fn($id) => (int) $id)->all();
@@ -83,7 +179,8 @@ class AmazonMainImageAiService
         string $customPrompt = '',
         bool $force = false,
         ?int $adminUserId = null,
-        ?Request $request = null
+        ?Request $request = null,
+        string $quality = 'medium'
     ): array {
         $product->loadMissing([
             'category',
@@ -143,7 +240,8 @@ class AmazonMainImageAiService
                     mode: $mode,
                     customPrompt: $customPrompt,
                     adminUserId: $adminUserId,
-                    request: $request
+                    request: $request,
+                    quality: $quality
                 );
                 $generated[] = $res['image'];
             } catch (\Throwable $e) {
@@ -159,7 +257,7 @@ class AmazonMainImageAiService
     }
 
     /**
-     * Dispatch image generation/edit request to Gemini or OpenAI with clean fallback.
+     * Dispatch image generation/edit request to OpenAI or Gemini with clean fallback.
      *
      * @return array{bytes: string, provider: string, model: string}
      */
@@ -167,9 +265,13 @@ class AmazonMainImageAiService
         string $sourcePngBytes,
         string $prompt,
         string $provider = 'auto',
-        string $aspect = 'portrait'
+        string $aspect = 'portrait',
+        string $quality = 'medium'
     ): array {
         $p = strtolower(trim($provider));
+        $cleanQuality = in_array(strtolower(trim($quality)), ['low', 'medium', 'high'], true)
+            ? strtolower(trim($quality))
+            : 'medium';
         $geminiKey = trim((string) config('services.gemini.api_key', ''));
         $openaiKey = trim((string) config('services.openai.api_key', ''));
 
@@ -184,12 +286,12 @@ class AmazonMainImageAiService
             if ($openaiKey === '') {
                 throw new RuntimeException('OPENAI_API_KEY is not configured on the server.');
             }
-            return $this->callOpenAiImageEditApi($openaiKey, $sourcePngBytes, $prompt, $aspect);
+            return $this->callOpenAiImageEditApi($openaiKey, $sourcePngBytes, $prompt, $aspect, $cleanQuality);
         }
 
-        // Auto order: try configured default provider first, fall back to the other if available
-        $preferred = strtolower(trim((string) config('services.ai_generator.provider', 'gemini')));
-        $order = $preferred === 'openai' ? ['openai', 'gemini'] : ['gemini', 'openai'];
+        // Auto order: prefer OpenAI when OPENAI_API_KEY is configured since Gemini image models require Paid Tier,
+        // otherwise fall back to Gemini.
+        $order = $openaiKey !== '' ? ['openai', 'gemini'] : ['gemini', 'openai'];
 
         $errors = [];
         foreach ($order as $candidate) {
@@ -201,7 +303,7 @@ class AmazonMainImageAiService
                 }
             } elseif ($candidate === 'openai' && $openaiKey !== '') {
                 try {
-                    return $this->callOpenAiImageEditApi($openaiKey, $sourcePngBytes, $prompt, $aspect);
+                    return $this->callOpenAiImageEditApi($openaiKey, $sourcePngBytes, $prompt, $aspect, $cleanQuality);
                 } catch (\Throwable $e) {
                     $errors[] = 'OpenAI: ' . $e->getMessage();
                 }
@@ -209,7 +311,7 @@ class AmazonMainImageAiService
         }
 
         if (empty($errors)) {
-            throw new RuntimeException('Neither GEMINI_API_KEY nor OPENAI_API_KEY is configured for AI image generation.');
+            throw new RuntimeException('Neither OPENAI_API_KEY nor GEMINI_API_KEY is configured for AI image generation.');
         }
 
         throw new RuntimeException(implode(' | ', $errors));
@@ -312,8 +414,13 @@ class AmazonMainImageAiService
      *
      * @return array{bytes: string, provider: string, model: string}
      */
-    private function callOpenAiImageEditApi(string $apiKey, string $sourcePngBytes, string $prompt, string $aspect): array
-    {
+    private function callOpenAiImageEditApi(
+        string $apiKey,
+        string $sourcePngBytes,
+        string $prompt,
+        string $aspect,
+        string $quality = 'medium'
+    ): array {
         $primary = trim((string) config('services.openai.image_model', 'gpt-image-2'));
         $fallbacks = array_filter(array_map('trim', explode(',', (string) config('services.openai.image_fallback_models', 'gpt-image-2.6-sunburst,gpt-image-2.5-sunburst'))));
         $models = array_values(array_unique(array_filter([$primary, ...$fallbacks])));
@@ -335,7 +442,7 @@ class AmazonMainImageAiService
                         'model' => $model,
                         'prompt' => $prompt,
                         'size' => $size,
-                        'quality' => 'high',
+                        'quality' => $quality,
                     ]);
 
                 if (!$response->successful()) {
@@ -424,6 +531,140 @@ Create a professional Amazon India e-commerce MAIN catalog photograph of an Indi
 2. FULL-LENGTH UNCROPED FRAMING: Show the model full-body head-to-toe in a clean front-facing standing pose with comfortable pure-white padding above her head, below her footwear, and on both left and right sides so NO portion of the kurta, sleeves, dupatta, farshi/salwar pant, or head is cropped or touches the edges.
 3. STRICT PRODUCT PRESERVATION (CRITICAL): You may change/adjust the model face and standing pose for clean full-body framing, BUT the outfit itself (kurta, bottom wear, dupatta) MUST keep the exact same fabric texture, color shade, embroidery motifs, neckline pattern, sleeve work, prints, borders, and proportions as the reference photo. Do not recolor, simplify, or alter the outfit design.{$extraBlock}
 PROMPT;
+    }
+
+    private function buildCatalogShotPrompt(
+        string $category,
+        string $shotType,
+        string $sourceType,
+        string $customPrompt,
+        string $productHint,
+        bool $isSquare
+    ): string {
+        $extra = trim($customPrompt);
+        $hint = trim($productHint);
+        $contextLine = $hint !== '' ? "\nProduct notes: {$hint}." : '';
+        $extraBlock = $extra !== '' ? "\nAdditional merchant styling instruction: {$extra}" : '';
+
+        if ($shotType === 'amazon_white_bg') {
+            $srcRule = $sourceType === 'product_only'
+                ? ($isSquare
+                    ? 'Take the exact product shown in the reference image and display it cleanly centered.'
+                    : 'Dress a natural full-length Indian female fashion studio model wearing the EXACT garment set (kurta, bottom wear, dupatta) shown in the reference image.')
+                : ($isSquare
+                    ? 'Extract the exact product from the reference photo cleanly.'
+                    : 'You may refresh the studio model face/pose for full-length uncropped framing, while keeping the EXACT outfit fabric, color, embroidery, neckline, sleeves, pants, and dupatta 100% identical to the reference photo.');
+
+            return <<<PROMPT
+Create an Amazon India e-commerce MAIN listing image:
+1. {$srcRule}
+2. PURE WHITE BACKGROUND: Seamless 100% solid pure white (#FFFFFF) background with soft natural studio floor contact shadow only. Zero props, zero furniture, zero text or watermarks.
+3. FULL UNCROPED FRAMING: Keep the entire product/model head-to-toe comfortably inside the canvas with clean pure-white margin around all four sides (nothing clipped at top, bottom, or sides).
+4. STRICT DESIGN PRESERVATION: Never alter fabric color, pattern, motif scale, lace, or embroidery from the reference image.{$contextLine}{$extraBlock}
+PROMPT;
+        }
+
+        if ($category === AiProductSchemaRegistry::CATEGORY_BEDSHEETS) {
+            $scene = match ($shotType) {
+                'shot_1_hero' => 'Front-elevated full view of a plush king-size bed neatly made with the exact Jaipuri cotton bedsheet and two matching pillow covers in a sunlit modern Indian luxury bedroom with warm beige walls.',
+                'shot_2_angle' => 'Three-quarter bedroom angle highlighting the folded top edge, two matching pillow covers arranged neatly, and rich print border across the mattress.',
+                'shot_3_lifestyle' => 'Cozy lifestyle corner view showing soft cotton drape over the corner of a wooden bed alongside morning sunlight and minimal indoor greenery.',
+                default => 'Macro/detail composition showcasing the crisp handblock fabric weave, sharp motif print clarity, and neatly stacked pillowcase fold on the bed.',
+            };
+
+            return <<<PROMPT
+Create an upscale Indian e-commerce catalog photograph for a Jaipuri cotton bedsheet set using the EXACT fabric print, color palette, and motifs from the reference photo:
+Scene: {$scene}
+CRITICAL FIDELITY: The print pattern, motif colors, borders, and cotton texture on both the bedsheet and pillow covers MUST match the reference image 100% accurately. Photorealistic editorial lighting, zero text, zero watermarks.{$contextLine}{$extraBlock}
+PROMPT;
+        }
+
+        if ($category === AiProductSchemaRegistry::CATEGORY_JEWELLERY) {
+            $scene = match ($shotType) {
+                'shot_1_hero' => 'Indian bridal/festive female studio model in a clean neck-and-shoulders editorial portrait wearing the exact artificial jewellery piece in soft warm boutique studio lighting against a clean warm ivory backdrop.',
+                'shot_2_angle' => 'Graceful 3/4 side-angle close portrait of an Indian woman wearing the exact jewellery set so earrings, necklace contour, and stone sparkle are clearly visible.',
+                'shot_3_lifestyle' => 'Festive Indian ethnic portrait wearing the exact imitation jewellery set styled with subtle silk ethnic attire in soft golden studio glow.',
+                default => 'Macro studio beauty close-up focusing sharply on the Kundan/AD stones, metallic plating finish, and craftsmanship details of the jewellery from the reference photo.',
+            };
+
+            return <<<PROMPT
+Create a luxury Indian imitation jewellery e-commerce catalog photograph using the EXACT jewellery design, stone colors, plating tone, and craftsmanship from the reference photo:
+Scene: {$scene}
+CRITICAL FIDELITY: Do NOT change stone shapes, pearl drops, plating color, or filigree patterns of the jewellery. Keep zero text, zero watermarks, sharp focus on the jewellery.{$contextLine}{$extraBlock}
+PROMPT;
+        }
+
+        // Women Ethnic Clothing (4 distinct studio & heritage catalog poses)
+        $sourceInstruction = $sourceType === 'product_only'
+            ? 'The reference photo shows the garment product without a model. Dress a graceful Indian female fashion catalog model wearing this EXACT complete outfit (kurta, bottom wear/salwar/pant, and dupatta).'
+            : 'The reference photo shows the outfit on a model. You may feature a polished Indian female fashion studio model in a new pose, while keeping the EXACT garment design, color, print, and embroidery identical to the reference photo.';
+
+        $poseInstruction = match ($shotType) {
+            'shot_1_hero' => 'Full-length front-facing standing pose in a clean warm Jaipur heritage boutique studio (soft ivory plaster wall, subtle warm natural sunlight, clean limestone floor). Full outfit visible head-to-toe.',
+            'shot_2_angle' => 'Graceful 3/4 side-turn standing pose with one hand gently holding the edge of the embroidered/printed dupatta so the dupatta border, side silhouette, sleeves, and bottom pant flare are clearly showcased.',
+            'shot_3_lifestyle' => 'Warm festive boutique lifestyle pose — model standing naturally near a subtle carved wooden arch/warm neutral studio backdrop with soft golden editorial lighting showcasing the full drape and movement of the suit.',
+            default => 'Upper-body to mid-thigh catalog portrait framing clearly highlighting the neckline embroidery, placket/gota work, sleeve finish, fabric weave, and dupatta drape over the shoulder in sharp studio lighting.',
+        };
+
+        return <<<PROMPT
+Create a high-end Indian ethnic fashion e-commerce catalog photograph:
+1. REFERENCE OUTFIT: {$sourceInstruction}
+2. POSE & SETTING: {$poseInstruction}
+3. CRITICAL GARMENT PRESERVATION: The kurta color shade, embroidery pattern, neckline detailing, sleeve borders, pant/salwar style, and dupatta print/border MUST remain 100% identical to the reference image. Do NOT invent new patterns, do NOT recolor, and do NOT include any text, logos, or watermarks.{$contextLine}{$extraBlock}
+PROMPT;
+    }
+
+    /**
+     * Normalize AI-generated catalog shot into crisp 3:4 portrait or 1:1 square JPEG bytes.
+     *
+     * @return array{data: string, width: int, height: int, byteSize: int}
+     */
+    private function encodeCatalogJpegBytes(string $rawBytes, string $aspect = 'portrait'): array
+    {
+        $source = @imagecreatefromstring($rawBytes);
+        if ($source === false) {
+            throw new RuntimeException('Unable to decode AI-generated catalog image bytes.');
+        }
+
+        $srcW = imagesx($source);
+        $srcH = imagesy($source);
+        $targetW = $aspect === 'square' ? 1200 : 1080;
+        $targetH = $aspect === 'square' ? 1200 : 1440;
+
+        $canvas = imagecreatetruecolor($targetW, $targetH);
+        if ($canvas === false) {
+            imagedestroy($source);
+            throw new RuntimeException('Failed to allocate GD canvas for catalog image.');
+        }
+
+        $bg = imagecolorallocate($canvas, 250, 248, 245);
+        imagefill($canvas, 0, 0, $bg);
+
+        // Cover-crop cleanly from center to fill 3:4 / 1:1 catalog ratio without stretching
+        $scale = max($targetW / max(1, $srcW), $targetH / max(1, $srcH));
+        $cropW = (int) round($targetW / $scale);
+        $cropH = (int) round($targetH / $scale);
+        $srcX = max(0, (int) round(($srcW - $cropW) / 2));
+        $srcY = max(0, (int) round(($srcH - $cropH) / 4)); // Favor top slightly so model heads stay safely in frame
+
+        imagecopyresampled($canvas, $source, 0, 0, $srcX, $srcY, $targetW, $targetH, $cropW, $cropH);
+        imagedestroy($source);
+
+        ob_start();
+        imagejpeg($canvas, null, 92);
+        $jpeg = (string) ob_get_clean();
+        imagedestroy($canvas);
+
+        if ($jpeg === '') {
+            throw new RuntimeException('Failed to encode generated catalog JPEG.');
+        }
+
+        return [
+            'data' => $jpeg,
+            'width' => $targetW,
+            'height' => $targetH,
+            'byteSize' => strlen($jpeg),
+        ];
     }
 
     private function readProductImageBytes(ProductImage $img): string

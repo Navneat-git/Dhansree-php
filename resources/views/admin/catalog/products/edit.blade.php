@@ -1553,9 +1553,13 @@
                           class="flex flex-wrap items-center gap-2 shrink-0">
                         @csrf
                         <select name="provider" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 font-medium">
-                            <option value="auto">AI: Auto (Gemini &rarr; OpenAI)</option>
-                            <option value="gemini">Google Gemini (Nano Banana 2)</option>
                             <option value="openai">OpenAI ChatGPT (gpt-image-2)</option>
+                            <option value="auto">AI: Auto (OpenAI &rarr; Gemini)</option>
+                            <option value="gemini">Google Gemini (Nano Banana 2)</option>
+                        </select>
+                        <select name="quality" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 font-medium">
+                            <option value="medium">Medium (~&#8377;4.50/img)</option>
+                            <option value="high">High (~&#8377;15.50/img)</option>
                         </select>
                         <select name="mode" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 font-medium">
                             <option value="model_studio">New Studio Model (Full Body + White BG)</option>
@@ -2022,13 +2026,22 @@
                                         </div>
                                     </div>
 
-                                    <div>
-                                        <label class="block text-xs font-semibold text-slate-700 mb-1">AI Image Engine</label>
-                                        <select name="provider" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-900 bg-white">
-                                            <option value="auto">Auto (Google Gemini Nano Banana 2 &rarr; OpenAI Fallback)</option>
-                                            <option value="gemini">Google Gemini (Nano Banana 2 / Image)</option>
-                                            <option value="openai">OpenAI ChatGPT Image (gpt-image-2)</option>
-                                        </select>
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <label class="block text-xs font-semibold text-slate-700 mb-1">AI Image Engine</label>
+                                            <select name="provider" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-900 bg-white">
+                                                <option value="openai">OpenAI ChatGPT (gpt-image-2)</option>
+                                                <option value="auto">Auto (OpenAI &rarr; Gemini)</option>
+                                                <option value="gemini">Google Gemini (Nano Banana 2)</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="block text-xs font-semibold text-slate-700 mb-1">Image Quality</label>
+                                            <select name="quality" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-900 bg-white">
+                                                <option value="medium">Medium (~&#8377;4.50/img)</option>
+                                                <option value="high">High (~&#8377;15.50/img)</option>
+                                            </select>
+                                        </div>
                                     </div>
 
                                     <div>

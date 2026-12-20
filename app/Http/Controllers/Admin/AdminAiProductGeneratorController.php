@@ -15,6 +15,7 @@ use App\Models\ProductVariant;
 use App\Models\StoreSettings;
 use App\Services\Catalog\AiProductLearningService;
 use App\Services\Catalog\AiProductSchemaRegistry;
+use App\Services\Catalog\AmazonMainImageAiService;
 use App\Services\Catalog\CategoryTreeService;
 use App\Services\Catalog\GeminiProductListingService;
 use App\Services\Catalog\OpenAiProductListingService;
@@ -38,7 +39,7 @@ use Throwable;
 
 class AdminAiProductGeneratorController extends Controller
 {
-    private const MAX_IMAGES_PER_BATCH = 10;
+    private const MAX_IMAGES_PER_BATCH = 15;
     private const MAX_IMAGE_KB = 5120; // 5 MB
 
     public function __construct(
@@ -77,6 +78,8 @@ class AdminAiProductGeneratorController extends Controller
             'hasApiKey' => $isOpenAi
                 ? trim((string) config('services.openai.api_key', '')) !== ''
                 : $this->geminiService->hasApiKey(),
+            'hasOpenAiImageKey' => trim((string) config('services.openai.api_key', '')) !== '',
+            'photoshootShots' => AmazonMainImageAiService::catalogShotDefinitions(),
             'categoryOptions' => $this->categoryTreeService->toCategoryOptions(),
             'womenSlugs' => AiProductSchemaRegistry::allowedCategorySlugs(AiProductSchemaRegistry::CATEGORY_WOMEN),
             'bedsheetSlugs' => AiProductSchemaRegistry::allowedCategorySlugs(AiProductSchemaRegistry::CATEGORY_BEDSHEETS),
@@ -193,6 +196,102 @@ class AdminAiProductGeneratorController extends Controller
         }
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Generate one AI catalog pose or Amazon Pure White-BG image from a staged reference photo.
+     */
+    public function generatePhotoshootImage(Request $request, AmazonMainImageAiService $aiService): JsonResponse
+    {
+        $validated = $request->validate([
+            'batch_token' => ['required', 'string', 'regex:/^[A-Za-z0-9_-]{8,64}$/'],
+            'source_filename' => ['required', 'string', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'category' => ['required', 'string'],
+            'shot_type' => ['required', 'string', 'in:shot_1_hero,shot_2_angle,shot_3_lifestyle,shot_4_closeup,amazon_white_bg'],
+            'source_type' => ['nullable', 'string', 'in:model_wearing,product_only'],
+            'provider' => ['nullable', 'string', 'in:openai,gemini,auto'],
+            'quality' => ['nullable', 'string', 'in:low,medium,high'],
+            'custom_prompt' => ['nullable', 'string', 'max:600'],
+            'product_hint' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(180);
+        }
+
+        $adminId = (int) ($request->attributes->get('admin_user')?->id ?? auth('admin')->id());
+        $batchToken = (string) $validated['batch_token'];
+        $sourcePath = $this->resolveStagedFilePath($request, $batchToken, (string) $validated['source_filename']);
+        if (!$sourcePath || !is_file($sourcePath)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Reference image not found in staging batch. Please upload a reference photo first.',
+            ], 422);
+        }
+
+        $rawBytes = @file_get_contents($sourcePath);
+        if ($rawBytes === false || $rawBytes === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unable to read staged reference image.',
+            ], 422);
+        }
+
+        try {
+            $res = $aiService->generateCatalogShotFromBytes(
+                rawSourceBytes: $rawBytes,
+                category: (string) $validated['category'],
+                shotType: (string) $validated['shot_type'],
+                sourceType: (string) ($validated['source_type'] ?? 'model_wearing'),
+                provider: (string) ($validated['provider'] ?? 'openai'),
+                quality: (string) ($validated['quality'] ?? 'medium'),
+                customPrompt: (string) ($validated['custom_prompt'] ?? ''),
+                productHint: (string) ($validated['product_hint'] ?? '')
+            );
+
+            $dir = $this->batchDirectory($adminId, $batchToken);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0775, true);
+            }
+
+            $storedName = $validated['shot_type'] . '_' . (string) Str::uuid() . '.jpg';
+            $destPath = $dir . DIRECTORY_SEPARATOR . $storedName;
+            file_put_contents($destPath, $res['bytes']);
+
+            $shotDefs = AmazonMainImageAiService::catalogShotDefinitions();
+            $shotDef = $shotDefs[$validated['shot_type']] ?? ['label' => $validated['shot_type'], 'badge' => 'AI Shot', 'is_amazon' => false];
+
+            return response()->json([
+                'success' => true,
+                'image' => [
+                    'filename' => $storedName,
+                    'original_name' => $shotDef['label'],
+                    'badge' => $shotDef['badge'],
+                    'shot_type' => $validated['shot_type'],
+                    'is_amazon' => (bool) $res['is_amazon'],
+                    'is_actual' => false,
+                    'width' => $res['width'],
+                    'height' => $res['height'],
+                    'size_kb' => round(strlen($res['bytes']) / 1024, 1),
+                    'provider' => $res['provider'],
+                    'model' => $res['model'],
+                    'url' => route('admin.ai-generator.images.show', [
+                        'batchToken' => $batchToken,
+                        'filename' => $storedName,
+                    ]),
+                ],
+            ]);
+        } catch (Throwable $e) {
+            Log::warning('AI photoshoot image generation failed', [
+                'shot_type' => $validated['shot_type'],
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 502);
+        }
     }
 
     /**
@@ -344,6 +443,10 @@ class AdminAiProductGeneratorController extends Controller
             'batch_token' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_-]{8,64}$/'],
             'image_order' => ['nullable', 'array', 'max:' . self::MAX_IMAGES_PER_BATCH],
             'image_order.*' => ['string', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'amazon_image_filenames' => ['nullable', 'array', 'max:5'],
+            'amazon_image_filenames.*' => ['string', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'actual_image_filenames' => ['nullable', 'array', 'max:' . self::MAX_IMAGES_PER_BATCH],
+            'actual_image_filenames.*' => ['string', 'regex:/^[A-Za-z0-9._-]+$/'],
         ]);
 
         $adminUser = $request->attributes->get('admin_user');
@@ -480,7 +583,11 @@ class AdminAiProductGeneratorController extends Controller
             // Attach staged product images in order (index 0 automatically becomes Primary position=0)
             $batchToken = (string) ($validated['batch_token'] ?? '');
             $imageOrder = (array) ($validated['image_order'] ?? []);
-            if ($batchToken !== '' && !empty($imageOrder)) {
+            $amazonFilenames = (array) ($validated['amazon_image_filenames'] ?? []);
+            $hasExplicitActual = array_key_exists('actual_image_filenames', $validated);
+            $actualFilenames = (array) ($validated['actual_image_filenames'] ?? []);
+
+            if ($batchToken !== '' && (!empty($imageOrder) || !empty($amazonFilenames))) {
                 $dir = $this->batchDirectory($adminId, $batchToken);
                 foreach ($imageOrder as $fname) {
                     if (str_contains($fname, '..') || str_contains($fname, '/') || str_contains($fname, '\\')) {
@@ -492,6 +599,7 @@ class AdminAiProductGeneratorController extends Controller
                     }
                     $mime = mime_content_type($fullPath) ?: 'image/jpeg';
                     $uploadedFile = new UploadedFile($fullPath, $fname, $mime, null, true);
+                    $isActual = $hasExplicitActual ? in_array($fname, $actualFilenames, true) : true;
                     $this->imageService->addImage(
                         $product,
                         $uploadedFile,
@@ -500,8 +608,32 @@ class AdminAiProductGeneratorController extends Controller
                         [],
                         $adminId ?: null,
                         $request,
-                        true
+                        $isActual
                     );
+                }
+
+                $aspect = $normalized['card_shape'] === 'SQUARE' ? 'square' : 'portrait';
+                foreach ($amazonFilenames as $amzFname) {
+                    if (str_contains($amzFname, '..') || str_contains($amzFname, '/') || str_contains($amzFname, '\\')) {
+                        continue;
+                    }
+                    $fullPath = $dir . DIRECTORY_SEPARATOR . $amzFname;
+                    if (!is_file($fullPath)) {
+                        continue;
+                    }
+                    $rawBytes = @file_get_contents($fullPath);
+                    if ($rawBytes !== false && $rawBytes !== '') {
+                        $this->imageService->addAmazonMainImageFromBytes(
+                            product: $product,
+                            rawBytes: $rawBytes,
+                            altText: $normalized['name'] . ' - Amazon Main',
+                            variantIds: [],
+                            optionValueIds: [],
+                            adminUserId: $adminId ?: null,
+                            request: $request,
+                            aspect: $aspect
+                        );
+                    }
                 }
 
                 if (is_dir($dir)) {

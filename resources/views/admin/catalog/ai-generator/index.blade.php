@@ -202,41 +202,181 @@
                 </label>
 
                 <template x-if="images.length > 0">
-                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                        <template x-for="(img, idx) in images" :key="img.filename">
-                            <div class="group relative rounded-lg border overflow-hidden bg-slate-50"
-                                 :class="idx === 0 ? 'border-amber-400 ring-2 ring-amber-400/30' : 'border-slate-200'">
-                                <div class="aspect-square bg-white overflow-hidden">
-                                    <img :src="img.url" :alt="img.original_name" class="w-full h-full object-cover">
-                                </div>
-                                <div class="p-1.5 bg-white border-t border-slate-100 space-y-1">
-                                    <div class="flex items-center justify-between gap-1">
-                                        <span x-show="idx === 0" class="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-bold uppercase">Primary</span>
-                                        <button x-show="idx !== 0" type="button" @click="makePrimary(idx)"
-                                                class="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-[9px] font-semibold">
-                                            Set Primary
-                                        </button>
-                                        <span class="text-[9px] text-slate-400" x-text="img.width + 'x' + img.height"></span>
+                    <div class="space-y-4">
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                            <template x-for="(img, idx) in images" :key="img.filename">
+                                <div class="group relative rounded-lg border overflow-hidden bg-slate-50"
+                                     :class="idx === 0 ? 'border-amber-400 ring-2 ring-amber-400/30' : 'border-slate-200'">
+                                    <div class="aspect-square bg-white overflow-hidden relative">
+                                        <img :src="img.url" :alt="img.original_name" class="w-full h-full object-cover">
+                                        <span x-show="img.is_actual"
+                                              class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-white/95 text-rose-900 border border-amber-400 shadow-2xs">
+                                            Actual Photo
+                                        </span>
+                                        <span x-show="!img.is_actual"
+                                              class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-900/90 text-amber-300 shadow-2xs"
+                                              x-text="img.badge || 'AI Pose'"></span>
                                     </div>
-                                    <div class="flex items-center justify-between gap-1 pt-0.5">
-                                        <div class="flex items-center gap-1">
-                                            <button type="button" :disabled="idx === 0" @click="moveImage(idx, -1)"
-                                                    class="px-1.5 py-0.5 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-35 hover:bg-slate-100" title="Move left">
-                                                &larr;
+                                    <div class="p-1.5 bg-white border-t border-slate-100 space-y-1">
+                                        <div class="flex items-center justify-between gap-1">
+                                            <span x-show="idx === 0" class="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-bold uppercase">Primary</span>
+                                            <button x-show="idx !== 0" type="button" @click="makePrimary(idx)"
+                                                    class="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-[9px] font-semibold">
+                                                Set Primary
                                             </button>
-                                            <button type="button" :disabled="idx === images.length - 1" @click="moveImage(idx, 1)"
-                                                    class="px-1.5 py-0.5 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-35 hover:bg-slate-100" title="Move right">
-                                                &rarr;
+                                            <span class="text-[9px] text-slate-400" x-text="img.width + 'x' + img.height"></span>
+                                        </div>
+                                        <div class="flex items-center justify-between gap-1 pt-0.5">
+                                            <div class="flex items-center gap-1">
+                                                <button type="button" :disabled="idx === 0" @click="moveImage(idx, -1)"
+                                                        class="px-1.5 py-0.5 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-35 hover:bg-slate-100" title="Move left">
+                                                    &larr;
+                                                </button>
+                                                <button type="button" :disabled="idx === images.length - 1" @click="moveImage(idx, 1)"
+                                                        class="px-1.5 py-0.5 rounded border border-slate-200 text-[10px] font-bold disabled:opacity-35 hover:bg-slate-100" title="Move right">
+                                                    &rarr;
+                                                </button>
+                                                <button x-show="img.shot_type" type="button"
+                                                        :disabled="generatingPhotoshoot"
+                                                        @click="regenerateCatalogShot(idx)"
+                                                        class="px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10px] font-bold disabled:opacity-40"
+                                                        title="Regenerate this AI pose">
+                                                    ↻
+                                                </button>
+                                            </div>
+                                            <button type="button" @click="removeImage(idx)"
+                                                    class="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold" title="Remove image">
+                                                &times;
                                             </button>
                                         </div>
-                                        <button type="button" @click="removeImage(idx)"
-                                                class="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold" title="Remove image">
-                                            &times;
-                                        </button>
                                     </div>
+                                </div>
+                            </template>
+                        </div>
+
+                        <!-- Amazon White-BG Generated Preview Strip -->
+                        <template x-if="amazonImages.length > 0">
+                            <div class="rounded-xl border border-amber-300 bg-amber-50/50 p-3 space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-[11px] font-bold text-slate-900">
+                                        Amazon MAIN Image — Pure #FFFFFF White BG (<span x-text="amazonImages.length"></span>)
+                                    </span>
+                                    <span class="text-[10px] font-semibold text-amber-800">Hidden on dhansree.com &bull; Used for Amazon Feed</span>
+                                </div>
+                                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                    <template x-for="(aImg, aIdx) in amazonImages" :key="aImg.filename">
+                                        <div class="rounded-lg border border-amber-300 bg-white overflow-hidden">
+                                            <div class="aspect-[3/4] bg-white relative">
+                                                <img :src="aImg.url" alt="Amazon Pure White BG" class="w-full h-full object-contain">
+                                                <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 text-[9px] font-bold">AMAZON MAIN</span>
+                                            </div>
+                                            <div class="p-1.5 flex items-center justify-between border-t border-slate-100 text-[9.5px]">
+                                                <span class="font-mono text-slate-500" x-text="aImg.width + 'x' + aImg.height"></span>
+                                                <div class="flex items-center gap-1">
+                                                    <button type="button" :disabled="generatingPhotoshoot" @click="regenerateAmazonShot(aIdx)"
+                                                            class="px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold border border-amber-200" title="Regenerate Amazon White-BG">
+                                                        ↻
+                                                    </button>
+                                                    <button type="button" @click="removeAmazonImage(aIdx)"
+                                                            class="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold" title="Remove">
+                                                        &times;
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </template>
                                 </div>
                             </div>
                         </template>
+
+                        <!-- AI Catalog Photoshoot & Amazon White-BG Studio -->
+                        <div class="rounded-xl border border-slate-800 bg-slate-900 text-white p-4 space-y-3 shadow-sm">
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <h3 class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                                        <span>✨ AI Catalog Photoshoot + Amazon White-BG Studio</span>
+                                    </h3>
+                                    <p class="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
+                                        Upload 1 photo (model wearing product or product-only) &rarr; OpenAI keeps your exact outfit &amp; design and generates 4 model poses + Amazon Pure White-BG main image.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                                <div>
+                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Reference Photo</label>
+                                    <select x-model="photoshootReferenceFilename"
+                                            class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white">
+                                        <template x-for="refImg in actualUploadedImages()" :key="refImg.filename">
+                                            <option :value="refImg.filename" x-text="refImg.original_name + ' (' + refImg.width + 'x' + refImg.height + ')'"></option>
+                                        </template>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">What is in Reference Photo?</label>
+                                    <select x-model="photoshootSourceType"
+                                            class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white">
+                                        <option value="model_wearing">Model Wearing Outfit (Swap Model / Poses)</option>
+                                        <option value="product_only">Product Only / No Model (Dress New Studio Model)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">AI Image Engine</label>
+                                    <select x-model="photoshootProvider"
+                                            class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white">
+                                        <option value="openai">OpenAI ChatGPT (gpt-image-2)</option>
+                                        <option value="auto">Auto (OpenAI &rarr; Gemini)</option>
+                                        <option value="gemini">Google Gemini (Nano Banana 2)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Quality &amp; Cost</label>
+                                    <select x-model="photoshootQuality"
+                                            class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white">
+                                        <option value="medium">Medium (~&#8377;4.50/img &bull; ~&#8377;22 for 5)</option>
+                                        <option value="high">High (~&#8377;15.50/img &bull; ~&#8377;78 for 5)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="space-y-1.5">
+                                <span class="block text-[10.5px] font-semibold text-slate-300">Shots to Generate:</span>
+                                <div class="grid grid-cols-1 gap-1.5 text-[11px]">
+                                    <template x-for="(shotDef, shotKey) in photoshootShotDefs" :key="shotKey">
+                                        <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700/80 cursor-pointer hover:border-amber-400/60">
+                                            <input type="checkbox"
+                                                   :value="shotKey"
+                                                   x-model="selectedPhotoshootShots"
+                                                   class="rounded border-slate-600 bg-slate-900 text-amber-400 focus:ring-amber-400">
+                                            <span class="text-slate-100 font-medium" x-text="shotDef.label"></span>
+                                        </label>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <div>
+                                <input type="text" x-model="photoshootCustomPrompt"
+                                       placeholder="Optional note (e.g. keep dark maroon color & gold zari border exact)"
+                                       class="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white placeholder:text-slate-400">
+                            </div>
+
+                            <div class="flex flex-col sm:flex-row gap-2 pt-0.5">
+                                <button type="button"
+                                        @click="runPhotoshoot(false)"
+                                        :disabled="generatingPhotoshoot || generating || selectedPhotoshootShots.length === 0 || !photoshootReferenceFilename"
+                                        class="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-extrabold cursor-pointer transition-colors">
+                                    <span x-show="!generatingPhotoshoot">✨ Generate <span x-text="selectedPhotoshootShots.length"></span> AI Image(s)</span>
+                                    <span x-show="generatingPhotoshoot" x-cloak x-text="photoshootProgressText || 'Generating...'"></span>
+                                </button>
+                                <button type="button"
+                                        @click="runPhotoshoot(true)"
+                                        :disabled="generatingPhotoshoot || generating || selectedPhotoshootShots.length === 0 || !photoshootReferenceFilename"
+                                        class="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold cursor-pointer transition-colors">
+                                    <span>🚀 Generate Images + Full Listing</span>
+                                </button>
+                            </div>
+                            <p x-show="photoshootError" x-cloak class="text-[11px] text-rose-300 leading-snug" x-text="photoshootError"></p>
+                        </div>
                     </div>
                 </template>
             </div>
@@ -661,6 +801,17 @@ function aiProductGenerator() {
             sku: '',
         },
         images: [],
+        amazonImages: [],
+        photoshootShotDefs: @js($photoshootShots ?? []),
+        selectedPhotoshootShots: ['shot_1_hero', 'shot_2_angle', 'shot_3_lifestyle', 'shot_4_closeup', 'amazon_white_bg'],
+        photoshootReferenceFilename: '',
+        photoshootSourceType: 'model_wearing',
+        photoshootProvider: 'openai',
+        photoshootQuality: 'medium',
+        photoshootCustomPrompt: '',
+        generatingPhotoshoot: false,
+        photoshootProgressText: '',
+        photoshootError: '',
         uploadingImages: false,
         generating: false,
         regeneratingSection: 'all',
@@ -677,6 +828,11 @@ function aiProductGenerator() {
         product: {},
         marketplace: {},
         initialAiProduct: null,
+
+        actualUploadedImages() {
+            const actual = (this.images || []).filter((i) => i.is_actual);
+            return actual.length > 0 ? actual : (this.images || []);
+        },
 
         csrfToken() {
             return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -790,8 +946,8 @@ function aiProductGenerator() {
                 }
             }
 
-            if (this.images.length + files.length > 10) {
-                this.errorMessage = 'You can upload up to 10 images per product.';
+            if (this.images.length + files.length > 15) {
+                this.errorMessage = 'You can have up to 15 images per product batch.';
                 return;
             }
 
@@ -814,7 +970,11 @@ function aiProductGenerator() {
                     this.errorMessage = data.message || 'Image upload failed.';
                     return;
                 }
-                this.images = this.images.concat(data.images || []);
+                const uploaded = (data.images || []).map((img) => ({ ...img, is_actual: true }));
+                this.images = this.images.concat(uploaded);
+                if (!this.photoshootReferenceFilename && uploaded.length > 0) {
+                    this.photoshootReferenceFilename = uploaded[0].filename;
+                }
             } catch (e) {
                 this.errorMessage = 'Network error while uploading product images.';
             } finally {
@@ -843,6 +1003,10 @@ function aiProductGenerator() {
             const target = this.images[index];
             if (!target) return;
             this.images.splice(index, 1);
+            if (this.photoshootReferenceFilename === target.filename) {
+                const refs = this.actualUploadedImages();
+                this.photoshootReferenceFilename = refs.length > 0 ? refs[0].filename : '';
+            }
             try {
                 const url = '{{ url('/admin/catalog/ai-product-generator/images') }}/' + encodeURIComponent(this.batchToken) + '/' + encodeURIComponent(target.filename);
                 await fetch(url, {
@@ -854,6 +1018,142 @@ function aiProductGenerator() {
                 });
             } catch (e) {
                 // Ignore cleanup network errors
+            }
+        },
+
+        async removeAmazonImage(index) {
+            const target = this.amazonImages[index];
+            if (!target) return;
+            this.amazonImages.splice(index, 1);
+            try {
+                const url = '{{ url('/admin/catalog/ai-product-generator/images') }}/' + encodeURIComponent(this.batchToken) + '/' + encodeURIComponent(target.filename);
+                await fetch(url, {
+                    method: 'DELETE',
+                    headers: {
+                        'X-CSRF-TOKEN': this.csrfToken(),
+                        'Accept': 'application/json',
+                    },
+                });
+            } catch (e) {
+                // Ignore cleanup network errors
+            }
+        },
+
+        async requestSingleShot(shotType, refFilename = null) {
+            const sourceFilename = refFilename || this.photoshootReferenceFilename || (this.actualUploadedImages()[0]?.filename || '');
+            if (!sourceFilename) {
+                throw new Error('Please upload a reference photo first.');
+            }
+            const res = await fetch('{{ route('admin.ai-generator.generate-image') }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': this.csrfToken(),
+                },
+                body: JSON.stringify({
+                    batch_token: this.batchToken,
+                    source_filename: sourceFilename,
+                    category: this.category,
+                    shot_type: shotType,
+                    source_type: this.photoshootSourceType,
+                    provider: this.photoshootProvider,
+                    quality: this.photoshootQuality,
+                    custom_prompt: this.photoshootCustomPrompt,
+                    product_hint: this.supplierDescription ? this.supplierDescription.slice(0, 450) : '',
+                }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success || !data.image) {
+                throw new Error(data.message || `Failed generating ${shotType}`);
+            }
+            return data.image;
+        },
+
+        async runPhotoshoot(alsoGenerateListing = false) {
+            if (this.generatingPhotoshoot || !this.photoshootReferenceFilename) return;
+            const orderedShots = ['shot_1_hero', 'shot_2_angle', 'shot_3_lifestyle', 'shot_4_closeup', 'amazon_white_bg']
+                .filter((s) => this.selectedPhotoshootShots.includes(s));
+            if (orderedShots.length === 0) return;
+
+            this.generatingPhotoshoot = true;
+            this.photoshootError = '';
+            this.errorMessage = '';
+            this.statusMessage = '';
+
+            let createdCatalog = 0;
+            let createdAmazon = 0;
+            const generatedStorefront = [];
+
+            try {
+                for (let i = 0; i < orderedShots.length; i++) {
+                    const shotKey = orderedShots[i];
+                    const def = this.photoshootShotDefs[shotKey] || { label: shotKey };
+                    this.photoshootProgressText = `Generating ${i + 1}/${orderedShots.length}: ${def.badge || shotKey}...`;
+                    const img = await this.requestSingleShot(shotKey);
+                    if (img.is_amazon) {
+                        this.amazonImages = [img, ...this.amazonImages.filter((x) => x.shot_type !== shotKey)];
+                        createdAmazon++;
+                    } else {
+                        // Keep order: shot_1..4 first, keeping user's real Actual Photo at the end as proof!
+                        this.images = this.images.filter((x) => x.shot_type !== shotKey);
+                        generatedStorefront.push(img);
+                        createdCatalog++;
+                    }
+                }
+
+                if (generatedStorefront.length > 0) {
+                    const actualImgs = this.images.filter((x) => x.is_actual);
+                    const otherAiImgs = this.images.filter((x) => !x.is_actual);
+                    this.images = [...generatedStorefront, ...otherAiImgs, ...actualImgs].slice(0, 15);
+                }
+
+                this.statusMessage = `Generated ${createdCatalog} AI catalog pose(s)` + (createdAmazon > 0 ? ` + ${createdAmazon} Amazon Pure White-BG main image` : '') + '. Review each photo below or regenerate any pose!';
+            } catch (e) {
+                this.photoshootError = e.message || 'Failed generating AI photoshoot image.';
+            } finally {
+                this.generatingPhotoshoot = false;
+                this.photoshootProgressText = '';
+            }
+
+            if (alsoGenerateListing && !this.photoshootError) {
+                await this.generate('all');
+            }
+        },
+
+        async regenerateCatalogShot(idx) {
+            const target = this.images[idx];
+            if (!target || !target.shot_type || this.generatingPhotoshoot) return;
+            this.generatingPhotoshoot = true;
+            this.photoshootError = '';
+            this.photoshootProgressText = `Regenerating ${target.badge || target.shot_type}...`;
+            try {
+                const fresh = await this.requestSingleShot(target.shot_type);
+                this.images.splice(idx, 1, fresh);
+                this.statusMessage = `Regenerated ${fresh.badge || fresh.shot_type} cleanly.`;
+            } catch (e) {
+                this.photoshootError = e.message || 'Regeneration failed.';
+            } finally {
+                this.generatingPhotoshoot = false;
+                this.photoshootProgressText = '';
+            }
+        },
+
+        async regenerateAmazonShot(aIdx) {
+            const target = this.amazonImages[aIdx];
+            if (!target || this.generatingPhotoshoot) return;
+            this.generatingPhotoshoot = true;
+            this.photoshootError = '';
+            this.photoshootProgressText = 'Regenerating Amazon White-BG...';
+            try {
+                const fresh = await this.requestSingleShot('amazon_white_bg');
+                this.amazonImages.splice(aIdx, 1, fresh);
+                this.statusMessage = 'Regenerated Amazon Pure White-BG main image.';
+            } catch (e) {
+                this.photoshootError = e.message || 'Regeneration failed.';
+            } finally {
+                this.generatingPhotoshoot = false;
+                this.photoshootProgressText = '';
             }
         },
 
@@ -1029,6 +1329,8 @@ function aiProductGenerator() {
                         optional: this.optional,
                         batch_token: this.batchToken,
                         image_order: this.images.map((i) => i.filename),
+                        actual_image_filenames: this.images.filter((i) => Boolean(i.is_actual)).map((i) => i.filename),
+                        amazon_image_filenames: this.amazonImages.map((i) => i.filename),
                     }),
                 });
                 const data = await res.json();

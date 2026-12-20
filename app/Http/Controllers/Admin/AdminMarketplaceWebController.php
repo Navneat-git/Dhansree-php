@@ -983,6 +983,7 @@ class AdminMarketplaceWebController extends Controller
         $validated = $request->validate([
             'provider' => 'nullable|string|in:auto,gemini,openai',
             'mode' => 'nullable|string|in:model_studio,white_bg_clean',
+            'quality' => 'nullable|string|in:low,medium,high',
             'custom_prompt' => 'nullable|string|max:600',
             'force' => 'nullable|boolean',
         ]);
@@ -999,7 +1000,8 @@ class AdminMarketplaceWebController extends Controller
             customPrompt: (string) ($validated['custom_prompt'] ?? ''),
             force: (bool) ($validated['force'] ?? false),
             adminUserId: $adminUser?->id,
-            request: $request
+            request: $request,
+            quality: (string) ($validated['quality'] ?? 'medium')
         );
 
         $totalAmazon = $product->amazonImages()->count();

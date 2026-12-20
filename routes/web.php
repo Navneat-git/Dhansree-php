@@ -364,6 +364,7 @@ Route::prefix('admin')->group(function () {
             Route::middleware('admin.permission:PRODUCT_CREATE')->group(function () {
                 Route::post('/images', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'stageImages'])->name('images.store');
                 Route::delete('/images/{batchToken}/{filename}', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'deleteStagedImage'])->name('images.destroy');
+                Route::post('/generate-image', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'generatePhotoshootImage'])->name('generate-image');
                 Route::post('/generate', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'generate'])->name('generate');
                 Route::post('/save-draft', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'saveDraft'])->name('save-draft');
                 Route::post('/learning-examples', [\App\Http\Controllers\Admin\AdminAiProductGeneratorController::class, 'storeLearningExample'])->name('learning.store');

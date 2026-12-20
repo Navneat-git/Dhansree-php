@@ -313,4 +313,132 @@ class AmazonWhiteBgImageAiTest extends TestCase
         $this->assertNotSame($blueMain, $pinkMain);
         $this->assertStringContainsString(pathinfo($pinkStoreImg->storage_key, PATHINFO_FILENAME), $pinkOther);
     }
+
+    public function test_ai_generator_photoshoot_generates_catalog_shots_and_amazon_white_bg_and_saves_draft(): void
+    {
+        Config::set('services.openai.api_key', 'sk-test-openai-photoshoot');
+        Config::set('services.openai.image_model', 'gpt-image-2');
+
+        Category::firstOrCreate(
+            ['slug' => 'women-suit-set'],
+            ['name' => 'Women Suit Set', 'is_visible' => true]
+        );
+
+        $batchToken = 'photoshoot_batch_' . uniqid();
+        $stageRes = $this->asAdmin()->postJson(route('admin.ai-generator.images.store'), [
+            'batch_token' => $batchToken,
+            'images' => [$this->createFakeImage('raw-kurta.png', 500, 700)],
+        ]);
+        $stageRes->assertOk();
+        $refFilename = $stageRes->json('images.0.filename');
+
+        $capturedQualities = [];
+        $fakePng = $this->makePngBytes(1024, 1536, 255, 255, 255);
+        Http::fake([
+            'https://api.openai.com/v1/images/edits' => function ($req) use (&$capturedQualities, $fakePng) {
+                $parts = $req->data();
+                foreach ($parts as $part) {
+                    if (is_array($part) && ($part['name'] ?? '') === 'quality') {
+                        $capturedQualities[] = $part['contents'] ?? null;
+                    }
+                }
+                if (isset($parts['quality'])) {
+                    $capturedQualities[] = $parts['quality'];
+                }
+                return Http::response([
+                    'data' => [
+                        ['b64_json' => base64_encode($fakePng)],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        // 1. Generate 1 AI catalog pose (shot_1_hero) with product_only mode + medium quality
+        $shotRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate-image'), [
+            'batch_token' => $batchToken,
+            'source_filename' => $refFilename,
+            'category' => 'women_clothing',
+            'shot_type' => 'shot_1_hero',
+            'source_type' => 'product_only',
+            'provider' => 'openai',
+            'quality' => 'medium',
+        ]);
+        $shotRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('image.is_amazon', false)
+            ->assertJsonPath('image.is_actual', false);
+        $heroFilename = $shotRes->json('image.filename');
+
+        // 2. Generate Amazon Pure White-BG shot
+        $amzRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate-image'), [
+            'batch_token' => $batchToken,
+            'source_filename' => $refFilename,
+            'category' => 'women_clothing',
+            'shot_type' => 'amazon_white_bg',
+            'source_type' => 'product_only',
+            'provider' => 'openai',
+            'quality' => 'medium',
+        ]);
+        $amzRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('image.is_amazon', true)
+            ->assertJsonPath('image.width', 1200)
+            ->assertJsonPath('image.height', 1600);
+        $amzFilename = $amzRes->json('image.filename');
+        $this->assertSame(['medium', 'medium'], $capturedQualities);
+
+        // 3. Save Draft and verify AI Hero + Actual Photo stay on storefront while Amazon White-BG goes to amazonImages()
+        $saveRes = $this->asAdmin()->postJson(route('admin.ai-generator.save-draft'), [
+            'category' => 'women_clothing',
+            'batch_token' => $batchToken,
+            'image_order' => [$heroFilename, $refFilename],
+            'actual_image_filenames' => [$refFilename],
+            'amazon_image_filenames' => [$amzFilename],
+            'product' => [
+                'name' => 'Teal Embroidered Cotton Suit Set ' . uniqid(),
+                'slug' => 'teal-embroidered-suit-' . uniqid(),
+                'category_slug' => 'women-suit-set',
+                'brand' => 'Dhansree',
+                'card_shape' => 'PORTRAIT',
+                'hsn_code' => '6204',
+                'gst_rate_bps' => '500',
+                'estimated_weight_grams' => '450',
+                'short_description' => 'Teal cotton suit set with dupatta.',
+                'description' => '<p>Teal embroidered cotton suit set.</p>',
+                'seo_title' => 'Teal Cotton Suit Set | Dhansree',
+                'seo_description' => 'Shop teal cotton suit set.',
+                'color_options' => 'Teal',
+                'size_options' => 'M, L',
+                'spec_fabric' => 'Cotton',
+                'spec_style' => 'Straight',
+                'spec_pattern' => 'Embroidery',
+                'spec_neckline' => 'Round Neck',
+                'spec_sleeves' => 'Three-Quarter Sleeves',
+                'spec_bottom_type' => 'Pant',
+                'spec_dupatta' => 'Matching Dupatta',
+                'spec_color' => 'Teal',
+                'spec_occasion' => 'Festive',
+                'spec_wash_care' => 'Hand Wash',
+                'spec_country_of_origin' => 'India',
+                'faq_1_question' => '',
+                'faq_1_answer' => '',
+                'faq_2_question' => '',
+                'faq_2_answer' => '',
+                'faq_3_question' => '',
+                'faq_3_answer' => '',
+            ],
+            'optional' => ['selling_price' => '1399', 'mrp' => '2199'],
+        ]);
+
+        $saveRes->assertOk()->assertJsonPath('success', true);
+        $saved = Product::with(['images', 'amazonImages'])->findOrFail((int) $saveRes->json('product_id'));
+
+        $this->assertCount(2, $saved->images);
+        $this->assertFalse($saved->images[0]->is_actual_product_image); // AI Hero
+        $this->assertTrue($saved->images[1]->is_actual_product_image);  // Real uploaded photo
+        $this->assertCount(1, $saved->amazonImages);
+        $this->assertTrue($saved->amazonImages[0]->is_amazon_main_image);
+        $this->assertSame(1200, $saved->amazonImages[0]->width);
+        $this->assertSame(1600, $saved->amazonImages[0]->height);
+    }
 }
