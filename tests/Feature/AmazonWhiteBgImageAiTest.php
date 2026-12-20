@@ -327,24 +327,38 @@ class AmazonWhiteBgImageAiTest extends TestCase
         $batchToken = 'photoshoot_batch_' . uniqid();
         $stageRes = $this->asAdmin()->postJson(route('admin.ai-generator.images.store'), [
             'batch_token' => $batchToken,
-            'images' => [$this->createFakeImage('raw-kurta.png', 500, 700)],
+            'images' => [
+                $this->createFakeImage('raw-kurta.png', 500, 700),
+                $this->createFakeImage('flat-color-ref.png', 500, 700),
+            ],
         ]);
         $stageRes->assertOk();
         $refFilename = $stageRes->json('images.0.filename');
+        $colorRefFilename = $stageRes->json('images.1.filename');
 
         $capturedQualities = [];
+        $capturedPrompts = [];
+        $capturedRefs = [];
         $fakePng = $this->makePngBytes(1024, 1536, 255, 255, 255);
         Http::fake([
-            'https://api.openai.com/v1/images/edits' => function ($req) use (&$capturedQualities, $fakePng) {
+            'https://api.openai.com/v1/images/edits' => function ($req) use (&$capturedQualities, &$capturedPrompts, &$capturedRefs, $fakePng) {
                 $parts = $req->data();
+                $refs = [];
                 foreach ($parts as $part) {
                     if (is_array($part) && ($part['name'] ?? '') === 'quality') {
                         $capturedQualities[] = $part['contents'] ?? null;
+                    }
+                    if (is_array($part) && ($part['name'] ?? '') === 'prompt') {
+                        $capturedPrompts[] = (string) ($part['contents'] ?? '');
+                    }
+                    if (is_array($part) && in_array($part['name'] ?? '', ['image', 'image[]'], true)) {
+                        $refs[] = $part['name'];
                     }
                 }
                 if (isset($parts['quality'])) {
                     $capturedQualities[] = $parts['quality'];
                 }
+                $capturedRefs[] = $refs;
                 return Http::response([
                     'data' => [
                         ['b64_json' => base64_encode($fakePng)],
@@ -353,10 +367,11 @@ class AmazonWhiteBgImageAiTest extends TestCase
             },
         ]);
 
-        // 1. Generate 1 AI catalog pose (shot_1_hero) with product_only mode + medium quality
+        // 1. Generate 1 AI catalog pose (shot_1_hero) with product_only mode + 2nd color reference + medium quality
         $shotRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate-image'), [
             'batch_token' => $batchToken,
             'source_filename' => $refFilename,
+            'color_reference_filename' => $colorRefFilename,
             'category' => 'women_clothing',
             'shot_type' => 'shot_1_hero',
             'source_type' => 'product_only',
@@ -366,13 +381,16 @@ class AmazonWhiteBgImageAiTest extends TestCase
         $shotRes->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('image.is_amazon', false)
-            ->assertJsonPath('image.is_actual', false);
+            ->assertJsonPath('image.is_actual', false)
+            ->assertJsonPath('image.width', 1600)
+            ->assertJsonPath('image.height', 2000);
         $heroFilename = $shotRes->json('image.filename');
 
         // 2. Generate Amazon Pure White-BG shot
         $amzRes = $this->asAdmin()->postJson(route('admin.ai-generator.generate-image'), [
             'batch_token' => $batchToken,
             'source_filename' => $refFilename,
+            'color_reference_filename' => $colorRefFilename,
             'category' => 'women_clothing',
             'shot_type' => 'amazon_white_bg',
             'source_type' => 'product_only',
@@ -386,6 +404,10 @@ class AmazonWhiteBgImageAiTest extends TestCase
             ->assertJsonPath('image.height', 1600);
         $amzFilename = $amzRes->json('image.filename');
         $this->assertSame(['medium', 'medium'], $capturedQualities);
+        $this->assertSame([['image[]', 'image[]'], ['image[]', 'image[]']], $capturedRefs);
+        $this->assertStringContainsString('DHANSREE — UNIVERSAL WOMEN\'S FASHION ECOMMERCE CATALOG PROMPT', $capturedPrompts[0]);
+        $this->assertStringContainsString('SECOND uploaded reference image', $capturedPrompts[0]);
+        $this->assertStringContainsString('SECOND uploaded reference image', $capturedPrompts[1]);
 
         // 3. Save Draft and verify AI Hero + Actual Photo stay on storefront while Amazon White-BG goes to amazonImages()
         $saveRes = $this->asAdmin()->postJson(route('admin.ai-generator.save-draft'), [

@@ -26,27 +26,37 @@ class AmazonMainImageAiService
     {
         return [
             'shot_1_hero' => [
-                'label' => '1. Front Studio Hero (Website / Meesho / Flipkart Primary)',
-                'badge' => 'AI Hero',
+                'label' => 'Shot 1 — Hero Front View (Full-Length Studio Standing)',
+                'badge' => 'AI Shot 1 Hero',
                 'is_amazon' => false,
             ],
             'shot_2_angle' => [
-                'label' => '2. 3/4 Turn & Dupatta / Flare Showcase',
-                'badge' => 'AI 3/4 Pose',
+                'label' => 'Shot 2 — Three-Quarter Angle (30–45° Silhouette & Drape)',
+                'badge' => 'AI Shot 2 3/4',
                 'is_amazon' => false,
             ],
-            'shot_3_lifestyle' => [
-                'label' => '3. Festive Heritage / Lifestyle Studio Pose',
-                'badge' => 'AI Lifestyle',
+            'shot_3_movement' => [
+                'label' => 'Shot 3 — Side or Movement View (Side Slit & Flowing Drape)',
+                'badge' => 'AI Shot 3 Side',
                 'is_amazon' => false,
             ],
-            'shot_4_closeup' => [
-                'label' => '4. Neckline / Embroidery Detail Portrait',
-                'badge' => 'AI Detail',
+            'shot_4_lifestyle' => [
+                'label' => 'Shot 4 — Lifestyle with Props (Sunlit Boutique / Chair)',
+                'badge' => 'AI Shot 4 Lifestyle',
+                'is_amazon' => false,
+            ],
+            'shot_5_closeup' => [
+                'label' => 'Shot 5 — Neckline, Sleeve & Embroidery Close-Up',
+                'badge' => 'AI Shot 5 Neckline',
+                'is_amazon' => false,
+            ],
+            'shot_6_fabric' => [
+                'label' => 'Shot 6 — Fabric, Print & Embroidery Macro Detail',
+                'badge' => 'AI Shot 6 Detail',
                 'is_amazon' => false,
             ],
             'amazon_white_bg' => [
-                'label' => '5. Amazon MAIN (Pure #FFFFFF White BG — Hidden on Website)',
+                'label' => 'Amazon MAIN — Pure #FFFFFF White BG (Hidden on Website)',
                 'badge' => 'Amazon White-BG',
                 'is_amazon' => true,
             ],
@@ -54,7 +64,8 @@ class AmazonMainImageAiService
     }
 
     /**
-     * Generate a staged catalog image or Amazon Pure White-BG main image from raw uploaded bytes.
+     * Generate a staged catalog image or Amazon Pure White-BG main image from raw uploaded bytes,
+     * optionally anchored by a second flat-lay / true-color reference image.
      *
      * @return array{bytes: string, width: int, height: int, is_amazon: bool, provider: string, model: string, shot_type: string}
      */
@@ -66,7 +77,8 @@ class AmazonMainImageAiService
         string $provider = 'openai',
         string $quality = 'medium',
         string $customPrompt = '',
-        string $productHint = ''
+        string $productHint = '',
+        ?string $rawColorRefBytes = null
     ): array {
         $normCategory = AiProductSchemaRegistry::normalizeCategory($category);
         $isSquare = in_array($normCategory, [
@@ -76,18 +88,25 @@ class AmazonMainImageAiService
         $aspect = $isSquare ? 'square' : 'portrait';
         $isAmazon = $shotType === 'amazon_white_bg';
 
-        $sourcePng = $this->normalizeBytesToPng($rawSourceBytes);
+        $sourcePngs = [$this->normalizeBytesToPng($rawSourceBytes)];
+        $hasColorRef = false;
+        if ($rawColorRefBytes !== null && $rawColorRefBytes !== '') {
+            $sourcePngs[] = $this->normalizeBytesToPng($rawColorRefBytes);
+            $hasColorRef = true;
+        }
+
         $prompt = $this->buildCatalogShotPrompt(
             category: $normCategory,
             shotType: $shotType,
             sourceType: $sourceType,
             customPrompt: $customPrompt,
             productHint: $productHint,
-            isSquare: $isSquare
+            isSquare: $isSquare,
+            hasColorRef: $hasColorRef
         );
 
         $result = $this->dispatchImageGeneration(
-            sourcePngBytes: $sourcePng,
+            sourcePngBytes: $sourcePngs,
             prompt: $prompt,
             provider: $provider,
             aspect: $aspect,
@@ -593,7 +612,7 @@ class AmazonMainImageAiService
         $extra = trim($customPrompt);
         $extraBlock = $extra !== '' ? "\nAdditional merchant instructions: {$extra}" : '';
         $multiRefNote = $refCount > 1
-            ? "\nMULTI-PHOTO REFERENCE ({$refCount} PHOTOS OF THE EXACT SAME ITEM): Cross-reference ALL {$refCount} attached photos together (e.g. flat hanger/table front view, close-up embroidery view, and worn pose) so you see the complete garment without occlusion. Ignore hangers, background clutter, phones, hands, and any overlaid text labels like 'Real pic'."
+            ? "\nMULTI-PHOTO REFERENCE ({$refCount} PHOTOS OF THE EXACT SAME ITEM): Cross-reference ALL {$refCount} attached photos together (use any flat-lay / real-product photo as the absolute fabric color, print, and embroidery placement anchor, and worn pose for drape/fit). Ignore hangers, background clutter, phones, hands, and any overlaid text labels like 'Real pic'."
             : "\nIgnore hangers, background clutter, phones, hands, and any overlaid text labels like 'Real pic'.";
 
         if ($mode === 'white_bg_clean') {
@@ -601,7 +620,7 @@ class AmazonMainImageAiService
 Edit the provided product reference photograph to strictly comply with Amazon India MAIN listing image requirements for "{$product->name}" ({$catName}):
 1. PURE WHITE BACKGROUND: Completely remove the existing studio/room/colored background and place the product onto a 100% pure seamless solid white (#FFFFFF) background. Only a very subtle soft contact shadow directly underneath is allowed; no grey walls, no floor seams, no props, no text, no watermarks.
 2. FULL UNCROPED FRAMING: Every part of the product (including bottom hems, dupatta edges, corners, or clasps) MUST be completely visible and centered inside the frame with clean pure white margin around all 4 sides. Never clip or crop any part of the product.
-3. 100% EXACT PRODUCT FIDELITY: Keep the exact product design, fabric color shades, print motifs, embroidery placement, scalloped cuffs, lace, borders, and textures identical to the reference image without altering or hallucinating details.{$multiRefNote}{$extraBlock}
+3. 100% EXACT PRODUCT FIDELITY & NEUTRAL COLOR-MATCH: Keep the exact product design, fabric base color shade, print motifs, embroidery placement, neckline placket, scalloped cuffs, lace, borders, and textures identical to the reference image without brightening, oversaturating, shifting hue, or hallucinating unseen details.{$multiRefNote}{$extraBlock}
 PROMPT;
         }
 
@@ -610,21 +629,22 @@ PROMPT;
 Create a crisp Amazon India e-commerce MAIN listing photograph for "{$product->name}" ({$catName}) using the exact item in the reference photo:
 1. PURE WHITE BACKGROUND: Place the product on a 100% pure solid white (#FFFFFF) seamless studio background with zero text, logos, badges, props, or borders.
 2. FULL UNCROPED PRODUCT: Show the complete item neatly styled and centered with clean pure white margin on all 4 sides so zero edges are cut off.
-3. 100% EXACT DESIGN & COLOR PRESERVATION: Preserve the exact fabric pattern, print colors, borders, weave, stones, and craftsmanship from the reference photo without changing any design detail.{$multiRefNote}{$extraBlock}
+3. 100% EXACT DESIGN & COLOR PRESERVATION: Preserve the exact fabric pattern, print colors, borders, weave, stones, and craftsmanship from the reference photo using neutral balanced white balance without color shift.{$multiRefNote}{$extraBlock}
 PROMPT;
         }
 
         return <<<PROMPT
-Create a professional Amazon India e-commerce MAIN catalog photograph of an Indian female fashion model wearing the EXACT outfit shown in the reference image ("{$product->name}" - {$catName}):
-1. PURE WHITE STUDIO BACKGROUND: Seamless 100% pure white (#FFFFFF) background with soft natural studio lighting and only a light natural shadow under her feet. Zero props, zero backdrop furniture, zero text or watermarks.
-2. FULL-LENGTH UNCROPED FRAMING: Show the model full-body head-to-toe in a clean front-facing standing pose with comfortable pure-white padding above her head, below her footwear, and on both left and right sides so NO portion of the kurta, sleeves, dupatta, farshi/salwar pant, or head is cropped or touches the edges.
-3. STRICT GARMENT FIDELITY (ZERO REDESIGN): You may refresh the model face and standing pose for clean full-body framing, BUT you MUST copy the garment design pixel-for-pixel in layout and motif structure from the reference photos:
-   - Keep the EXACT neckline shape, trim width, and center placket length/pattern.
-   - Keep the EXACT sleeve length, sleeve embroidery motifs, and sleeve cuff border (e.g. scalloped edges or lace if present).
-   - Keep the EXACT placement, count, size, mirror centers, and symmetry of the kurta front/lower-body embroidery (do NOT move center floral clusters onto a single hip/side or invent extra vines).
-   - Keep the EXACT dupatta fabric, color shade, and small buttis/embroidery (do NOT invent gold zari/lace borders if the dupatta has none).
-   - Preserve the exact fabric base color shade (do NOT brighten or shift hue).
-   - Keep the pose natural with arms relaxed at the sides or lightly holding the dupatta away from the kurta front so the kurta chest and lower embroidery remain unobstructed and clearly visible.{$multiRefNote}{$extraBlock}
+ROLE: Act as a premium Indian ethnic-fashion e-commerce photographer, fashion art director, and product photography specialist for DHANSREE.
+
+Create an Amazon India MAIN catalog photograph of an adult Indian female fashion model wearing the EXACT outfit shown in the reference photos ("{$product->name}" - {$catName}):
+1. PURE WHITE STUDIO BACKGROUND: Seamless 100% pure solid white (#FFFFFF) background with neutral color-accurate studio lighting, balanced white balance, and only a very light natural shadow under her feet. Zero props, zero furniture, zero text, logos, or watermarks.
+2. FULL-LENGTH UNCROPED FRAMING: Show the model full-body head-to-toe in a clean front-facing standing pose with comfortable pure-white padding above her head, below her footwear, and on both sides so NO portion of her head, hands, feet, kurta, sleeves, dupatta, or bottom pant/salwar is cropped or touches the edges.
+3. STRICT GARMENT FIDELITY (ZERO REDESIGN): The garment is the product being sold — photographic creativity must NEVER compromise product accuracy. Copy every visible detail faithfully from the reference photos:
+   - Neckline, collar, placket width/length, piping, lace, and stitching.
+   - Sleeve length, sleeve embroidery motifs, and sleeve cuff border (e.g. scalloped edges or lace if present).
+   - Kurti length, silhouette, side slits, hemline, matching bottom wear, and dupatta.
+   - Exact embroidery placement, motif count, mirror work, threadwork, and symmetry (do NOT move center floral clusters onto one side/hip, do NOT replace prints with a similar pattern, and do NOT invent unprinted borders or extra lace on the dupatta).
+4. STRICT COLOR-MATCH & MODEL STYLING: Use a realistic adult Indian female model with natural skin, hands, and relaxed styling (avoid excessive jewelry or hair/hands covering embroidery). Match the kurta, bottom, and dupatta to the EXACT fabric color shade and saturation shown in the reference/flat-lay photo — avoid warm tint, excessive saturation, or lighting that shifts the fabric shade.{$multiRefNote}{$extraBlock}
 PROMPT;
     }
 
@@ -634,28 +654,34 @@ PROMPT;
         string $sourceType,
         string $customPrompt,
         string $productHint,
-        bool $isSquare
+        bool $isSquare,
+        bool $hasColorRef = false
     ): string {
         $extra = trim($customPrompt);
         $hint = trim($productHint);
         $contextLine = $hint !== '' ? "\nProduct notes: {$hint}." : '';
         $extraBlock = $extra !== '' ? "\nAdditional merchant styling instruction: {$extra}" : '';
+        $colorRefRule = $hasColorRef
+            ? "\nAlso use the fabric color and garment details shown in the SECOND uploaded reference image (the flat-lay / real-product color anchor) as the absolute reference for color shade, saturation, embroidery placement, and borders."
+            : '';
 
         if ($shotType === 'amazon_white_bg') {
             $srcRule = $sourceType === 'product_only'
                 ? ($isSquare
                     ? 'Take the exact product shown in the reference image and display it cleanly centered.'
-                    : 'Dress a natural full-length Indian female fashion studio model wearing the EXACT garment set (kurta, bottom wear, dupatta) shown in the reference image, with arms held slightly out/back so the full kurta front embroidery stays 100% unobstructed.')
+                    : 'Dress a natural full-length adult Indian female fashion studio model wearing the EXACT garment set (kurta, bottom wear, dupatta) shown in the reference image, with arms relaxed or lightly holding the dupatta clear of the front embroidery.')
                 : ($isSquare
                     ? 'Extract the exact product from the reference photo cleanly.'
-                    : 'You may refresh the studio model face/pose for full-length uncropped framing, while keeping the EXACT outfit fabric color shade, neckline placket, sleeve cuffs, front embroidery layout, pants, and dupatta buttis/borders 100% identical to the reference photo.');
+                    : 'Use the uploaded model photograph as primary garment reference, refreshing the studio pose for clean full-length uncropped framing while keeping the EXACT outfit fabric color shade, neckline placket, sleeve cuffs, front embroidery layout, pants, and dupatta buttis/borders 100% identical.');
 
             return <<<PROMPT
+ROLE: Premium Indian ethnic-fashion e-commerce photographer for DHANSREE.
+
 Create an Amazon India e-commerce MAIN listing image:
 1. {$srcRule}
-2. PURE WHITE BACKGROUND: Seamless 100% solid pure white (#FFFFFF) background with soft natural studio floor contact shadow only. Zero props, zero furniture, zero text or watermarks (never copy labels like 'Real pic').
-3. FULL UNCROPED FRAMING: Keep the entire product/model head-to-toe comfortably inside the canvas with clean pure-white margin around all four sides (nothing clipped at top, bottom, or sides).
-4. STRICT DESIGN PRESERVATION: Copy the exact embroidery motif layout, motif count/placement, scalloped cuffs, mirror/sequin centers, dupatta buttis (do NOT invent unprinted borders), and exact color shade from the reference image.{$contextLine}{$extraBlock}
+2. PURE WHITE BACKGROUND: Seamless 100% solid pure white (#FFFFFF) background with neutral color-accurate studio lighting, balanced white balance, and subtle contact shadow under the feet only. Zero props, zero furniture, zero text or watermarks (never copy labels like 'Real pic').
+3. FULL UNCROPED FRAMING: Keep the entire product/model head-to-toe comfortably inside the canvas with clean pure-white margin around all four sides (never crop head, hands, feet, or garment hem).
+4. STRICT GARMENT FIDELITY & COLOR-MATCH: Do NOT redesign, simplify, recolor, oversaturate, or invent garment details. Preserve exact neckline placket, sleeve cuffs, embroidery placement, mirror work, and dupatta motifs/borders without warm/cool color shift.{$colorRefRule}{$contextLine}{$extraBlock}
 PROMPT;
         }
 
@@ -663,54 +689,82 @@ PROMPT;
             $scene = match ($shotType) {
                 'shot_1_hero' => 'Front-elevated full view of a plush king-size bed neatly made with the exact Jaipuri cotton bedsheet and two matching pillow covers in a sunlit modern Indian luxury bedroom with warm beige walls.',
                 'shot_2_angle' => 'Three-quarter bedroom angle highlighting the folded top edge, two matching pillow covers arranged neatly, and rich print border across the mattress.',
-                'shot_3_lifestyle' => 'Cozy lifestyle corner view showing soft cotton drape over the corner of a wooden bed alongside morning sunlight and minimal indoor greenery.',
-                default => 'Macro/detail composition showcasing the crisp handblock fabric weave, sharp motif print clarity, and neatly stacked pillowcase fold on the bed.',
+                'shot_3_movement' => 'Soft corner drape view showing the natural cotton fall over the edge of the bed with pillow covers in soft diffused daylight.',
+                'shot_4_lifestyle' => 'Warm sunlit contemporary Indian bedroom lifestyle composition with wooden nightstand, neutral linen accents, and subtle indoor greenery.',
+                'shot_5_closeup' => 'Close-up editorial crop focusing on the crisp handblock border alignment, piping/hem stitching, and pillowcase flange.',
+                default => 'Macro fabric weave & handblock print detail photograph showing sharp motif clarity, yarn texture, and accurate true-to-reference colors.',
             };
 
             return <<<PROMPT
-Create an upscale Indian e-commerce catalog photograph for a Jaipuri cotton bedsheet set using the EXACT fabric print, color palette, and motifs from the reference photo:
+Create an upscale Indian e-commerce catalog photograph for DHANSREE featuring a Jaipuri cotton bedsheet set using the EXACT fabric print, color palette, and motifs from the reference photo(s):
 Scene: {$scene}
-CRITICAL FIDELITY: The print pattern, motif colors, borders, and cotton texture on both the bedsheet and pillow covers MUST match the reference image 100% accurately. Photorealistic editorial lighting, zero text, zero watermarks.{$contextLine}{$extraBlock}
+CRITICAL FIDELITY: The print pattern, motif colors, borders, and cotton texture on both the bedsheet and pillow covers MUST match the reference image 100% accurately under neutral balanced white balance. Zero text, zero watermarks, single image (no collage).{$colorRefRule}{$contextLine}{$extraBlock}
 PROMPT;
         }
 
         if ($category === AiProductSchemaRegistry::CATEGORY_JEWELLERY) {
             $scene = match ($shotType) {
-                'shot_1_hero' => 'Indian bridal/festive female studio model in a clean neck-and-shoulders editorial portrait wearing the exact artificial jewellery piece in soft warm boutique studio lighting against a clean warm ivory backdrop.',
+                'shot_1_hero' => 'Indian bridal/festive female studio model in a clean neck-and-shoulders editorial portrait wearing the exact artificial jewellery piece in neutral soft boutique lighting against an ivory/warm beige backdrop.',
                 'shot_2_angle' => 'Graceful 3/4 side-angle close portrait of an Indian woman wearing the exact jewellery set so earrings, necklace contour, and stone sparkle are clearly visible.',
-                'shot_3_lifestyle' => 'Festive Indian ethnic portrait wearing the exact imitation jewellery set styled with subtle silk ethnic attire in soft golden studio glow.',
-                default => 'Macro studio beauty close-up focusing sharply on the Kundan/AD stones, metallic plating finish, and craftsmanship details of the jewellery from the reference photo.',
+                'shot_3_movement' => 'Soft editorial movement portrait showcasing the graceful drop of earrings, necklace chain, or bangles without hair covering the jewellery.',
+                'shot_4_lifestyle' => 'Festive Indian contemporary boutique portrait wearing the exact imitation jewellery set styled with understated ethnic attire.',
+                'shot_5_closeup' => 'Close-up beauty crop focusing sharply on the clasp, necklace setting, and matching earrings worn cleanly.',
+                default => 'Macro studio close-up focusing sharply on the Kundan/AD stones, metallic plating tone, pearl drops, and craftsmanship details from the reference photo.',
             };
 
             return <<<PROMPT
-Create a luxury Indian imitation jewellery e-commerce catalog photograph using the EXACT jewellery design, stone colors, plating tone, and craftsmanship from the reference photo:
+Create a luxury Indian imitation jewellery e-commerce catalog photograph for DHANSREE using the EXACT jewellery design, stone colors, plating tone, and craftsmanship from the reference photo(s):
 Scene: {$scene}
-CRITICAL FIDELITY: Do NOT change stone shapes, pearl drops, plating color, or filigree patterns of the jewellery. Keep zero text, zero watermarks, sharp focus on the jewellery.{$contextLine}{$extraBlock}
+CRITICAL FIDELITY: Do NOT change stone shapes, pearl drops, plating color, or filigree patterns of the jewellery. Keep neutral true-to-life color balance, zero text, zero watermarks, single photograph (no collage).{$colorRefRule}{$contextLine}{$extraBlock}
 PROMPT;
         }
 
-        // Women Ethnic Clothing (4 distinct studio & heritage catalog poses)
-        $sourceInstruction = $sourceType === 'product_only'
-            ? 'The reference photo shows the garment product without a model. Dress a graceful Indian female fashion catalog model wearing this EXACT complete outfit (kurta, bottom wear/salwar/pant, and dupatta).'
-            : 'The reference photo shows the outfit on a model. You may feature a polished Indian female fashion studio model in a new pose, while keeping the EXACT garment design, color, print, and embroidery identical to the reference photo.';
+        // Women Ethnic Clothing — DHANSREE Universal Women's Fashion Ecommerce Catalog Prompt
+        $refRoleLine = $sourceType === 'product_only'
+            ? 'The uploaded primary reference photograph shows the garment without a model. Dress a realistic adult Indian female fashion model in this EXACT complete outfit (kurti/kurta, bottom wear/trousers/palazzo/salwar, and dupatta if present).'
+            : 'The uploaded primary reference photograph shows a model wearing a garment. Use that image as the primary and authoritative reference for the clothing.';
 
-        $poseInstruction = match ($shotType) {
-            'shot_1_hero' => 'Full-length front-facing standing pose in a clean warm Jaipur heritage boutique studio (soft ivory plaster wall, subtle warm natural sunlight, clean limestone floor). Full outfit visible head-to-toe.',
-            'shot_2_angle' => 'Graceful 3/4 side-turn standing pose with one hand gently holding the edge of the embroidered/printed dupatta so the dupatta border, side silhouette, sleeves, and bottom pant flare are clearly showcased.',
-            'shot_3_lifestyle' => 'Warm festive boutique lifestyle pose — model standing naturally near a subtle carved wooden arch/warm neutral studio backdrop with soft golden editorial lighting showcasing the full drape and movement of the suit.',
-            default => 'Upper-body to mid-thigh catalog portrait framing clearly highlighting the neckline embroidery, placket/gota work, sleeve finish, fabric weave, and dupatta drape over the shoulder in sharp studio lighting.',
+        $shotInstruction = match ($shotType) {
+            'shot_1_hero' => "SHOT 1 — HERO FRONT VIEW\nFull-length, straight-on view of the model wearing the complete outfit. Use an elegant, relaxed standing pose. Clearly show the entire garment, sleeves, hemline, and matching bottom or dupatta, if included. Use a clean neutral cream/ivory/warm beige studio background. Leave comfortable space above the head and below footwear so a 4:5 portrait crop never clips head or feet. This is the main ecommerce product image.",
+            'shot_2_angle' => "SHOT 2 — THREE-QUARTER ANGLE\nPhotograph the same model from a natural three-quarter angle, approximately 30–45 degrees. Use a graceful pose that reveals the garment's silhouette, fit, side profile, and natural drape. Keep the neckline, print/embroidery, and overall outfit clearly visible against a neutral warm studio backdrop with comfortable head/foot margin.",
+            'shot_3_movement' => "SHOT 3 — SIDE OR MOVEMENT VIEW\nCapture a natural side-angle or gentle walking pose that shows how the garment falls and moves. Reveal the side slit, sleeve shape, hemline, and fabric drape where applicable against a clean neutral studio background. Keep the clothing realistic, uncropped head-to-toe, and consistent with the reference.",
+            'shot_4_lifestyle' => "SHOT 4 — LIFESTYLE WITH PROPS\nPlace the model in an elegant, sunlit contemporary Indian home, tasteful boutique, or minimal architectural setting (neutral cream/beige/muted taupe walls). Use a wooden chair, small side table, neutral sofa, or subtle greenery. Capture a relaxed standing or seated pose while keeping the entire outfit and embroidery clearly visible and unobstructed by props or hands.",
+            'shot_5_closeup' => "SHOT 5 — NECKLINE, SLEEVE, AND EMBROIDERY CLOSE-UP\nCreate a detailed fashion product photograph focusing on the neckline, collar, placket, buttons, sleeve cuff design, embroidery, lace, or mirror work visible in the reference. Show realistic stitching, print alignment, fabric texture, and craftsmanship from upper torso/waist up. Preserve the exact original design.",
+            default => "SHOT 6 — FABRIC AND PRINT DETAIL\nCreate a high-quality macro close-up of the garment's fabric, print, embroidery motif, border, or embellishment (or natural hand-held fabric/dupatta detail pose). Show the actual weave texture, pattern alignment, colors, and workmanship accurately without inventing details or altering the pattern.",
         };
 
         return <<<PROMPT
-Create a high-end Indian ethnic fashion e-commerce catalog photograph:
-1. REFERENCE OUTFIT: {$sourceInstruction}
-2. POSE & SETTING: {$poseInstruction}
-3. CRITICAL GARMENT PRESERVATION: The kurta color shade, embroidery pattern, neckline detailing, sleeve borders, pant/salwar style, and dupatta print/border MUST remain 100% identical to the reference image. Do NOT invent new patterns, do NOT recolor, and do NOT include any text, logos, or watermarks.{$contextLine}{$extraBlock}
+# DHANSREE — UNIVERSAL WOMEN'S FASHION ECOMMERCE CATALOG PROMPT
+
+ROLE: Act as a premium Indian ethnic-fashion ecommerce photographer, fashion art director, and product photography specialist for DHANSREE.
+{$refRoleLine}
+
+1. GARMENT PRESERVATION — HIGHEST PRIORITY:
+Reproduce the garment as accurately as possible from the uploaded reference image(s). Preserve ALL visible product details: exact garment color, shades, prints, motifs, patterns and placement; fabric weave, texture, drape; neckline, collar, placket, piping, lace, borders, stitching; sleeve length, shape, cuffs, embroidery; kurti length, side slits, hemline; matching dupatta/trousers/palazzo/salwar; original embroidery, mirror work, and threadwork.
+Do NOT redesign, simplify, beautify, recolor, or invent garment details. Do NOT replace the print with a similar pattern or add unprinted borders/lace/buttons. Ignore hangers, clutter, and any overlaid text labels like 'Real pic'.
+
+2. MODEL AND STYLING:
+Use a realistic adult Indian female fashion model with natural skin texture, anatomically correct hands, and natural proportions. Avoid excessive jewelry, oversized accessories, or hair/hands covering the clothing.
+
+3. PHOTOGRAPHY STYLE:
+High-resolution photorealistic ecommerce catalog photography with neutral balanced white balance, soft diffused daylight/studio lighting, neutral cream/ivory/warm beige/taupe backdrop, realistic fabric folds, and zero AI artifacts or distorted hands.
+
+4. TARGET CATALOG SHOT (SINGLE IMAGE — NOT A COLLAGE):
+{$shotInstruction}
+
+5. FORMAT & COMPOSITION:
+Portrait orientation (4:5 aspect ratio), crisp high-resolution framing without cropping head, hands, feet, or garment hem on full-length shots, and zero text, watermarks, logos, or borders.
+
+6. STRICT NEGATIVE INSTRUCTIONS:
+Never alter color, print, neckline, sleeves, embroidery placement, or matching pieces; avoid extra fingers, distorted hands, props covering product details, or collage layouts.
+
+7. STRICT COLOR-MATCH INSTRUCTION:
+Use the original flat-lay/real-product photo as the absolute color reference. Match the kurta, bottom, and dupatta to the EXACT base shade and saturation shown in the original image — avoid color shifts (e.g. brightening into lemon/orange-yellow), excessive saturation, or warm lighting tint. Use neutral color-accurate studio lighting and balanced white balance.{$colorRefRule}{$contextLine}{$extraBlock}
 PROMPT;
     }
 
     /**
-     * Normalize AI-generated catalog shot into crisp 3:4 portrait or 1:1 square JPEG bytes.
+     * Normalize AI-generated catalog shot into crisp 4:5 portrait (1600x2000) or 1:1 square (1600x1600) JPEG bytes.
      *
      * @return array{data: string, width: int, height: int, byteSize: int}
      */
@@ -723,8 +777,8 @@ PROMPT;
 
         $srcW = imagesx($source);
         $srcH = imagesy($source);
-        $targetW = $aspect === 'square' ? 1200 : 1080;
-        $targetH = $aspect === 'square' ? 1200 : 1440;
+        $targetW = 1600;
+        $targetH = $aspect === 'square' ? 1600 : 2000;
 
         $canvas = imagecreatetruecolor($targetW, $targetH);
         if ($canvas === false) {
@@ -735,12 +789,12 @@ PROMPT;
         $bg = imagecolorallocate($canvas, 250, 248, 245);
         imagefill($canvas, 0, 0, $bg);
 
-        // Cover-crop cleanly from center to fill 3:4 / 1:1 catalog ratio without stretching
+        // Cover-crop cleanly to fill 4:5 / 1:1 catalog ratio without stretching, favoring upper-center headroom
         $scale = max($targetW / max(1, $srcW), $targetH / max(1, $srcH));
         $cropW = (int) round($targetW / $scale);
         $cropH = (int) round($targetH / $scale);
         $srcX = max(0, (int) round(($srcW - $cropW) / 2));
-        $srcY = max(0, (int) round(($srcH - $cropH) / 4)); // Favor top slightly so model heads stay safely in frame
+        $srcY = max(0, (int) round(($srcH - $cropH) / 4));
 
         imagecopyresampled($canvas, $source, 0, 0, $srcX, $srcY, $targetW, $targetH, $cropW, $cropH);
         imagedestroy($source);

@@ -206,8 +206,9 @@ class AdminAiProductGeneratorController extends Controller
         $validated = $request->validate([
             'batch_token' => ['required', 'string', 'regex:/^[A-Za-z0-9_-]{8,64}$/'],
             'source_filename' => ['required', 'string', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'color_reference_filename' => ['nullable', 'string', 'regex:/^[A-Za-z0-9._-]+$/'],
             'category' => ['required', 'string'],
-            'shot_type' => ['required', 'string', 'in:shot_1_hero,shot_2_angle,shot_3_lifestyle,shot_4_closeup,amazon_white_bg'],
+            'shot_type' => ['required', 'string', 'in:shot_1_hero,shot_2_angle,shot_3_movement,shot_3_lifestyle,shot_4_lifestyle,shot_4_closeup,shot_5_closeup,shot_6_fabric,amazon_white_bg'],
             'source_type' => ['nullable', 'string', 'in:model_wearing,product_only'],
             'provider' => ['nullable', 'string', 'in:openai,gemini,auto'],
             'quality' => ['nullable', 'string', 'in:low,medium,high'],
@@ -221,7 +222,8 @@ class AdminAiProductGeneratorController extends Controller
 
         $adminId = (int) ($request->attributes->get('admin_user')?->id ?? auth('admin')->id());
         $batchToken = (string) $validated['batch_token'];
-        $sourcePath = $this->resolveStagedFilePath($request, $batchToken, (string) $validated['source_filename']);
+        $sourceFilename = (string) $validated['source_filename'];
+        $sourcePath = $this->resolveStagedFilePath($request, $batchToken, $sourceFilename);
         if (!$sourcePath || !is_file($sourcePath)) {
             return response()->json([
                 'success' => false,
@@ -237,6 +239,18 @@ class AdminAiProductGeneratorController extends Controller
             ], 422);
         }
 
+        $rawColorRefBytes = null;
+        $colorRefFilename = trim((string) ($validated['color_reference_filename'] ?? ''));
+        if ($colorRefFilename !== '' && $colorRefFilename !== $sourceFilename) {
+            $colorRefPath = $this->resolveStagedFilePath($request, $batchToken, $colorRefFilename);
+            if ($colorRefPath && is_file($colorRefPath)) {
+                $bytes = @file_get_contents($colorRefPath);
+                if ($bytes !== false && $bytes !== '') {
+                    $rawColorRefBytes = $bytes;
+                }
+            }
+        }
+
         try {
             $res = $aiService->generateCatalogShotFromBytes(
                 rawSourceBytes: $rawBytes,
@@ -246,7 +260,8 @@ class AdminAiProductGeneratorController extends Controller
                 provider: (string) ($validated['provider'] ?? 'openai'),
                 quality: (string) ($validated['quality'] ?? 'medium'),
                 customPrompt: (string) ($validated['custom_prompt'] ?? ''),
-                productHint: (string) ($validated['product_hint'] ?? '')
+                productHint: (string) ($validated['product_hint'] ?? ''),
+                rawColorRefBytes: $rawColorRefBytes
             );
 
             $dir = $this->batchDirectory($adminId, $batchToken);

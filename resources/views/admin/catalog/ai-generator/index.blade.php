@@ -294,17 +294,17 @@
                             <div class="flex items-start justify-between gap-2">
                                 <div>
                                     <h3 class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                                        <span>✨ AI Catalog Photoshoot + Amazon White-BG Studio</span>
+                                        <span>✨ DHANSREE AI Catalog Photoshoot + Amazon White-BG Studio</span>
                                     </h3>
                                     <p class="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
-                                        Upload 1 photo (model wearing product or product-only) &rarr; OpenAI keeps your exact outfit &amp; design and generates 4 model poses + Amazon Pure White-BG main image.
+                                        Uses the universal DHANSREE catalog prompt (4:5 1600&times;2000 shots + 1200&times;1600 Amazon #FFFFFF main). Upload 1 model/product photo + optional flat-lay photo for exact color match.
                                     </p>
                                 </div>
                             </div>
 
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                                 <div>
-                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Reference Photo</label>
+                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">1st Reference Photo (Primary)</label>
                                     <select x-model="photoshootReferenceFilename"
                                             class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white">
                                         <template x-for="refImg in actualUploadedImages()" :key="refImg.filename">
@@ -313,11 +313,21 @@
                                     </select>
                                 </div>
                                 <div>
-                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">What is in Reference Photo?</label>
+                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">2nd Reference — Flat-Lay / True Color (Optional)</label>
+                                    <select x-model="photoshootColorReferenceFilename"
+                                            class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white">
+                                        <option value="">None (Single Reference Only)</option>
+                                        <template x-for="refImg in actualUploadedImages()" :key="'col_' + refImg.filename">
+                                            <option :value="refImg.filename" x-text="refImg.original_name + ' (' + refImg.width + 'x' + refImg.height + ')'"></option>
+                                        </template>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">What is in 1st Reference Photo?</label>
                                     <select x-model="photoshootSourceType"
                                             class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white">
-                                        <option value="model_wearing">Model Wearing Outfit (Swap Model / Poses)</option>
-                                        <option value="product_only">Product Only / No Model (Dress New Studio Model)</option>
+                                        <option value="model_wearing">Model Wearing Outfit (Keep Garment, Swap Model/Pose)</option>
+                                        <option value="product_only">Product Only / No Model (Dress Studio Model)</option>
                                     </select>
                                 </div>
                                 <div>
@@ -329,18 +339,25 @@
                                         <option value="gemini">Google Gemini (Nano Banana 2)</option>
                                     </select>
                                 </div>
-                                <div>
-                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Quality &amp; Cost</label>
+                                <div class="sm:col-span-2">
+                                    <label class="block text-[10.5px] font-semibold text-slate-300 mb-1">Quality &amp; Estimated Cost</label>
                                     <select x-model="photoshootQuality"
                                             class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white">
-                                        <option value="medium">Medium (~&#8377;4.50/img &bull; ~&#8377;22 for 5)</option>
-                                        <option value="high">High (~&#8377;15.50/img &bull; ~&#8377;78 for 5)</option>
+                                        <option value="medium">Medium (~&#8377;4.50/img &bull; ~&#8377;22 for 5 / ~&#8377;31 for 7)</option>
+                                        <option value="high">High (~&#8377;15.50/img &bull; Best for intricate embroidery/mirror work)</option>
                                     </select>
                                 </div>
                             </div>
 
                             <div class="space-y-1.5">
-                                <span class="block text-[10.5px] font-semibold text-slate-300">Shots to Generate:</span>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="block text-[10.5px] font-semibold text-slate-300">Shots to Generate:</span>
+                                    <div class="flex items-center gap-2 text-[10px]">
+                                        <button type="button" @click="selectedPhotoshootShots = ['shot_1_hero','shot_2_angle','shot_4_lifestyle','shot_5_closeup','amazon_white_bg']" class="text-amber-300 hover:underline cursor-pointer">4 Core + Amazon</button>
+                                        <span class="text-slate-600">&bull;</span>
+                                        <button type="button" @click="selectedPhotoshootShots = Object.keys(photoshootShotDefs)" class="text-emerald-300 hover:underline cursor-pointer">All 6 + Amazon</button>
+                                    </div>
+                                </div>
                                 <div class="grid grid-cols-1 gap-1.5 text-[11px]">
                                     <template x-for="(shotDef, shotKey) in photoshootShotDefs" :key="shotKey">
                                         <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700/80 cursor-pointer hover:border-amber-400/60">
@@ -356,7 +373,7 @@
 
                             <div>
                                 <input type="text" x-model="photoshootCustomPrompt"
-                                       placeholder="Optional note (e.g. keep dark maroon color & gold zari border exact)"
+                                       placeholder="Optional note (e.g. deep mustard-yellow ochre shade, mirror center flowers)"
                                        class="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white placeholder:text-slate-400">
                             </div>
 
@@ -803,8 +820,9 @@ function aiProductGenerator() {
         images: [],
         amazonImages: [],
         photoshootShotDefs: @js($photoshootShots ?? []),
-        selectedPhotoshootShots: ['shot_1_hero', 'shot_2_angle', 'shot_3_lifestyle', 'shot_4_closeup', 'amazon_white_bg'],
+        selectedPhotoshootShots: ['shot_1_hero', 'shot_2_angle', 'shot_4_lifestyle', 'shot_5_closeup', 'amazon_white_bg'],
         photoshootReferenceFilename: '',
+        photoshootColorReferenceFilename: '',
         photoshootSourceType: 'model_wearing',
         photoshootProvider: 'openai',
         photoshootQuality: 'medium',
@@ -975,6 +993,13 @@ function aiProductGenerator() {
                 if (!this.photoshootReferenceFilename && uploaded.length > 0) {
                     this.photoshootReferenceFilename = uploaded[0].filename;
                 }
+                const allActual = this.actualUploadedImages();
+                if (!this.photoshootColorReferenceFilename && allActual.length > 1) {
+                    const second = allActual.find((x) => x.filename !== this.photoshootReferenceFilename);
+                    if (second) {
+                        this.photoshootColorReferenceFilename = second.filename;
+                    }
+                }
             } catch (e) {
                 this.errorMessage = 'Network error while uploading product images.';
             } finally {
@@ -1006,6 +1031,9 @@ function aiProductGenerator() {
             if (this.photoshootReferenceFilename === target.filename) {
                 const refs = this.actualUploadedImages();
                 this.photoshootReferenceFilename = refs.length > 0 ? refs[0].filename : '';
+            }
+            if (this.photoshootColorReferenceFilename === target.filename) {
+                this.photoshootColorReferenceFilename = '';
             }
             try {
                 const url = '{{ url('/admin/catalog/ai-product-generator/images') }}/' + encodeURIComponent(this.batchToken) + '/' + encodeURIComponent(target.filename);
@@ -1054,6 +1082,9 @@ function aiProductGenerator() {
                 body: JSON.stringify({
                     batch_token: this.batchToken,
                     source_filename: sourceFilename,
+                    color_reference_filename: (this.photoshootColorReferenceFilename && this.photoshootColorReferenceFilename !== sourceFilename)
+                        ? this.photoshootColorReferenceFilename
+                        : null,
                     category: this.category,
                     shot_type: shotType,
                     source_type: this.photoshootSourceType,
@@ -1072,7 +1103,7 @@ function aiProductGenerator() {
 
         async runPhotoshoot(alsoGenerateListing = false) {
             if (this.generatingPhotoshoot || !this.photoshootReferenceFilename) return;
-            const orderedShots = ['shot_1_hero', 'shot_2_angle', 'shot_3_lifestyle', 'shot_4_closeup', 'amazon_white_bg']
+            const orderedShots = ['shot_1_hero', 'shot_2_angle', 'shot_3_movement', 'shot_4_lifestyle', 'shot_5_closeup', 'shot_6_fabric', 'amazon_white_bg']
                 .filter((s) => this.selectedPhotoshootShots.includes(s));
             if (orderedShots.length === 0) return;
 
