@@ -90,6 +90,9 @@ class TrackedVisitor extends Model
                 $visitor->country = $geo['country'] ?? 'India';
                 $visitor->country_code = $geo['country_code'] ?? 'IN';
             }
+            if (!empty($geo['postal_code']) && empty($visitor->postal_code)) {
+                $visitor->postal_code = $geo['postal_code'];
+            }
             if ($cleanIp && empty($visitor->ip_address)) {
                 $visitor->ip_address = $cleanIp;
             }
@@ -114,6 +117,7 @@ class TrackedVisitor extends Model
             'ip_address' => $cleanIp,
             'visitor_uuid' => $cleanUuid,
             'city' => $geo['city'] ?? null,
+            'postal_code' => $geo['postal_code'] ?? null,
             'region' => $geo['region'] ?? null,
             'country' => $geo['country'] ?? 'India',
             'country_code' => $geo['country_code'] ?? 'IN',

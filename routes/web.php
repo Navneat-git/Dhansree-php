@@ -557,6 +557,7 @@ Route::prefix('admin')->group(function () {
         // Customer Journeys & GA4 Analytics
         Route::prefix('analytics')->name('admin.analytics.')->group(function () {
             Route::get('/journeys', [\App\Http\Controllers\Admin\AdminCustomerJourneyWebController::class, 'index'])->name('journeys');
+            Route::get('/journeys/export-locations', [\App\Http\Controllers\Admin\AdminCustomerJourneyWebController::class, 'exportLocations'])->name('journeys.export-locations');
         });
 
         // Sales, GSTR-1 / GSTR-3B & Profit/Loss Reports

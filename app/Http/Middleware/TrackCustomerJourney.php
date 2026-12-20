@@ -103,6 +103,7 @@ class TrackCustomerJourney
                     'utm_content' => $request->input('utm_content'),
                     'ip_address' => $ip,
                     'city' => $geo['city'] ?? null,
+                    'postal_code' => $geo['postal_code'] ?? null,
                     'region' => $geo['region'] ?? null,
                     'country' => $geo['country'] ?? 'India',
                     'country_code' => $geo['country_code'] ?? 'IN',
@@ -204,7 +205,7 @@ class TrackCustomerJourney
     /**
      * Resolve approximate visitor location based on headers and IP.
      *
-     * @return array{city: ?string, region: ?string, country: string, country_code: ?string}
+     * @return array{city: ?string, postal_code: ?string, region: ?string, country: string, country_code: ?string}
      */
     private function resolveLocation(Request $request): array
     {
@@ -212,10 +213,12 @@ class TrackCustomerJourney
         $cfCountry = $request->header('CF-IPCountry') ?: $request->server('HTTP_CF_IPCOUNTRY');
         $cfCity = $request->header('CF-IPCity') ?: $request->server('HTTP_CF_IPCITY');
         $cfRegion = $request->header('CF-Region') ?: $request->header('CF-IPRegion');
+        $cfZip = $request->header('CF-Postal-Code') ?: $request->server('HTTP_CF_POSTAL_CODE');
 
         if (!empty($cfCity) || !empty($cfCountry)) {
             return [
                 'city' => $cfCity ?: null,
+                'postal_code' => $cfZip ?: null,
                 'region' => $cfRegion ?: null,
                 'country' => $cfCountry === 'IN' ? 'India' : ($cfCountry ?: 'India'),
                 'country_code' => $cfCountry ?: 'IN',
@@ -228,6 +231,7 @@ class TrackCustomerJourney
         if ($ip === '127.0.0.1' || $ip === '::1' || str_starts_with($ip, '192.168.') || str_starts_with($ip, '10.') || str_starts_with($ip, '172.16.')) {
             return [
                 'city' => 'Local / Dev',
+                'postal_code' => null,
                 'region' => 'Local Network',
                 'country' => 'India (Local)',
                 'country_code' => 'IN',
@@ -235,14 +239,15 @@ class TrackCustomerJourney
         }
 
         // 3. Cached lookup for public IP (cached for 14 days)
-        return Cache::remember('ip_geo_' . md5($ip), 86400 * 14, function () use ($ip) {
+        return Cache::remember('ip_geo_v2_' . md5($ip), 86400 * 14, function () use ($ip) {
             try {
-                $resp = Http::timeout(1.5)->get("http://ip-api.com/json/{$ip}?fields=status,country,countryCode,regionName,city");
+                $resp = Http::timeout(1.5)->get("http://ip-api.com/json/{$ip}?fields=status,country,countryCode,regionName,city,zip");
                 if ($resp->successful()) {
                     $data = $resp->json();
                     if (($data['status'] ?? '') === 'success') {
                         return [
                             'city' => $data['city'] ?? null,
+                            'postal_code' => !empty($data['zip']) ? trim((string) $data['zip']) : null,
                             'region' => $data['regionName'] ?? null,
                             'country' => $data['country'] ?? 'Unknown',
                             'country_code' => $data['countryCode'] ?? null,
@@ -255,6 +260,7 @@ class TrackCustomerJourney
 
             return [
                 'city' => null,
+                'postal_code' => null,
                 'region' => null,
                 'country' => 'Unknown',
                 'country_code' => null,

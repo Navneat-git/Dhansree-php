@@ -355,4 +355,129 @@ class CustomerJourneyTrackingTest extends TestCase
         $singleRes->assertSee('CUST-JPR01');
         $singleRes->assertDontSee('CUST-BOM01');
     }
+
+    public function test_admin_can_export_cities_and_pin_codes_for_meta_ads_targeting(): void
+    {
+        $now = now();
+        $createSession = function (string $sessionId, string $customerCode, array $attrs) use ($now): VisitorSession {
+            return VisitorSession::create(array_merge([
+                'session_id' => $sessionId . '_' . Str::random(6),
+                'visitor_uuid' => (string) Str::uuid(),
+                'customer_code' => $customerCode,
+                'is_repeat_visitor' => false,
+                'visit_number' => 1,
+                'platform' => 'Direct',
+                'landing_page' => 'https://dhansree.in/',
+                'landing_path' => '/',
+                'ip_address' => '103.21.244.' . rand(1, 250),
+                'country' => 'India',
+                'country_code' => 'IN',
+                'device_type' => 'mobile',
+                'page_views_count' => 1,
+                'started_at' => $now->copy()->subMinutes(10),
+                'last_activity_at' => $now->copy()->subMinutes(5),
+            ], $attrs));
+        };
+
+        $createSession('sess_meta_jpr', 'CUST-META-1', [
+            'city' => 'Jaipur',
+            'postal_code' => '302039',
+            'region' => 'Rajasthan',
+            'started_at' => $now->copy()->subMinutes(5),
+        ]);
+        $createSession('sess_meta_del', 'CUST-META-2', [
+            'city' => 'New Delhi',
+            'postal_code' => '110001',
+            'region' => 'National Capital Territory of Delhi',
+            'started_at' => $now->copy()->subMinutes(4),
+        ]);
+        $createSession('sess_meta_bom', 'CUST-META-3', [
+            'city' => 'Mumbai',
+            'region' => 'Maharashtra',
+            'started_at' => $now->copy()->subMinutes(3),
+        ]);
+        $createSession('sess_meta_dev', 'CUST-META-DEV', [
+            'city' => 'Local / Dev',
+            'region' => 'Local Network',
+            'country' => 'India (Local)',
+            'started_at' => $now->copy()->subMinutes(2),
+        ]);
+
+        // 1. Journeys dashboard exposes Meta Ads Export controls & city PIN codes
+        $dashRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.analytics.journeys', ['period' => '7days', 'country' => 'India']));
+        $dashRes->assertStatus(200);
+        $dashRes->assertSee('Meta Ads Cities / PINs Export');
+        $dashRes->assertSee('302039');
+
+        // 2. Meta Cities TXT export normalizes Delhi state and omits Local / Dev
+        $citiesTxtRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.analytics.journeys.export-locations', [
+                'format' => 'meta_cities',
+                'period' => '7days',
+                'country' => 'India',
+            ]));
+        $citiesTxtRes->assertStatus(200);
+        $citiesContent = (string) $citiesTxtRes->getContent();
+        $this->assertStringContainsString('Jaipur, Rajasthan, India', $citiesContent);
+        $this->assertStringContainsString('New Delhi, Delhi, India', $citiesContent);
+        $this->assertStringContainsString('Mumbai, Maharashtra, India', $citiesContent);
+        $this->assertStringNotContainsString('Local / Dev', $citiesContent);
+
+        // 3. Meta PIN Codes TXT export includes observed IP PIN + Main City Hub PINs, scoped by selected states[]/cities[]
+        $pinsTxtRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.analytics.journeys.export-locations', [
+                'format' => 'meta_pins',
+                'period' => '7days',
+                'country' => 'India',
+                'cities' => ['Mumbai'],
+            ]));
+        $pinsTxtRes->assertStatus(200);
+        $pinsContent = (string) $pinsTxtRes->getContent();
+        $this->assertStringContainsString('400001, India', $pinsContent);
+        $this->assertStringContainsString('400050, India', $pinsContent);
+        $this->assertStringNotContainsString('302039, India', $pinsContent);
+
+        // 4. CSV download contains structured Cities + PIN Codes columns
+        $csvRes = $this->withUnencryptedCookie('dhansree_admin_session', $this->rawSessionToken)
+            ->get(route('admin.analytics.journeys.export-locations', [
+                'format' => 'csv',
+                'period' => '7days',
+                'country' => 'India',
+            ]));
+        $csvRes->assertStatus(200);
+        $this->assertStringContainsString('text/csv', (string) $csvRes->headers->get('Content-Type'));
+        $csvContent = (string) $csvRes->getContent();
+        $this->assertStringContainsString('Primary PIN Code', $csvContent);
+        $this->assertStringContainsString('Meta Bulk Cities Format', $csvContent);
+        $this->assertStringContainsString('302039', $csvContent);
+        $this->assertStringContainsString('New Delhi, Delhi, India', $csvContent);
+
+        // 5. Middleware captures zip into visitor_sessions.postal_code and tracked_visitors.postal_code
+        \Illuminate\Support\Facades\Http::fake([
+            'http://ip-api.com/json/*' => \Illuminate\Support\Facades\Http::response([
+                'status' => 'success',
+                'country' => 'India',
+                'countryCode' => 'IN',
+                'regionName' => 'Maharashtra',
+                'city' => 'Pune',
+                'zip' => '411001',
+            ], 200),
+        ]);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '49.36.99.123'])
+            ->get('/')
+            ->assertStatus(200);
+
+        $this->assertDatabaseHas('visitor_sessions', [
+            'ip_address' => '49.36.99.123',
+            'city' => 'Pune',
+            'postal_code' => '411001',
+        ]);
+        $this->assertDatabaseHas('tracked_visitors', [
+            'ip_address' => '49.36.99.123',
+            'city' => 'Pune',
+            'postal_code' => '411001',
+        ]);
+    }
 }

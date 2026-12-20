@@ -400,11 +400,22 @@
     <div id="city-summary"
          x-data="{
             summaryOpen: true,
+            metaMenuOpen: false,
+            copyNotice: '',
             locationSearch: '',
             checkedStates: @js($selectedStates),
             checkedCities: @js($selectedCities),
             expandedStates: @js($initialExpandedStates),
             stateSearchMap: @js($stateCitySearchIndex),
+            enrichedCities: @js(($enrichedCities ?? collect())->values()),
+            exportEndpoint: @js(route('admin.analytics.journeys.export-locations')),
+            baseQueryParams: @js([
+                'period' => $period,
+                'platform' => $selectedPlatform,
+                'visitor_type' => $selectedVisitorType,
+                'country' => $selectedCountry,
+                'search' => $search,
+            ]),
             toggleStateExpand(stateName) {
                 if (this.expandedStates.includes(stateName)) {
                     this.expandedStates = this.expandedStates.filter(s => s !== stateName);
@@ -434,6 +445,79 @@
             },
             get totalSelectedLocations() {
                 return this.checkedStates.length + this.checkedCities.length;
+            },
+            getFilteredExportRows() {
+                const q = this.locationSearch.trim().toLowerCase();
+                const hasSelection = this.checkedStates.length > 0 || this.checkedCities.length > 0;
+                return this.enrichedCities.filter(row => {
+                    if (row.is_local_dev) return false;
+                    if (hasSelection) {
+                        return this.checkedStates.includes(row.state) || this.checkedCities.includes(row.city);
+                    }
+                    if (q) {
+                        return row.city.toLowerCase().includes(q) || row.state.toLowerCase().includes(q);
+                    }
+                    return true;
+                });
+            },
+            downloadMetaExport(format) {
+                const params = new URLSearchParams();
+                params.set('format', format);
+                Object.entries(this.baseQueryParams).forEach(([k, v]) => {
+                    if (v !== null && v !== undefined && String(v).trim() !== '') {
+                        params.set(k, v);
+                    }
+                });
+                if (this.locationSearch.trim() !== '') {
+                    params.set('location_search', this.locationSearch.trim());
+                }
+                this.checkedStates.forEach(s => params.append('states[]', s));
+                this.checkedCities.forEach(c => params.append('cities[]', c));
+                this.metaMenuOpen = false;
+                window.location.href = this.exportEndpoint + '?' + params.toString();
+            },
+            async copyText(text, successMsg) {
+                try {
+                    if (navigator.clipboard && window.isSecureContext) {
+                        await navigator.clipboard.writeText(text);
+                    } else {
+                        const ta = document.createElement('textarea');
+                        ta.value = text;
+                        ta.style.position = 'fixed';
+                        ta.style.opacity = '0';
+                        document.body.appendChild(ta);
+                        ta.focus();
+                        ta.select();
+                        document.execCommand('copy');
+                        document.body.removeChild(ta);
+                    }
+                    this.copyNotice = successMsg;
+                    setTimeout(() => { this.copyNotice = ''; }, 4000);
+                } catch (e) {
+                    this.copyNotice = 'Copy blocked by browser — use Download instead.';
+                    setTimeout(() => { this.copyNotice = ''; }, 4000);
+                }
+                this.metaMenuOpen = false;
+            },
+            copyMetaCities() {
+                const rows = this.getFilteredExportRows();
+                const unique = [...new Set(rows.map(r => r.meta_city).filter(Boolean))];
+                if (!unique.length) {
+                    this.copyNotice = 'No matching cities to copy.';
+                    setTimeout(() => { this.copyNotice = ''; }, 3000);
+                    return;
+                }
+                this.copyText(unique.join('\n'), `Copied ${unique.length} city location(s) for Meta Ads bulk paste!`);
+            },
+            copyMetaPins() {
+                const rows = this.getFilteredExportRows();
+                const uniquePins = [...new Set(rows.flatMap(r => r.meta_postal_entries || []).filter(Boolean))];
+                if (!uniquePins.length) {
+                    this.copyNotice = 'No PIN codes available for selected cities.';
+                    setTimeout(() => { this.copyNotice = ''; }, 3000);
+                    return;
+                }
+                this.copyText(uniquePins.join('\n'), `Copied ${uniquePins.length} main PIN code(s) for Meta Ads bulk paste!`);
             }
          }"
          class="rounded-xl border border-slate-200/80 bg-white shadow-xs overflow-hidden scroll-mt-6">
@@ -512,13 +596,60 @@
                                 class="px-2 py-0.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-medium transition-colors cursor-pointer">
                             Clear Selection
                         </button>
-                        <span class="text-[11px] text-slate-400 hidden md:inline">Click any state name to expand its cities; check multiple states or cities to filter.</span>
+                        <span class="text-[11px] text-slate-400 hidden md:inline">Check states/cities to filter or export selected; leave unchecked to export all listed cities.</span>
                     </div>
-                    <button type="submit"
-                            class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-lg bg-slate-900 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer">
-                        <span>Filter Customer Journeys</span>
-                        <span x-show="totalSelectedLocations > 0" class="px-1.5 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px]" x-text="totalSelectedLocations"></span>
-                    </button>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <button type="button" @click="metaMenuOpen = !metaMenuOpen"
+                                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-bold text-xs transition-colors cursor-pointer">
+                            <span>📍 Meta Ads Cities / PINs Export</span>
+                            <span x-show="totalSelectedLocations > 0" class="px-1.5 rounded-full bg-indigo-600 text-white font-mono text-[10px]" x-text="totalSelectedLocations"></span>
+                            <svg class="size-3.5 transition-transform" :class="metaMenuOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>
+                        </button>
+                        <button type="submit"
+                                class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-lg bg-slate-900 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer">
+                            <span>Filter Customer Journeys</span>
+                            <span x-show="totalSelectedLocations > 0" class="px-1.5 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px]" x-text="totalSelectedLocations"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Meta Ads Bulk Targeting Export Bar -->
+                <div x-show="metaMenuOpen" x-cloak class="px-4 py-2.5 border-b border-indigo-100 bg-indigo-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="text-[11px] text-indigo-950">
+                        <strong class="font-bold">Ready for Meta Ads Manager &rarr; Add locations in bulk:</strong>
+                        <span class="text-indigo-800">
+                            <span x-show="totalSelectedLocations > 0">Exporting <strong x-text="getFilteredExportRows().length"></strong> selected city(ies).</span>
+                            <span x-show="totalSelectedLocations === 0">Exporting all <strong x-text="getFilteredExportRows().length"></strong> visible city(ies).</span>
+                            Paste Cities under <em>Location type: Cities</em> or PINs under <em>Postal codes</em> for focused main-area ad spend.
+                        </span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" @click="copyMetaCities()"
+                                class="px-2.5 py-1 rounded-md bg-white hover:bg-indigo-600 hover:text-white text-indigo-900 border border-indigo-300 font-semibold text-[11px] transition-colors cursor-pointer">
+                            📋 Copy Cities (Bulk)
+                        </button>
+                        <button type="button" @click="copyMetaPins()"
+                                class="px-2.5 py-1 rounded-md bg-white hover:bg-indigo-600 hover:text-white text-indigo-900 border border-indigo-300 font-semibold text-[11px] transition-colors cursor-pointer">
+                            📮 Copy Main PINs (Bulk)
+                        </button>
+                        <button type="button" @click="downloadMetaExport('csv')"
+                                class="px-2.5 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] shadow-2xs transition-colors cursor-pointer">
+                            ⬇ Cities + PINs (.csv)
+                        </button>
+                        <button type="button" @click="downloadMetaExport('meta_cities')"
+                                class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-900 text-white font-semibold text-[11px] transition-colors cursor-pointer">
+                            ⬇ Meta Cities (.txt)
+                        </button>
+                        <button type="button" @click="downloadMetaExport('meta_pins')"
+                                class="px-2.5 py-1 rounded-md bg-indigo-700 hover:bg-indigo-800 text-white font-semibold text-[11px] transition-colors cursor-pointer">
+                            ⬇ Meta PINs (.txt)
+                        </button>
+                    </div>
+                </div>
+
+                <div x-show="copyNotice !== ''" x-cloak class="px-4 py-1.5 bg-emerald-50 border-b border-emerald-200 text-emerald-900 text-[11px] font-semibold flex items-center justify-between">
+                    <span x-text="copyNotice"></span>
+                    <button type="button" @click="copyNotice = ''" class="text-emerald-700 hover:text-emerald-950 font-bold cursor-pointer">&times;</button>
                 </div>
 
                 <!-- Scrollable 10-Row Viewport (explicit inline max-height so scrollbar always caps height) -->
@@ -614,6 +745,9 @@
                                         if (!empty($selectedCountry)) {
                                             $singleCityParams['country'] = $selectedCountry;
                                         }
+                                        $cityPinInfo = ($cityPinsMap ?? [])[$loc->city . '||' . $stateName] ?? null;
+                                        $cityPrimaryPin = $cityPinInfo['primary_pin'] ?? '';
+                                        $cityAllPins = $cityPinInfo['pins'] ?? [];
                                     @endphp
                                     <tr x-show="matchesCityRow(@js($stateName), @js((string) $loc->city))"
                                         x-cloak
@@ -635,8 +769,15 @@
                                                 <span class="font-semibold">{{ $loc->city }}</span>
                                             </label>
                                         </td>
-                                        <td class="py-1 px-2 text-right text-[10px] text-slate-400">
-                                            City
+                                        <td class="py-1 px-2 text-right text-[10px] text-slate-400 whitespace-nowrap">
+                                            @if($cityPrimaryPin !== '')
+                                                <span title="{{ $cityPinInfo['pin_source'] }}: {{ implode(', ', $cityAllPins) }}"
+                                                      class="inline-block px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 font-mono font-semibold text-[10px]">
+                                                    {{ $cityPrimaryPin }}@if(count($cityAllPins) > 1)+{{ count($cityAllPins) - 1 }}@endif
+                                                </span>
+                                            @else
+                                                City
+                                            @endif
                                         </td>
                                         <td class="py-1 px-2 text-right whitespace-nowrap">
                                             <span class="inline-block px-1.5 py-0.2 rounded bg-white text-blue-700 border border-blue-200 font-mono font-semibold text-[11px]">
