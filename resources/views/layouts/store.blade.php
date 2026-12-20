@@ -27,6 +27,22 @@
 
     <title>{{ $resolvedSeoTitle }}</title>
     <meta name="description" content="{{ $resolvedSeoDesc }}">
+    @php
+        $resolvedSeoRobots = $seoRobots ?? null;
+        if (empty($resolvedSeoRobots) && !($storeSettings?->isJewelleryEnabled() ?? false)) {
+            $reqSlug = trim((string) request()->path(), '/');
+            if (
+                request()->is('jewellery*')
+                || request()->is('artificial-jewellery*')
+                || in_array($reqSlug, \App\Services\Storefront\CatalogBrowsingService::JEWELLERY_SLUGS, true)
+            ) {
+                $resolvedSeoRobots = 'noindex, nofollow';
+            }
+        }
+    @endphp
+    @if(!empty($resolvedSeoRobots))
+        <meta name="robots" content="{{ $resolvedSeoRobots }}">
+    @endif
     <link rel="canonical" href="{{ url()->current() }}">
 
     <!-- Open Graph / Facebook -->

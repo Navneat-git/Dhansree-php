@@ -208,10 +208,26 @@ class StorefrontController extends Controller
         ]);
     }
 
+    private function isJewelleryCategory(?Category $category): bool
+    {
+        if (!$category) {
+            return false;
+        }
+        $slug = (string) $category->slug;
+        if (in_array($slug, CatalogBrowsingService::JEWELLERY_SLUGS, true) || str_contains($slug, 'jewel')) {
+            return true;
+        }
+        $category->loadMissing('parent');
+        $parentSlug = (string) ($category->parent?->slug ?? '');
+
+        return $parentSlug !== ''
+            && (in_array($parentSlug, CatalogBrowsingService::JEWELLERY_SLUGS, true) || str_contains($parentSlug, 'jewel'));
+    }
+
     /**
      * Dedicated Imitation & Bridal Jewellery Boutique Page (supports Admin Preview when hidden).
      */
-    public function jewellery(Request $request, ?string $subcategorySlug = null): View
+    public function jewellery(Request $request, ?string $subcategorySlug = null): Response
     {
         $store = StoreSettings::current();
         $isLive = $store->isJewelleryEnabled();
@@ -309,7 +325,7 @@ class StorefrontController extends Controller
 
         $jewelleryExplore = $this->catalogService->resolveExploreJewelleryCategories($jewelleryCat);
 
-        return view('store.jewellery', [
+        $response = response()->view('store.jewellery', [
             'category' => $jewelleryCat,
             'rootCategory' => $rootCategory,
             'subcategories' => $subcategories,
@@ -328,9 +344,17 @@ class StorefrontController extends Controller
             'exploreMeta' => $jewelleryExplore['meta'] ?? null,
             'bottomSeoData' => $jewelleryCat ? $this->catalogService->resolveBottomContentForCategory($jewelleryCat) : null,
             'seoImage' => $jewelleryOgImage,
+            'seoRobots' => !$isLive ? 'noindex, nofollow' : null,
             'seoTitle' => $targetCategory?->seo_title ?: 'Artificial & Imitation Jewellery | Kundan & AD Sets | Dhansree',
             'seoDescription' => $targetCategory?->seo_description ?: 'Shop handcrafted imitation jewellery — Kundan sets, American Diamond necklaces, bridal chokers, earrings, mangalsutras, bangles & rings. Skin-friendly alloy with 24K & rose-gold plating.',
         ]);
+
+        if (!$isLive) {
+            $response->header('X-Robots-Tag', 'noindex, nofollow')
+                ->header('Cache-Control', 'private, no-store, max-age=0');
+        }
+
+        return $response;
     }
 
     /**
@@ -344,7 +368,7 @@ class StorefrontController extends Controller
     /**
      * Category collection page
      */
-    public function category(string $slug, Request $request): View|RedirectResponse
+    public function category(string $slug, Request $request): View|RedirectResponse|Response
     {
         // 1. Check for SEO 301 redirects
         $redirect = $this->seoRedirectService->findRedirect('/' . $slug);
@@ -366,15 +390,8 @@ class StorefrontController extends Controller
         }
 
         // Dedicated handler for Imitation Jewellery & all jewellery subcategories
-        $jewelleryRoot = Category::whereIn('slug', ['jewellery', 'artificial-jewellery'])->first();
-        $isJewelleryCategory = in_array($slug, CatalogBrowsingService::JEWELLERY_SLUGS, true);
-        if (!$isJewelleryCategory && $jewelleryRoot) {
-            $cat = Category::where('slug', $slug)->first();
-            if ($cat && ($cat->parent_id === $jewelleryRoot->id || str_contains($cat->slug, 'jewel'))) {
-                $isJewelleryCategory = true;
-            }
-        }
-        if ($isJewelleryCategory) {
+        $cat = Category::where('slug', $slug)->first();
+        if (in_array($slug, CatalogBrowsingService::JEWELLERY_SLUGS, true) || str_contains($slug, 'jewel') || $this->isJewelleryCategory($cat)) {
             return $this->jewellery($request, $slug);
         }
 
@@ -473,6 +490,11 @@ class StorefrontController extends Controller
 
         $data = $this->catalogService->getProductDetailPageData($slug);
         $product = $data['product'];
+        $product->loadMissing('category.parent');
+        $isHiddenJewelleryProduct = $this->isJewelleryCategory($product->category) && !($data['store']?->isJewelleryEnabled() ?? false);
+        if ($isHiddenJewelleryProduct && !auth('admin')->check()) {
+            abort(404);
+        }
 
         $googleDiscountService = app(\App\Services\Marketing\GoogleAutomatedDiscountService::class);
         $capturedGoogleDiscount = $googleDiscountService->captureFromRequest($request, $product, $data['store']);
@@ -504,11 +526,16 @@ class StorefrontController extends Controller
             'reviewsLastPage' => $reviewsData['last_page'],
             'customerReviewState' => $customerReviewState,
             'seoImage' => $product->primary_image_url,
+            'seoRobots' => $isHiddenJewelleryProduct ? 'noindex, nofollow' : null,
             'seoTitle' => $product->seo_title ?: "{$product->name} | Dhansree",
             'seoDescription' => $product->seo_description ?: $product->short_description ?: $product->description,
         ]);
 
-        if ($request->has('pv2') || !empty($googleVariantDiscounts)) {
+        if ($isHiddenJewelleryProduct) {
+            $response->header('X-Robots-Tag', 'noindex, nofollow');
+        }
+
+        if ($isHiddenJewelleryProduct || $request->has('pv2') || !empty($googleVariantDiscounts)) {
             $response->header('Cache-Control', 'private, no-store, max-age=0');
         }
 
@@ -631,8 +658,14 @@ class StorefrontController extends Controller
 
     public function sitemap(): Response
     {
-        $products = \App\Models\Product::where('status', 'ACTIVE')->orderBy('updated_at', 'desc')->get();
-        $categories = \App\Models\Category::where('is_visible', true)->whereNull('archived_at')->orderBy('position')->get();
+        $jewelleryEnabled = StoreSettings::current()->isJewelleryEnabled();
+        $products = \App\Models\Product::with('category.parent')->where('status', 'ACTIVE')->orderBy('updated_at', 'desc')->get();
+        $categories = \App\Models\Category::with('parent')->where('is_visible', true)->whereNull('archived_at')->orderBy('position')->get();
+
+        if (!$jewelleryEnabled) {
+            $categories = $categories->reject(fn(Category $cat) => $this->isJewelleryCategory($cat))->values();
+            $products = $products->reject(fn(Product $prod) => $this->isJewelleryCategory($prod->category))->values();
+        }
 
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         $xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">' . "\n";
@@ -653,6 +686,9 @@ class StorefrontController extends Controller
             ['url' => url('/returns-and-exchanges'), 'priority' => '0.5', 'freq' => 'monthly'],
             ['url' => url('/shipping-policy'), 'priority' => '0.5', 'freq' => 'monthly'],
         ];
+        if ($jewelleryEnabled) {
+            $staticRoutes[] = ['url' => url('/jewellery'), 'priority' => '0.9', 'freq' => 'daily'];
+        }
 
         foreach ($staticRoutes as $r) {
             $xml .= "  <url>\n";
@@ -664,8 +700,11 @@ class StorefrontController extends Controller
 
         // Categories
         foreach ($categories as $cat) {
+            $loc = $this->isJewelleryCategory($cat) && !in_array($cat->slug, ['jewellery', 'artificial-jewellery'], true)
+                ? url('/jewellery/' . $cat->slug)
+                : url('/' . $cat->slug);
             $xml .= "  <url>\n";
-            $xml .= '    <loc>' . htmlspecialchars(url('/' . $cat->slug)) . "</loc>\n";
+            $xml .= '    <loc>' . htmlspecialchars($loc) . "</loc>\n";
             $xml .= '    <lastmod>' . ($cat->updated_at ? $cat->updated_at->toAtomString() : now()->toAtomString()) . "</lastmod>\n";
             $xml .= "    <changefreq>weekly</changefreq>\n";
             $xml .= "    <priority>0.8</priority>\n";
@@ -702,8 +741,21 @@ class StorefrontController extends Controller
         $txt .= "Disallow: /admin/\n";
         $txt .= "Disallow: /checkout\n";
         $txt .= "Disallow: /account/\n";
-        $txt .= "Disallow: /order-confirmed/\n\n";
-        $txt .= 'Sitemap: ' . url('/sitemap.xml') . "\n";
+        $txt .= "Disallow: /order-confirmed/\n";
+
+        if (!StoreSettings::current()->isJewelleryEnabled()) {
+            $txt .= "Disallow: /jewellery\n";
+            $txt .= "Disallow: /jewellery/\n";
+            $txt .= "Disallow: /artificial-jewellery\n";
+            $txt .= "Disallow: /artificial-jewellery/\n";
+            foreach (CatalogBrowsingService::JEWELLERY_SLUGS as $jSlug) {
+                if (!in_array($jSlug, ['jewellery', 'artificial-jewellery'], true)) {
+                    $txt .= "Disallow: /{$jSlug}\n";
+                }
+            }
+        }
+
+        $txt .= "\n" . 'Sitemap: ' . url('/sitemap.xml') . "\n";
 
         return response($txt, 200, [
             'Content-Type' => 'text/plain',

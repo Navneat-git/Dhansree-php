@@ -107,12 +107,13 @@ class JewellerySectionTest extends TestCase
             ]
         );
 
-        // Guest should get 404 on /jewellery and /kundan-jewellery
+        // Guest should get 404 on /jewellery, /kundan-jewellery, AND individual jewelry product page
         $this->asGuest()->get('/jewellery')->assertNotFound();
         $this->asGuest()->get('/jewellery/kundan-jewellery')->assertNotFound();
         $this->asGuest()->get('/kundan-jewellery')->assertNotFound();
+        $this->asGuest()->get('/product/' . $product->slug)->assertNotFound();
 
-        // Guest homepage and search/catalogue must NOT leak hidden jewellery section or product
+        // Guest homepage and search/catalogue/sitemap/robots must NOT leak or allow crawling hidden jewellery pages
         $homeRes = $this->asGuest()->get('/');
         $homeRes->assertOk()
             ->assertDontSee('id="jewellery-spotlight"', false)
@@ -126,9 +127,22 @@ class JewellerySectionTest extends TestCase
             ->assertOk()
             ->assertDontSee($product->slug);
 
-        // Logged-in Admin can preview /jewellery and see Admin Preview Only banner + all 11 subcategories
+        $this->asGuest()->get('/sitemap.xml')
+            ->assertOk()
+            ->assertDontSee('/jewellery')
+            ->assertDontSee('/kundan-jewellery')
+            ->assertDontSee($product->slug);
+
+        $this->asGuest()->get('/robots.txt')
+            ->assertOk()
+            ->assertSee('Disallow: /jewellery')
+            ->assertSee('Disallow: /kundan-jewellery');
+
+        // Logged-in Admin can preview /jewellery & jewelry product with strict noindex, nofollow + X-Robots-Tag header
         $adminPreview = $this->asAdmin()->get('/jewellery');
         $adminPreview->assertOk()
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+            ->assertSee('<meta name="robots" content="noindex, nofollow">', false)
             ->assertSee('Admin Preview Only')
             ->assertSee($product->name)
             ->assertSee('Kundan Jewellery')
@@ -142,6 +156,11 @@ class JewellerySectionTest extends TestCase
             ->assertSee('Ladies Finger Ring')
             ->assertSee('Ladies Pendant Set')
             ->assertSee('Ladies Neck Chain');
+
+        $this->asAdmin()->get('/product/' . $product->slug)
+            ->assertOk()
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+            ->assertSee('<meta name="robots" content="noindex, nofollow">', false);
     }
 
     public function test_admin_can_make_jewellery_section_live_and_hide_it_again_via_store_settings(): void
@@ -181,15 +200,33 @@ class JewellerySectionTest extends TestCase
         $enableRes->assertRedirect();
         $this->assertTrue(StoreSettings::current()->fresh()->isJewelleryEnabled());
 
-        // Guest can now browse /jewellery and subcategory pages without Admin Preview banner
+        // Guest can now browse /jewellery, subcategory, and product pages without Admin Preview or noindex
         $guestJewellery = $this->asGuest()->get('/jewellery');
         $guestJewellery->assertOk()
+            ->assertHeaderMissing('X-Robots-Tag')
+            ->assertDontSee('noindex, nofollow')
             ->assertSee($product->name)
             ->assertDontSee('Admin Preview Only');
 
         $this->asGuest()->get('/jewellery/american-diamond-necklace-set')
             ->assertOk()
+            ->assertHeaderMissing('X-Robots-Tag')
+            ->assertDontSee('noindex, nofollow')
             ->assertSee($product->name);
+
+        $this->asGuest()->get('/product/' . $product->slug)
+            ->assertOk()
+            ->assertHeaderMissing('X-Robots-Tag')
+            ->assertDontSee('noindex, nofollow');
+
+        $this->asGuest()->get('/sitemap.xml')
+            ->assertOk()
+            ->assertSee('/jewellery')
+            ->assertSee($product->slug);
+
+        $this->asGuest()->get('/robots.txt')
+            ->assertOk()
+            ->assertDontSee('Disallow: /jewellery');
 
         // Homepage now reveals Jewellery nav link + JEWELLERY_SPOTLIGHT
         $this->asGuest()->get('/')
