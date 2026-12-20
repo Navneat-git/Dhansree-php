@@ -59,46 +59,108 @@
         </a>
     </div>
 
+    <!-- 1-Click Category Quick Filters -->
+    <div class="space-y-2">
+        <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">Category:</span>
+            <a href="{{ route('admin.products.index', array_merge(request()->query(), ['category_id' => null, 'page' => null])) }}"
+               class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 {{ empty($categoryId) ? 'bg-amber-500 text-slate-950 border border-amber-500 shadow-xs font-bold' : 'bg-white text-slate-600 border border-slate-200 hover:text-slate-900 hover:bg-slate-50' }}">
+                <span>All Categories</span>
+                <span class="px-1.5 py-0.5 rounded-full text-[10px] {{ empty($categoryId) ? 'bg-amber-600/30 text-slate-950' : 'bg-slate-100 text-slate-600' }}">{{ $counts['status_total'] ?? $counts['all'] }}</span>
+            </a>
+
+            @foreach($categoryQuickFilters ?? [] as $catPill)
+                @php
+                    $isActiveRoot = (int) ($selectedRootId ?? 0) === (int) $catPill['id'] && $categoryId !== 'uncategorized';
+                @endphp
+                <a href="{{ route('admin.products.index', array_merge(request()->query(), ['category_id' => $catPill['id'], 'page' => null])) }}"
+                   class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 {{ $isActiveRoot ? 'bg-slate-900 text-amber-300 border border-slate-900 shadow-xs' : 'bg-white text-slate-600 border border-slate-200 hover:text-slate-900 hover:bg-slate-50' }}">
+                    <span>{{ $catPill['name'] }}</span>
+                    <span class="px-1.5 py-0.5 rounded-full text-[10px] {{ $isActiveRoot ? 'bg-slate-700 text-amber-200' : 'bg-slate-100 text-slate-600' }}">{{ $catPill['product_count'] }}</span>
+                </a>
+            @endforeach
+
+            @if(($counts['uncategorized'] ?? 0) > 0)
+                <a href="{{ route('admin.products.index', array_merge(request()->query(), ['category_id' => 'uncategorized', 'page' => null])) }}"
+                   class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 {{ $categoryId === 'uncategorized' ? 'bg-slate-900 text-amber-300 border border-slate-900 shadow-xs' : 'bg-white text-slate-600 border border-slate-200 hover:text-slate-900 hover:bg-slate-50' }}">
+                    <span>Uncategorized</span>
+                    <span class="px-1.5 py-0.5 rounded-full text-[10px] {{ $categoryId === 'uncategorized' ? 'bg-slate-700 text-amber-200' : 'bg-slate-100 text-slate-600' }}">{{ $counts['uncategorized'] }}</span>
+                </a>
+            @endif
+        </div>
+
+        @if(!empty($subCategoryQuickFilters))
+            <div class="flex items-center gap-1.5 flex-wrap pl-1">
+                <span class="text-[10.5px] font-semibold text-slate-400 mr-1">Subcategory:</span>
+                <a href="{{ route('admin.products.index', array_merge(request()->query(), ['category_id' => $selectedRootId, 'page' => null])) }}"
+                   class="px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors {{ (int) $categoryId === (int) $selectedRootId ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-transparent' }}">
+                    All in Parent
+                </a>
+                @foreach($subCategoryQuickFilters as $subPill)
+                    <a href="{{ route('admin.products.index', array_merge(request()->query(), ['category_id' => $subPill['id'], 'page' => null])) }}"
+                       class="px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors inline-flex items-center gap-1 {{ (int) $categoryId === (int) $subPill['id'] ? 'bg-amber-500 text-slate-950 border border-amber-500 shadow-2xs' : 'bg-white text-slate-700 border border-slate-200 hover:border-amber-300 hover:bg-amber-50/60' }}">
+                        <span>{{ $subPill['name'] }}</span>
+                        <span class="text-[10px] opacity-75">({{ $subPill['product_count'] }})</span>
+                    </a>
+                @endforeach
+            </div>
+        @endif
+    </div>
+
     <!-- Filter & Search Bar -->
-    <form method="GET" action="{{ route('admin.products.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+    <form method="GET" action="{{ route('admin.products.index') }}" class="flex flex-col lg:flex-row lg:items-center gap-3">
         <input type="hidden" name="status" value="{{ $status }}">
 
-        <div class="lg:col-span-2 relative">
+        <div class="flex-1 min-w-[220px] relative">
             <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
             <input type="text" name="search" value="{{ $search }}" placeholder="Search by title, SKU, brand..."
                    class="w-full pl-9 pr-4 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 shadow-2xs">
         </div>
 
-        <div>
-            <select name="category_id" onchange="this.form.submit()"
-                    class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500 shadow-2xs">
-                <option value="">All Categories</option>
-                @foreach($categoryOptions as $opt)
-                    <option value="{{ $opt['id'] }}" {{ $categoryId == $opt['id'] ? 'selected' : '' }}>
-                        {{ str_repeat('— ', $opt['depth'] - 1) }}{{ $opt['name'] }}
-                    </option>
-                @endforeach
-            </select>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:w-auto">
+            <div>
+                <select name="category_id" onchange="this.form.submit()"
+                        class="w-full px-3 py-2 bg-white border rounded-lg text-xs focus:outline-none focus:border-amber-500 shadow-2xs {{ !empty($categoryId) ? 'border-amber-500 bg-amber-50 text-amber-900 font-semibold' : 'border-slate-300 text-slate-900' }}">
+                    <option value="">All Categories ({{ $counts['status_total'] ?? $counts['all'] }})</option>
+                    @foreach($categoryOptions as $opt)
+                        <option value="{{ $opt['id'] }}" {{ (string) $categoryId === (string) $opt['id'] ? 'selected' : '' }}>
+                            {{ str_repeat('— ', $opt['depth'] - 1) }}{{ $opt['name'] }} ({{ $opt['product_count'] ?? 0 }})
+                        </option>
+                    @endforeach
+                    @if(($counts['uncategorized'] ?? 0) > 0)
+                        <option value="uncategorized" {{ $categoryId === 'uncategorized' ? 'selected' : '' }}>
+                            Uncategorized ({{ $counts['uncategorized'] }})
+                        </option>
+                    @endif
+                </select>
+            </div>
+
+            <div>
+                <select name="cost_status" onchange="this.form.submit()"
+                        class="w-full px-3 py-2 bg-white border rounded-lg text-xs focus:outline-none focus:border-amber-500 shadow-2xs {{ ($costStatus ?? null) === 'missing' ? 'border-rose-400 bg-rose-50 text-rose-800 font-semibold' : 'border-slate-300 text-slate-900' }}">
+                    <option value="">Cost Price: All</option>
+                    <option value="missing" {{ ($costStatus ?? null) === 'missing' ? 'selected' : '' }}>Missing Cost Price (Not Set)</option>
+                    <option value="set" {{ ($costStatus ?? null) === 'set' ? 'selected' : '' }}>Cost Price Set</option>
+                </select>
+            </div>
+
+            <div>
+                <select name="sort" onchange="this.form.submit()"
+                        class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500 shadow-2xs">
+                    <option value="ranking" {{ $sort === 'ranking' ? 'selected' : '' }}>Sort: Ranking (#1, #2...)</option>
+                    <option value="updated" {{ $sort === 'updated' ? 'selected' : '' }}>Sort: Recently Updated</option>
+                    <option value="created" {{ $sort === 'created' ? 'selected' : '' }}>Sort: Recently Created</option>
+                    <option value="name" {{ $sort === 'name' ? 'selected' : '' }}>Sort: Title (A-Z)</option>
+                </select>
+            </div>
         </div>
 
-        <div>
-            <select name="cost_status" onchange="this.form.submit()"
-                    class="w-full px-3 py-2 bg-white border rounded-lg text-xs focus:outline-none focus:border-amber-500 shadow-2xs {{ ($costStatus ?? null) === 'missing' ? 'border-rose-400 bg-rose-50 text-rose-800 font-semibold' : 'border-slate-300 text-slate-900' }}">
-                <option value="">Cost Price: All</option>
-                <option value="missing" {{ ($costStatus ?? null) === 'missing' ? 'selected' : '' }}>Missing Cost Price (Not Set)</option>
-                <option value="set" {{ ($costStatus ?? null) === 'set' ? 'selected' : '' }}>Cost Price Set</option>
-            </select>
-        </div>
-
-        <div>
-            <select name="sort" onchange="this.form.submit()"
-                    class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-amber-500 shadow-2xs">
-                <option value="ranking" {{ $sort === 'ranking' ? 'selected' : '' }}>Sort: Ranking (#1, #2...)</option>
-                <option value="updated" {{ $sort === 'updated' ? 'selected' : '' }}>Sort: Recently Updated</option>
-                <option value="created" {{ $sort === 'created' ? 'selected' : '' }}>Sort: Recently Created</option>
-                <option value="name" {{ $sort === 'name' ? 'selected' : '' }}>Sort: Title (A-Z)</option>
-            </select>
-        </div>
+        @if(!empty($categoryId) || !empty($search) || !empty($costStatus))
+            <a href="{{ route('admin.products.index', array_filter(['status' => $status])) }}"
+               class="inline-flex items-center justify-center px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 hover:text-slate-900 shrink-0 transition-colors">
+                Clear Filters &times;
+            </a>
+        @endif
     </form>
 
     <!-- Products Table -->
@@ -177,7 +239,17 @@
 
                         <!-- Category -->
                         <td class="px-6 py-4 text-xs text-slate-600 font-medium">
-                            {{ $product->category?->name ?? '—' }}
+                            @if($product->category)
+                                <a href="{{ route('admin.products.index', array_merge(request()->query(), ['category_id' => $product->category->id, 'page' => null])) }}"
+                                   class="inline-flex items-center px-2 py-0.5 rounded-md hover:bg-amber-50 hover:text-amber-800 border border-transparent hover:border-amber-200 transition-colors"
+                                   title="Filter products by {{ $product->category->name }}">
+                                    {{ $product->category->name }}
+                                </a>
+                            @else
+                                <a href="{{ route('admin.products.index', array_merge(request()->query(), ['category_id' => 'uncategorized', 'page' => null])) }}"
+                                   class="text-slate-400 hover:text-slate-700 hover:underline"
+                                   title="Filter uncategorized products">—</a>
+                            @endif
                         </td>
 
                         <!-- Price / MRP -->

@@ -32,6 +32,40 @@ class CategoryTreeService
     }
 
     /**
+     * Collect $rootId together with all descendant category IDs safely without cycling.
+     *
+     * @param array<int, int|null>|null $parentMap
+     * @return int[]
+     */
+    public function descendantIds(int $rootId, ?array $parentMap = null): array
+    {
+        $map = $parentMap ?? $this->getActiveParentMap();
+        $children = [];
+        foreach ($map as $id => $parentId) {
+            if ($parentId !== null) {
+                $children[(int) $parentId][] = (int) $id;
+            }
+        }
+
+        $result = [$rootId];
+        $seen = [$rootId => true];
+        $queue = [$rootId];
+
+        while (!empty($queue)) {
+            $current = array_shift($queue);
+            foreach ($children[$current] ?? [] as $childId) {
+                if (!isset($seen[$childId])) {
+                    $seen[$childId] = true;
+                    $result[] = $childId;
+                    $queue[] = $childId;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * Depth level of the category: 1 for top-level root category.
      *
      * @param array<int, int|null> $parentMap

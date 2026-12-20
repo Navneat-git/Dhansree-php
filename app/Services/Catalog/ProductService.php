@@ -29,7 +29,8 @@ class ProductService
 {
     public function __construct(
         private readonly SlugService $slugService,
-        private readonly SeoRedirectService $redirectService
+        private readonly SeoRedirectService $redirectService,
+        private readonly ?CategoryTreeService $categoryTreeService = null
     ) {}
 
     /**
@@ -49,9 +50,18 @@ class ProductService
             $query->where('status', $filters['status']);
         }
 
-        // Category filter
+        // Category filter (supports parent categories including all descendants + 'uncategorized')
         if (!empty($filters['category_id'])) {
-            $query->where('category_id', (int) $filters['category_id']);
+            if ($filters['category_id'] === 'uncategorized') {
+                $query->whereNull('category_id');
+            } else {
+                $catId = (int) $filters['category_id'];
+                if ($catId > 0) {
+                    $tree = $this->categoryTreeService ?? app(CategoryTreeService::class);
+                    $matchingIds = $tree->descendantIds($catId);
+                    $query->whereIn('category_id', $matchingIds);
+                }
+            }
         }
 
         // Search in product name, slug, brand, or variant SKU

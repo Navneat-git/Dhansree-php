@@ -47,7 +47,10 @@ class AdminProductWebController extends Controller
     public function index(Request $request): View
     {
         $status = $request->query('status');
-        $categoryId = $request->query('category_id');
+        $rawCategoryId = $request->query('category_id');
+        $categoryId = ($rawCategoryId === 'uncategorized')
+            ? 'uncategorized'
+            : ($rawCategoryId ? (int) $rawCategoryId : null);
         $search = $request->query('search');
         $stockStatus = $request->query('stock_status');
         $costStatus = $request->query('cost_status');
@@ -55,7 +58,7 @@ class AdminProductWebController extends Controller
 
         $products = $this->productService->list([
             'status' => $status,
-            'category_id' => $categoryId ? (int) $categoryId : null,
+            'category_id' => $categoryId,
             'search' => $search,
             'stock_status' => $stockStatus,
             'cost_status' => $costStatus,
@@ -63,6 +66,49 @@ class AdminProductWebController extends Controller
         ], 20);
 
         $categoryOptions = $this->treeService->toCategoryOptions();
+        $parentMap = $this->treeService->getActiveParentMap();
+
+        // Single aggregate query for category counts (respecting active Status tab)
+        $countQuery = Product::query();
+        if (!empty($status)) {
+            $countQuery->where('status', $status);
+        }
+        $directCounts = $countQuery
+            ->selectRaw('category_id, COUNT(*) as total')
+            ->groupBy('category_id')
+            ->pluck('total', 'category_id')
+            ->all();
+
+        $uncategorizedCount = (int) ($directCounts[''] ?? $directCounts[null] ?? 0);
+        $statusTotalCount = array_sum(array_map('intval', $directCounts));
+
+        foreach ($categoryOptions as &$opt) {
+            $descIds = $this->treeService->descendantIds((int) $opt['id'], $parentMap);
+            $sum = 0;
+            foreach ($descIds as $did) {
+                $sum += (int) ($directCounts[$did] ?? 0);
+            }
+            $opt['product_count'] = $sum;
+        }
+        unset($opt);
+
+        // Build clean 1-click quick-filter pills for top-level categories (+ active root's populated children)
+        $categoryQuickFilters = array_values(array_filter(
+            $categoryOptions,
+            fn(array $opt): bool => $opt['depth'] === 1 && ($opt['is_visible'] || $opt['product_count'] > 0)
+        ));
+
+        $selectedRootId = null;
+        if (is_int($categoryId)) {
+            $ancestors = $this->treeService->ancestorIds($categoryId, $parentMap);
+            $selectedRootId = empty($ancestors) ? $categoryId : end($ancestors);
+        }
+        $subCategoryQuickFilters = $selectedRootId !== null
+            ? array_values(array_filter(
+                $categoryOptions,
+                fn(array $opt): bool => (int) ($opt['parent_id'] ?? 0) === (int) $selectedRootId && $opt['product_count'] > 0
+            ))
+            : [];
 
         $missingCostFilter = function ($vq) {
             $vq->whereNull('archived_at')
@@ -80,11 +126,16 @@ class AdminProductWebController extends Controller
             'missing_cost_active' => Product::where('status', 'ACTIVE')
                 ->whereHas('variants', $missingCostFilter)
                 ->count(),
+            'status_total' => $statusTotalCount,
+            'uncategorized' => $uncategorizedCount,
         ];
 
         return view('admin.catalog.products.index', [
             'products' => $products,
             'categoryOptions' => $categoryOptions,
+            'categoryQuickFilters' => $categoryQuickFilters,
+            'subCategoryQuickFilters' => $subCategoryQuickFilters,
+            'selectedRootId' => $selectedRootId,
             'status' => $status,
             'categoryId' => $categoryId,
             'search' => $search,

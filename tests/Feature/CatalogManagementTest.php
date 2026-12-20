@@ -466,5 +466,52 @@ class CatalogManagementTest extends TestCase
         $this->assertStringContainsString('spec_pillow_covers', $bedsheetCsv);
         $this->assertStringContainsString('sanganeri-bedsheets', $bedsheetCsv);
     }
+
+    public function test_admin_products_index_filters_by_parent_and_child_category_and_uncategorized(): void
+    {
+        $uid = uniqid();
+        $womenRoot = Category::create(['name' => "Women Test {$uid}", 'slug' => "women-test-{$uid}", 'is_visible' => true]);
+        $suitsSub = Category::create(['name' => "Suit Sub {$uid}", 'slug' => "suit-sub-{$uid}", 'parent_id' => $womenRoot->id, 'is_visible' => true]);
+        $kurtisSub = Category::create(['name' => "Kurti Sub {$uid}", 'slug' => "kurti-sub-{$uid}", 'parent_id' => $womenRoot->id, 'is_visible' => true]);
+        $bedsheetRoot = Category::create(['name' => "Bedsheet Test {$uid}", 'slug' => "bedsheet-test-{$uid}", 'is_visible' => true]);
+
+        $suitProd = Product::create(['category_id' => $suitsSub->id, 'name' => "Mustard Suit {$uid}", 'slug' => "mustard-suit-{$uid}", 'status' => \App\Enums\ProductStatus::ACTIVE, 'published_at' => now()]);
+        $kurtiProd = Product::create(['category_id' => $kurtisSub->id, 'name' => "Indigo Kurti {$uid}", 'slug' => "indigo-kurti-{$uid}", 'status' => \App\Enums\ProductStatus::ACTIVE, 'published_at' => now()]);
+        $bedProd = Product::create(['category_id' => $bedsheetRoot->id, 'name' => "Jaipuri Sheet {$uid}", 'slug' => "jaipuri-sheet-{$uid}", 'status' => \App\Enums\ProductStatus::ACTIVE, 'published_at' => now()]);
+        $uncatProd = Product::create(['category_id' => null, 'name' => "Draft Uncat {$uid}", 'slug' => "draft-uncat-{$uid}", 'status' => \App\Enums\ProductStatus::DRAFT]);
+
+        // 1. Selecting parent category returns products across all its child subcategories + hides unrelated categories
+        $parentRes = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->get(route('admin.products.index', ['category_id' => $womenRoot->id]));
+        $parentRes->assertOk()
+            ->assertSee("Mustard Suit {$uid}")
+            ->assertSee("Indigo Kurti {$uid}")
+            ->assertDontSee("Jaipuri Sheet {$uid}")
+            ->assertSee('Subcategory:')
+            ->assertSee("Suit Sub {$uid}");
+
+        // 2. Selecting specific child subcategory narrows strictly to that subcategory
+        $childRes = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->get(route('admin.products.index', ['category_id' => $suitsSub->id]));
+        $childRes->assertOk()
+            ->assertSee("Mustard Suit {$uid}")
+            ->assertDontSee("Indigo Kurti {$uid}")
+            ->assertDontSee("Jaipuri Sheet {$uid}");
+
+        // 3. Filtering uncategorized returns only uncategorized items
+        $uncatRes = $this->withUnencryptedCookie(AdminSessionManager::getCookieName(), $this->rawSessionToken)
+            ->get(route('admin.products.index', ['category_id' => 'uncategorized']));
+        $uncatRes->assertOk()
+            ->assertSee("Draft Uncat {$uid}")
+            ->assertDontSee("Mustard Suit {$uid}");
+
+        // Cleanup
+        foreach ([$suitProd, $kurtiProd, $bedProd, $uncatProd] as $p) {
+            $p->delete();
+        }
+        foreach ([$suitsSub, $kurtisSub, $womenRoot, $bedsheetRoot] as $c) {
+            $c->delete();
+        }
+    }
 }
 
