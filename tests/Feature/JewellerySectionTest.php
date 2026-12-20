@@ -133,6 +133,8 @@ class JewellerySectionTest extends TestCase
             ->assertDontSee('/kundan-jewellery')
             ->assertDontSee($product->slug);
 
+        $this->assertFileDoesNotExist(public_path('robots.txt'));
+
         $this->asGuest()->get('/robots.txt')
             ->assertOk()
             ->assertSee('Disallow: /jewellery')
