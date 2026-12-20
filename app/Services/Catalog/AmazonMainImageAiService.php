@@ -125,20 +125,42 @@ class AmazonMainImageAiService
         string $customPrompt = '',
         ?int $adminUserId = null,
         ?Request $request = null,
-        string $quality = 'medium'
+        string $quality = 'medium',
+        ?array $referenceImages = null
     ): array {
-        $product->loadMissing(['category', 'options.values', 'variants']);
+        $product->loadMissing(['category', 'options.values', 'variants', 'images.productImageOptionValues']);
         $sourceImage->loadMissing(['productImageVariants', 'productImageOptionValues']);
 
-        $sourceBytes = $this->readProductImageBytes($sourceImage);
-        $sourcePng = $this->normalizeBytesToPng($sourceBytes);
+        $refs = $referenceImages !== null && !empty($referenceImages)
+            ? array_slice($referenceImages, 0, 4)
+            : $this->collectColorReferenceImages($product, $sourceImage, 4);
+
+        $sourcePngs = [];
+        foreach ($refs as $refImg) {
+            try {
+                $bytes = $this->readProductImageBytes($refImg);
+                $sourcePngs[] = $this->normalizeBytesToPng($bytes);
+            } catch (\Throwable $e) {
+                if ($refImg->id === $sourceImage->id) {
+                    throw $e;
+                }
+                Log::warning('Skipping unreadable sibling reference image for Amazon AI generation', [
+                    'product_id' => $product->id,
+                    'image_id' => $refImg->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+        if (empty($sourcePngs)) {
+            $sourcePngs[] = $this->normalizeBytesToPng($this->readProductImageBytes($sourceImage));
+        }
 
         $isSquare = $this->isSquareCategory($product);
         $aspect = $isSquare ? 'square' : 'portrait';
-        $prompt = $this->buildPrompt($product, $mode, $customPrompt, $isSquare);
+        $prompt = $this->buildPrompt($product, $mode, $customPrompt, $isSquare, count($sourcePngs));
 
         $result = $this->dispatchImageGeneration(
-            sourcePngBytes: $sourcePng,
+            sourcePngBytes: $sourcePngs,
             prompt: $prompt,
             provider: $provider,
             aspect: $aspect,
@@ -168,7 +190,7 @@ class AmazonMainImageAiService
 
     /**
      * Generate missing Amazon White-BG Main Images for a product (one per distinct pinned color/design,
-     * or one from the primary storefront photo if no color-specific photos exist).
+     * passing all available angles/flat photos of that color as multi-image references).
      *
      * @return array{generated: ProductImage[], skipped: int, errors: string[]}
      */
@@ -200,19 +222,18 @@ class AmazonMainImageAiService
         }
 
         // Group storefront source images by pinned option_value_ids (e.g. Color/Design) so we generate
-        // one white-BG main image per distinct color rather than duplicating for every size.
-        $sourcesByColorKey = [];
+        // one white-BG main image per distinct color while giving the AI model ALL photos of that color
+        // (model pose + close-up + flat hanger shot) so hidden embroidery/sleeves/dupatta are never guessed.
+        $groupsByColorKey = [];
         foreach ($storefrontImages as $img) {
             $ovIds = $img->productImageOptionValues->pluck('option_value_id')->map(fn($v) => (int) $v)->sort()->values()->all();
             if (!empty($ovIds)) {
                 $key = 'ov:' . implode(',', $ovIds);
-                if (!isset($sourcesByColorKey[$key])) {
-                    $sourcesByColorKey[$key] = $img;
-                }
+                $groupsByColorKey[$key][] = $img;
             }
         }
-        if (empty($sourcesByColorKey)) {
-            $sourcesByColorKey['primary'] = $storefrontImages->first();
+        if (empty($groupsByColorKey)) {
+            $groupsByColorKey['primary'] = $storefrontImages->all();
         }
 
         // Track existing Amazon white-BG keys
@@ -226,26 +247,39 @@ class AmazonMainImageAiService
         $skipped = 0;
         $errors = [];
 
-        foreach ($sourcesByColorKey as $key => $srcImg) {
+        foreach ($groupsByColorKey as $key => $groupImgs) {
             if (!$force && in_array($key, $existingKeys, true)) {
                 $skipped++;
                 continue;
             }
 
+            // Prioritize unobstructed actual product photos first, then remaining angles (up to 4 refs)
+            usort($groupImgs, function (ProductImage $a, ProductImage $b): int {
+                $aActual = $a->is_actual_product_image ? 1 : 0;
+                $bActual = $b->is_actual_product_image ? 1 : 0;
+                if ($aActual !== $bActual) {
+                    return $bActual <=> $aActual;
+                }
+                return ((int) $a->position) <=> ((int) $b->position);
+            });
+            $refs = array_slice($groupImgs, 0, 4);
+            $primarySrc = $refs[0];
+
             try {
                 $res = $this->generateFromProductImage(
                     product: $product,
-                    sourceImage: $srcImg,
+                    sourceImage: $primarySrc,
                     provider: $provider,
                     mode: $mode,
                     customPrompt: $customPrompt,
                     adminUserId: $adminUserId,
                     request: $request,
-                    quality: $quality
+                    quality: $quality,
+                    referenceImages: $refs
                 );
                 $generated[] = $res['image'];
             } catch (\Throwable $e) {
-                $errors[] = "Product #{$product->id} image #{$srcImg->id}: " . $e->getMessage();
+                $errors[] = "Product #{$product->id} image #{$primarySrc->id}: " . $e->getMessage();
             }
         }
 
@@ -257,17 +291,58 @@ class AmazonMainImageAiService
     }
 
     /**
+     * Collect up to $max reference images for the same color/option tags, keeping $primary first.
+     *
+     * @return ProductImage[]
+     */
+    private function collectColorReferenceImages(Product $product, ProductImage $primary, int $max = 4): array
+    {
+        $targetOv = $primary->productImageOptionValues
+            ->pluck('option_value_id')
+            ->map(fn($v) => (int) $v)
+            ->sort()
+            ->values()
+            ->all();
+
+        $siblings = $product->images
+            ->filter(function (ProductImage $img) use ($primary, $targetOv): bool {
+                if ((int) $img->id === (int) $primary->id) {
+                    return false;
+                }
+                $ov = $img->productImageOptionValues
+                    ->pluck('option_value_id')
+                    ->map(fn($v) => (int) $v)
+                    ->sort()
+                    ->values()
+                    ->all();
+                return $ov === $targetOv;
+            })
+            ->sortByDesc(fn(ProductImage $img) => $img->is_actual_product_image ? 1 : 0)
+            ->values()
+            ->all();
+
+        return array_slice(array_merge([$primary], $siblings), 0, $max);
+    }
+
+    /**
      * Dispatch image generation/edit request to OpenAI or Gemini with clean fallback.
      *
+     * @param string|array<int, string> $sourcePngBytes Single PNG byte string or list of up to 4 PNG reference images
      * @return array{bytes: string, provider: string, model: string}
      */
     public function dispatchImageGeneration(
-        string $sourcePngBytes,
+        string|array $sourcePngBytes,
         string $prompt,
         string $provider = 'auto',
         string $aspect = 'portrait',
         string $quality = 'medium'
     ): array {
+        $pngList = is_array($sourcePngBytes) ? array_values(array_filter($sourcePngBytes, fn($b) => is_string($b) && $b !== '')) : [$sourcePngBytes];
+        if (empty($pngList)) {
+            throw new RuntimeException('No valid source PNG image bytes supplied for AI image generation.');
+        }
+        $pngList = array_slice($pngList, 0, 4);
+
         $p = strtolower(trim($provider));
         $cleanQuality = in_array(strtolower(trim($quality)), ['low', 'medium', 'high'], true)
             ? strtolower(trim($quality))
@@ -279,14 +354,14 @@ class AmazonMainImageAiService
             if ($geminiKey === '') {
                 throw new RuntimeException('GEMINI_API_KEY is not configured on the server.');
             }
-            return $this->callGeminiImageApi($geminiKey, $sourcePngBytes, $prompt, $aspect);
+            return $this->callGeminiImageApi($geminiKey, $pngList, $prompt, $aspect);
         }
 
         if ($p === 'openai' || $p === 'chatgpt') {
             if ($openaiKey === '') {
                 throw new RuntimeException('OPENAI_API_KEY is not configured on the server.');
             }
-            return $this->callOpenAiImageEditApi($openaiKey, $sourcePngBytes, $prompt, $aspect, $cleanQuality);
+            return $this->callOpenAiImageEditApi($openaiKey, $pngList, $prompt, $aspect, $cleanQuality);
         }
 
         // Auto order: prefer OpenAI when OPENAI_API_KEY is configured since Gemini image models require Paid Tier,
@@ -297,13 +372,13 @@ class AmazonMainImageAiService
         foreach ($order as $candidate) {
             if ($candidate === 'gemini' && $geminiKey !== '') {
                 try {
-                    return $this->callGeminiImageApi($geminiKey, $sourcePngBytes, $prompt, $aspect);
+                    return $this->callGeminiImageApi($geminiKey, $pngList, $prompt, $aspect);
                 } catch (\Throwable $e) {
                     $errors[] = 'Gemini: ' . $e->getMessage();
                 }
             } elseif ($candidate === 'openai' && $openaiKey !== '') {
                 try {
-                    return $this->callOpenAiImageEditApi($openaiKey, $sourcePngBytes, $prompt, $aspect, $cleanQuality);
+                    return $this->callOpenAiImageEditApi($openaiKey, $pngList, $prompt, $aspect, $cleanQuality);
                 } catch (\Throwable $e) {
                     $errors[] = 'OpenAI: ' . $e->getMessage();
                 }
@@ -320,9 +395,10 @@ class AmazonMainImageAiService
     /**
      * Call Google Gemini Image API (Nano Banana 2 / Nano Banana / Nano Banana Pro).
      *
+     * @param array<int, string> $sourcePngBytesList
      * @return array{bytes: string, provider: string, model: string}
      */
-    private function callGeminiImageApi(string $apiKey, string $sourcePngBytes, string $prompt, string $aspect): array
+    private function callGeminiImageApi(string $apiKey, array $sourcePngBytesList, string $prompt, string $aspect): array
     {
         $primary = trim((string) config('services.gemini.image_model', 'gemini-3.1-flash-image'));
         $fallbacks = array_filter(array_map('trim', explode(',', (string) config('services.gemini.image_fallback_models', 'gemini-2.5-flash-image,gemini-3-pro-image'))));
@@ -334,23 +410,24 @@ class AmazonMainImageAiService
 
         $lastError = 'Gemini image generation failed.';
 
+        $requestParts = [];
+        foreach ($sourcePngBytesList as $pngBytes) {
+            $requestParts[] = [
+                'inlineData' => [
+                    'mimeType' => 'image/png',
+                    'data' => base64_encode($pngBytes),
+                ],
+            ];
+        }
+        $requestParts[] = ['text' => $prompt];
+
         foreach ($models as $model) {
             $endpoint = $baseUrl . '/models/' . $model . ':generateContent';
 
             $payload = [
                 'contents' => [
                     [
-                        'parts' => [
-                            [
-                                'inlineData' => [
-                                    'mimeType' => 'image/png',
-                                    'data' => base64_encode($sourcePngBytes),
-                                ],
-                            ],
-                            [
-                                'text' => $prompt,
-                            ],
-                        ],
+                        'parts' => $requestParts,
                     ],
                 ],
                 'generationConfig' => [
@@ -410,13 +487,14 @@ class AmazonMainImageAiService
     }
 
     /**
-     * Call OpenAI Images Edit API (/v1/images/edits) with reference garment/product image.
+     * Call OpenAI Images Edit API (/v1/images/edits) with 1 or more reference garment/product images.
      *
+     * @param array<int, string> $sourcePngBytesList
      * @return array{bytes: string, provider: string, model: string}
      */
     private function callOpenAiImageEditApi(
         string $apiKey,
-        string $sourcePngBytes,
+        array $sourcePngBytesList,
         string $prompt,
         string $aspect,
         string $quality = 'medium'
@@ -433,17 +511,25 @@ class AmazonMainImageAiService
 
         foreach ($models as $model) {
             try {
-                $response = Http::withToken($apiKey)
+                $pending = Http::withToken($apiKey)
                     ->acceptJson()
                     ->timeout($timeout)
-                    ->connectTimeout(15)
-                    ->attach('image', $sourcePngBytes, 'product.png', ['Content-Type' => 'image/png'])
-                    ->post($endpoint, [
-                        'model' => $model,
-                        'prompt' => $prompt,
-                        'size' => $size,
-                        'quality' => $quality,
-                    ]);
+                    ->connectTimeout(15);
+
+                if (count($sourcePngBytesList) === 1) {
+                    $pending = $pending->attach('image', $sourcePngBytesList[0], 'product.png', ['Content-Type' => 'image/png']);
+                } else {
+                    foreach (array_values($sourcePngBytesList) as $idx => $pngBytes) {
+                        $pending = $pending->attach('image[]', $pngBytes, 'ref_' . ($idx + 1) . '.png', ['Content-Type' => 'image/png']);
+                    }
+                }
+
+                $response = $pending->post($endpoint, [
+                    'model' => $model,
+                    'prompt' => $prompt,
+                    'size' => $size,
+                    'quality' => $quality,
+                ]);
 
                 if (!$response->successful()) {
                     $apiMsg = $response->json('error.message') ?: ('HTTP ' . $response->status());
@@ -501,18 +587,21 @@ class AmazonMainImageAiService
         return str_contains($catText, 'bedsheet') || str_contains($catText, 'jewel') || str_contains($catText, 'kundan') || str_contains($catText, 'bangle');
     }
 
-    private function buildPrompt(Product $product, string $mode, string $customPrompt, bool $isSquare): string
+    private function buildPrompt(Product $product, string $mode, string $customPrompt, bool $isSquare, int $refCount = 1): string
     {
         $catName = $product->category?->name ?? ($isSquare ? 'Home Textiles / Jewellery' : 'Women Ethnic Wear');
         $extra = trim($customPrompt);
         $extraBlock = $extra !== '' ? "\nAdditional merchant instructions: {$extra}" : '';
+        $multiRefNote = $refCount > 1
+            ? "\nMULTI-PHOTO REFERENCE ({$refCount} PHOTOS OF THE EXACT SAME ITEM): Cross-reference ALL {$refCount} attached photos together (e.g. flat hanger/table front view, close-up embroidery view, and worn pose) so you see the complete garment without occlusion. Ignore hangers, background clutter, phones, hands, and any overlaid text labels like 'Real pic'."
+            : "\nIgnore hangers, background clutter, phones, hands, and any overlaid text labels like 'Real pic'.";
 
         if ($mode === 'white_bg_clean') {
             return <<<PROMPT
 Edit the provided product reference photograph to strictly comply with Amazon India MAIN listing image requirements for "{$product->name}" ({$catName}):
 1. PURE WHITE BACKGROUND: Completely remove the existing studio/room/colored background and place the product onto a 100% pure seamless solid white (#FFFFFF) background. Only a very subtle soft contact shadow directly underneath is allowed; no grey walls, no floor seams, no props, no text, no watermarks.
 2. FULL UNCROPED FRAMING: Every part of the product (including bottom hems, dupatta edges, corners, or clasps) MUST be completely visible and centered inside the frame with clean pure white margin around all 4 sides. Never clip or crop any part of the product.
-3. 100% EXACT PRODUCT FIDELITY: Keep the exact product design, fabric color shades, print motifs, embroidery, lace, borders, and textures identical to the reference image without altering or hallucinating details.{$extraBlock}
+3. 100% EXACT PRODUCT FIDELITY: Keep the exact product design, fabric color shades, print motifs, embroidery placement, scalloped cuffs, lace, borders, and textures identical to the reference image without altering or hallucinating details.{$multiRefNote}{$extraBlock}
 PROMPT;
         }
 
@@ -521,7 +610,7 @@ PROMPT;
 Create a crisp Amazon India e-commerce MAIN listing photograph for "{$product->name}" ({$catName}) using the exact item in the reference photo:
 1. PURE WHITE BACKGROUND: Place the product on a 100% pure solid white (#FFFFFF) seamless studio background with zero text, logos, badges, props, or borders.
 2. FULL UNCROPED PRODUCT: Show the complete item neatly styled and centered with clean pure white margin on all 4 sides so zero edges are cut off.
-3. 100% EXACT DESIGN & COLOR PRESERVATION: Preserve the exact fabric pattern, print colors, borders, weave, stones, and craftsmanship from the reference photo without changing any design detail.{$extraBlock}
+3. 100% EXACT DESIGN & COLOR PRESERVATION: Preserve the exact fabric pattern, print colors, borders, weave, stones, and craftsmanship from the reference photo without changing any design detail.{$multiRefNote}{$extraBlock}
 PROMPT;
         }
 
@@ -529,7 +618,13 @@ PROMPT;
 Create a professional Amazon India e-commerce MAIN catalog photograph of an Indian female fashion model wearing the EXACT outfit shown in the reference image ("{$product->name}" - {$catName}):
 1. PURE WHITE STUDIO BACKGROUND: Seamless 100% pure white (#FFFFFF) background with soft natural studio lighting and only a light natural shadow under her feet. Zero props, zero backdrop furniture, zero text or watermarks.
 2. FULL-LENGTH UNCROPED FRAMING: Show the model full-body head-to-toe in a clean front-facing standing pose with comfortable pure-white padding above her head, below her footwear, and on both left and right sides so NO portion of the kurta, sleeves, dupatta, farshi/salwar pant, or head is cropped or touches the edges.
-3. STRICT PRODUCT PRESERVATION (CRITICAL): You may change/adjust the model face and standing pose for clean full-body framing, BUT the outfit itself (kurta, bottom wear, dupatta) MUST keep the exact same fabric texture, color shade, embroidery motifs, neckline pattern, sleeve work, prints, borders, and proportions as the reference photo. Do not recolor, simplify, or alter the outfit design.{$extraBlock}
+3. STRICT GARMENT FIDELITY (ZERO REDESIGN): You may refresh the model face and standing pose for clean full-body framing, BUT you MUST copy the garment design pixel-for-pixel in layout and motif structure from the reference photos:
+   - Keep the EXACT neckline shape, trim width, and center placket length/pattern.
+   - Keep the EXACT sleeve length, sleeve embroidery motifs, and sleeve cuff border (e.g. scalloped edges or lace if present).
+   - Keep the EXACT placement, count, size, mirror centers, and symmetry of the kurta front/lower-body embroidery (do NOT move center floral clusters onto a single hip/side or invent extra vines).
+   - Keep the EXACT dupatta fabric, color shade, and small buttis/embroidery (do NOT invent gold zari/lace borders if the dupatta has none).
+   - Preserve the exact fabric base color shade (do NOT brighten or shift hue).
+   - Keep the pose natural with arms relaxed at the sides or lightly holding the dupatta away from the kurta front so the kurta chest and lower embroidery remain unobstructed and clearly visible.{$multiRefNote}{$extraBlock}
 PROMPT;
     }
 
@@ -550,17 +645,17 @@ PROMPT;
             $srcRule = $sourceType === 'product_only'
                 ? ($isSquare
                     ? 'Take the exact product shown in the reference image and display it cleanly centered.'
-                    : 'Dress a natural full-length Indian female fashion studio model wearing the EXACT garment set (kurta, bottom wear, dupatta) shown in the reference image.')
+                    : 'Dress a natural full-length Indian female fashion studio model wearing the EXACT garment set (kurta, bottom wear, dupatta) shown in the reference image, with arms held slightly out/back so the full kurta front embroidery stays 100% unobstructed.')
                 : ($isSquare
                     ? 'Extract the exact product from the reference photo cleanly.'
-                    : 'You may refresh the studio model face/pose for full-length uncropped framing, while keeping the EXACT outfit fabric, color, embroidery, neckline, sleeves, pants, and dupatta 100% identical to the reference photo.');
+                    : 'You may refresh the studio model face/pose for full-length uncropped framing, while keeping the EXACT outfit fabric color shade, neckline placket, sleeve cuffs, front embroidery layout, pants, and dupatta buttis/borders 100% identical to the reference photo.');
 
             return <<<PROMPT
 Create an Amazon India e-commerce MAIN listing image:
 1. {$srcRule}
-2. PURE WHITE BACKGROUND: Seamless 100% solid pure white (#FFFFFF) background with soft natural studio floor contact shadow only. Zero props, zero furniture, zero text or watermarks.
+2. PURE WHITE BACKGROUND: Seamless 100% solid pure white (#FFFFFF) background with soft natural studio floor contact shadow only. Zero props, zero furniture, zero text or watermarks (never copy labels like 'Real pic').
 3. FULL UNCROPED FRAMING: Keep the entire product/model head-to-toe comfortably inside the canvas with clean pure-white margin around all four sides (nothing clipped at top, bottom, or sides).
-4. STRICT DESIGN PRESERVATION: Never alter fabric color, pattern, motif scale, lace, or embroidery from the reference image.{$contextLine}{$extraBlock}
+4. STRICT DESIGN PRESERVATION: Copy the exact embroidery motif layout, motif count/placement, scalloped cuffs, mirror/sequin centers, dupatta buttis (do NOT invent unprinted borders), and exact color shade from the reference image.{$contextLine}{$extraBlock}
 PROMPT;
         }
 

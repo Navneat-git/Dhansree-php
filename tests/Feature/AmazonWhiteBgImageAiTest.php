@@ -441,4 +441,68 @@ class AmazonWhiteBgImageAiTest extends TestCase
         $this->assertSame(1200, $saved->amazonImages[0]->width);
         $this->assertSame(1600, $saved->amazonImages[0]->height);
     }
+
+    public function test_openai_sends_multiple_color_references_and_prioritizes_actual_product_photo(): void
+    {
+        Config::set('services.openai.api_key', 'sk-test-openai-multiref');
+        Config::set('services.openai.image_model', 'gpt-image-2');
+
+        $cat = Category::firstOrCreate(
+            ['slug' => 'women-suit-set'],
+            ['name' => 'Women Suit Set', 'is_visible' => true]
+        );
+
+        $uid = uniqid();
+        $product = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Mustard Mirror Embroidery Suit ' . $uid,
+            'slug' => 'mustard-mirror-suit-' . $uid,
+            'brand' => 'Dhansree',
+            'card_shape' => 'PORTRAIT',
+            'status' => ProductStatus::ACTIVE,
+            'published_at' => now(),
+        ]);
+
+        $colorOpt = ProductOption::create(['product_id' => $product->id, 'name' => 'Color', 'position' => 0]);
+        $yellowVal = ProductOptionValue::create(['option_id' => $colorOpt->id, 'value' => 'Yellow', 'position' => 0]);
+
+        $imageService = app(ProductImageService::class);
+        // Upload selfie first (pos 0, not actual), close-up second (pos 1, not actual), clean flat hanger third (pos 2, actual=true)
+        $imageService->addImage($product, $this->createFakeImage('selfie.png'), 'Selfie', [], [$yellowVal->id], $this->admin->id, null, false);
+        $imageService->addImage($product, $this->createFakeImage('closeup.png'), 'Closeup', [], [$yellowVal->id], $this->admin->id, null, false);
+        $imageService->addImage($product, $this->createFakeImage('flat-hanger.png'), 'Flat Hanger', [], [$yellowVal->id], $this->admin->id, null, true);
+
+        $capturedImageFieldNames = [];
+        $capturedPrompt = '';
+        $fakeOut = $this->makePngBytes(1024, 1536, 255, 255, 255);
+
+        Http::fake([
+            'https://api.openai.com/v1/images/edits' => function ($req) use (&$capturedImageFieldNames, &$capturedPrompt, $fakeOut) {
+                foreach ($req->data() as $part) {
+                    if (is_array($part) && in_array($part['name'] ?? '', ['image', 'image[]'], true)) {
+                        $capturedImageFieldNames[] = $part['name'] . ':' . ($part['filename'] ?? '');
+                    }
+                    if (is_array($part) && ($part['name'] ?? '') === 'prompt') {
+                        $capturedPrompt = (string) ($part['contents'] ?? '');
+                    }
+                }
+                return Http::response([
+                    'data' => [
+                        ['b64_json' => base64_encode($fakeOut)],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        $res = $this->asAdmin()->postJson(route('admin.marketplace.amazon-white-bg', $product), [
+            'provider' => 'openai',
+            'mode' => 'model_studio',
+            'quality' => 'high',
+        ]);
+
+        $res->assertOk()->assertJsonPath('generated_count', 1);
+        $this->assertSame(['image[]:ref_1.png', 'image[]:ref_2.png', 'image[]:ref_3.png'], $capturedImageFieldNames);
+        $this->assertStringContainsString('MULTI-PHOTO REFERENCE (3 PHOTOS', $capturedPrompt);
+        $this->assertStringContainsString('STRICT GARMENT FIDELITY (ZERO REDESIGN)', $capturedPrompt);
+    }
 }
