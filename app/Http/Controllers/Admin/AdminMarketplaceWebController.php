@@ -14,8 +14,10 @@ use App\Models\ProductMarketplaceValue;
 use App\Models\StoreSettings;
 use App\Models\VariantMarketplaceValue;
 use App\Services\Catalog\AmazonMainImageAiService;
+use App\Services\Marketplace\AmazonXlsmPopulatorService;
 use App\Services\Marketplace\FlipkartInventorySyncService;
 use App\Services\Marketplace\MarketplaceListingService;
+use App\Services\Marketplace\MeeshoXlsxPopulatorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -695,10 +697,17 @@ class AdminMarketplaceWebController extends Controller
             'products' => $productsPayload,
         ];
 
-        $err = $this->runPythonPopulator('populate_meesho_template.py', $tempExcelPath, $payload, $productIds);
-        if ($err !== null) {
+        try {
+            app(MeeshoXlsxPopulatorService::class)->populate($tempExcelPath, $payload);
+        } catch (\Throwable $e) {
             @unlink($tempExcelPath);
-            return back()->with('error', 'Failed to populate Meesho template: ' . $err);
+            Log::error('Marketplace Template Auto-Populate Error', [
+                'service' => MeeshoXlsxPopulatorService::class,
+                'error' => $e->getMessage(),
+                'product_ids' => $productIds,
+            ]);
+
+            return back()->with('error', 'Failed to populate Meesho template: ' . $e->getMessage());
         }
 
         return response()->download($tempExcelPath, $downloadName, [
@@ -964,10 +973,17 @@ class AdminMarketplaceWebController extends Controller
             'products' => $productsPayload,
         ];
 
-        $err = $this->runPythonPopulator('populate_amazon_template.py', $tempExcelPath, $payload, $productIds);
-        if ($err !== null) {
+        try {
+            app(AmazonXlsmPopulatorService::class)->populate($tempExcelPath, $payload);
+        } catch (\Throwable $e) {
             @unlink($tempExcelPath);
-            return back()->with('error', 'Failed to populate Amazon template: ' . $err);
+            Log::error('Marketplace Template Auto-Populate Error', [
+                'service' => AmazonXlsmPopulatorService::class,
+                'error' => $e->getMessage(),
+                'product_ids' => $productIds,
+            ]);
+
+            return back()->with('error', 'Failed to populate Amazon template: ' . $e->getMessage());
         }
 
         return response()->download($tempExcelPath, $downloadName, [
@@ -1313,6 +1329,10 @@ class AdminMarketplaceWebController extends Controller
      */
     private function runPythonPopulator(string $scriptName, string $excelPath, array $payload, array $productIds): ?string
     {
+        if (!function_exists('exec')) {
+            return 'Legacy binary .xls generation requires Python/LibreOffice execution (disabled on this hosting environment).';
+        }
+
         $tempJsonPath = preg_replace('/\.(xlsx|xlsm|xls)$/i', '', $excelPath) . '.json';
         file_put_contents($tempJsonPath, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 

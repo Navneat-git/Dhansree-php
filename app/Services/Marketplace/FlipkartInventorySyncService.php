@@ -30,29 +30,202 @@ class FlipkartInventorySyncService
     public function __construct(
         private readonly ProductService $productService,
         private readonly ProductVariantService $variantService,
+        private readonly OpenXmlWorkbookHelper $xmlHelper = new OpenXmlWorkbookHelper(),
     ) {}
 
     /**
-     * Parse a Flipkart Seller Hub active listings export (.xls or .xlsx).
+     * Parse a Flipkart Seller Hub active listings export (.xlsx natively, or .xls via LibreOffice when available).
      *
      * @return array<int, array<string, mixed>>
      */
     public function parseFile(string $filePath): array
     {
-        $scriptPath = app_path('Services/Marketplace/scripts/parse_flipkart_listings.py');
-        if (!file_exists($scriptPath)) {
-            throw new RuntimeException('Flipkart listing parser script not found.');
+        if (!file_exists($filePath)) {
+            throw new RuntimeException("File not found: {$filePath}");
         }
 
-        $cmd = 'python3 ' . escapeshellarg($scriptPath) . ' ' . escapeshellarg($filePath) . ' 2>&1';
-        $output = shell_exec($cmd);
-        $decoded = json_decode((string) $output, true);
+        $xlsxPath = $this->ensureXlsxFile($filePath, $cleanupDir);
 
-        if (!is_array($decoded) || !isset($decoded['rows']) || !is_array($decoded['rows'])) {
-            throw new RuntimeException('Unable to parse Flipkart listings file. Output: ' . Str::limit((string) $output, 300));
+        try {
+            $wb = $this->xmlHelper->open($xlsxPath);
+            $chosenSheet = null;
+            foreach ($wb['sheets'] as $sheet) {
+                $nl = strtolower($sheet['name']);
+                if (str_contains($nl, 'dropdown') || str_contains($nl, 'summary') || str_contains($nl, 'instruction') || str_contains($nl, 'help')) {
+                    continue;
+                }
+                $chosenSheet = $sheet;
+                break;
+            }
+            if ($chosenSheet === null && !empty($wb['sheets'])) {
+                $chosenSheet = $wb['sheets'][0];
+            }
+            if ($chosenSheet === null) {
+                return [];
+            }
+
+            $rowsMap = $this->xmlHelper->readWorksheetRows($wb, $chosenSheet['target']);
+            $rawRows = array_values($rowsMap);
+            if (empty($rawRows)) {
+                return [];
+            }
+
+            $headerRow = $rawRows[0];
+            $headers = [];
+            foreach ($headerRow as $cIdx => $val) {
+                if ($val !== null && trim((string) $val) !== '') {
+                    $headers[strtolower(trim((string) $val))] = (int) $cIdx;
+                }
+            }
+
+            $colFor = static function (string ...$candidates) use ($headers): ?int {
+                foreach ($candidates as $cand) {
+                    $cl = strtolower($cand);
+                    if (isset($headers[$cl])) {
+                        return $headers[$cl];
+                    }
+                }
+                foreach ($candidates as $cand) {
+                    $cl = strtolower($cand);
+                    foreach ($headers as $hTxt => $cIdx) {
+                        if (str_contains($hTxt, $cl)) {
+                            return $cIdx;
+                        }
+                    }
+                }
+
+                return null;
+            };
+
+            $cTitle = $colFor('Product Title', 'Title', 'Model Name');
+            $cSku = $colFor('Seller SKU Id', 'Seller SKU ID', 'SKU');
+            $cSubcat = $colFor('Sub-category', 'Subcategory', 'Vertical');
+            $cFsn = $colFor('Flipkart Serial Number', 'FSN');
+            $cLid = $colFor('Listing ID');
+            $cStatus = $colFor('Listing Status', 'Status');
+            $cMrp = $colFor('MRP');
+            $cSp = $colFor('Your Selling Price', 'Selling Price');
+            $cStock = $colFor('System Stock count', 'Stock');
+            $cWeight = $colFor('Package Weight - Weight of the package in Kgs', 'Package Weight', 'Weight');
+            $cHsn = $colFor('Harmonized System Nomenclature - HSN', 'HSN');
+
+            if ($cSku === null) {
+                throw new RuntimeException('Could not locate Seller SKU Id column in uploaded Flipkart file.');
+            }
+
+            $rows = [];
+            foreach (array_slice($rawRows, 1) as $rowDict) {
+                $skuVal = $rowDict[$cSku] ?? null;
+                $titleVal = $cTitle !== null ? ($rowDict[$cTitle] ?? null) : null;
+                if ($skuVal === null || trim((string) $skuVal) === '') {
+                    continue;
+                }
+                $skuStr = trim((string) $skuVal);
+                $titleStr = trim((string) ($titleVal ?? ''));
+                if (
+                    in_array(strtolower($skuStr), ['seller sku id', 'seller sku', 'sku', 'your identifier for a product'], true)
+                    || in_array(strtolower($titleStr), ['product title', 'title of your product as on flipkart.com'], true)
+                ) {
+                    continue;
+                }
+
+                $statusRaw = $cStatus !== null ? ($rowDict[$cStatus] ?? null) : null;
+                $statusStr = trim((string) (($statusRaw !== null && $statusRaw !== '') ? $statusRaw : 'ACTIVE'));
+                if (in_array(strtolower($statusStr), ['listing status', 'status of your product'], true)) {
+                    continue;
+                }
+
+                $rows[] = [
+                    'title' => $titleStr,
+                    'sku' => $skuStr,
+                    'sub_category' => trim((string) ($cSubcat !== null ? ($rowDict[$cSubcat] ?? '') : '')),
+                    'fsn' => trim((string) ($cFsn !== null ? ($rowDict[$cFsn] ?? '') : '')),
+                    'listing_id' => trim((string) ($cLid !== null ? ($rowDict[$cLid] ?? '') : '')),
+                    'listing_status' => $statusStr,
+                    'mrp' => $cMrp !== null ? ($rowDict[$cMrp] ?? null) : null,
+                    'selling_price' => $cSp !== null ? ($rowDict[$cSp] ?? null) : null,
+                    'stock' => $cStock !== null ? ($rowDict[$cStock] ?? null) : null,
+                    'weight_kg' => $cWeight !== null ? ($rowDict[$cWeight] ?? null) : null,
+                    'hsn' => trim((string) ($cHsn !== null ? ($rowDict[$cHsn] ?? '') : '')),
+                ];
+            }
+
+            return $rows;
+        } finally {
+            if ($cleanupDir !== null && is_dir($cleanupDir)) {
+                $this->removeDirectory($cleanupDir);
+            }
+        }
+    }
+
+    private function ensureXlsxFile(string $srcPath, ?string &$cleanupDir = null): string
+    {
+        $cleanupDir = null;
+        $ext = strtolower(pathinfo($srcPath, PATHINFO_EXTENSION));
+        $magic = @file_get_contents($srcPath, false, null, 0, 2);
+        if (in_array($ext, ['xlsx', 'xlsm'], true) || $magic === 'PK') {
+            return $srcPath;
         }
 
-        return $decoded['rows'];
+        if (!function_exists('exec')) {
+            throw new RuntimeException(
+                'Legacy binary .xls files cannot be converted on this hosting environment (exec disabled). Please open the Flipkart file in Excel or Google Sheets, Save As .xlsx, and upload the .xlsx file instead.'
+            );
+        }
+
+        $sofficeOut = [];
+        $sofficeCode = 1;
+        @exec('command -v soffice 2>/dev/null', $sofficeOut, $sofficeCode);
+        if ($sofficeCode !== 0 || empty($sofficeOut)) {
+            throw new RuntimeException(
+                'LibreOffice is not installed on this server to convert legacy binary .xls files. Please Save As .xlsx and upload the .xlsx file.'
+            );
+        }
+
+        $tmpBase = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fk_sync_' . bin2hex(random_bytes(5));
+        $profileDir = $tmpBase . DIRECTORY_SEPARATOR . 'profile';
+        if (!@mkdir($profileDir, 0775, true) && !is_dir($profileDir)) {
+            throw new RuntimeException('Unable to create temporary directory for .xls conversion.');
+        }
+        $cleanupDir = $tmpBase;
+
+        $cmd = 'HOME=' . escapeshellarg($tmpBase)
+            . ' soffice ' . escapeshellarg('-env:UserInstallation=file://' . $profileDir)
+            . ' --headless --convert-to xlsx --outdir ' . escapeshellarg($tmpBase)
+            . ' ' . escapeshellarg($srcPath) . ' 2>&1';
+
+        $output = [];
+        $returnCode = 0;
+        exec($cmd, $output, $returnCode);
+
+        $convertedPath = $tmpBase . DIRECTORY_SEPARATOR . pathinfo($srcPath, PATHINFO_FILENAME) . '.xlsx';
+        if ($returnCode !== 0 || !file_exists($convertedPath)) {
+            throw new RuntimeException(
+                'Unable to convert legacy .xls Flipkart file: ' . Str::limit(implode("\n", $output), 300)
+            );
+        }
+
+        return $convertedPath;
+    }
+
+    private function removeDirectory(string $dir): void
+    {
+        $items = @scandir($dir);
+        if (!is_array($items)) {
+            return;
+        }
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+            $path = $dir . DIRECTORY_SEPARATOR . $item;
+            if (is_dir($path)) {
+                $this->removeDirectory($path);
+            } else {
+                @unlink($path);
+            }
+        }
+        @rmdir($dir);
     }
 
     /**

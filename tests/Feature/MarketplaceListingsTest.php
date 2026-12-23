@@ -1034,4 +1034,180 @@ class MarketplaceListingsTest extends TestCase
             $bedCat->delete();
         }
     }
+
+    public function test_pure_php_openxml_populators_and_flipkart_parser_preserve_structure_without_subprocesses(): void
+    {
+        $helper = new \App\Services\Marketplace\OpenXmlWorkbookHelper();
+
+        // 1. Amazon .xlsm preserves vbaProject.bin and populates Template rows cleanly
+        $amzTmp = sys_get_temp_dir() . '/pure_php_amz_' . uniqid() . '.xlsm';
+        copy(storage_path('app/marketplace/amazon_salwar_suit_template.xlsm'), $amzTmp);
+
+        // 2. Meesho .xlsx preserves dataValidations and resolves validation options cleanly
+        $mshTmp = sys_get_temp_dir() . '/pure_php_msh_' . uniqid() . '.xlsx';
+        copy(storage_path('app/marketplace/meesho_kurti_dupatta_bottomwear_template.xlsx'), $mshTmp);
+
+        // 3. Flipkart .xlsx builds a clean OpenXML export without LibreOffice/Python
+        $fkTmp = sys_get_temp_dir() . '/pure_php_fk_' . uniqid() . '.xlsx';
+
+        try {
+            $amzService = new \App\Services\Marketplace\AmazonXlsmPopulatorService($helper);
+            $amzService->populate($amzTmp, [
+                'template_kind' => 'salwar_suit',
+                'brand_override' => 'Dhansree',
+                'shipping_template' => 'Migrated Template',
+                'products' => [[
+                    'product' => [
+                        'id' => 999,
+                        'name' => 'Dhansree Pure Cotton Floral Suit Set',
+                        'brand' => 'Dhansree',
+                        'color' => 'Pink',
+                        'style_code' => 'DS-S999',
+                        'hsn' => '6211',
+                        'gst_rate_bps' => 500,
+                        'description' => 'Pure cotton ethnic kurta set crafted in Jaipur.',
+                        'keywords' => ['women kurta set', 'cotton suit set'],
+                        'key_features' => ['100% Pure Cotton Fabric', 'Includes Dupatta and Pants'],
+                    ],
+                    'attributes' => (object) [
+                        'fabric' => 'Cotton',
+                        'sleeves' => '3/4 Sleeve',
+                        'neckline' => 'Round Neck',
+                    ],
+                    'variants' => [[
+                        'sku' => 'DS-PURE-M',
+                        'size' => 'M',
+                        'raw_size' => 'M',
+                        'color' => 'Pink',
+                        'brand_color' => 'Pink',
+                        'style_code' => 'DS-S999',
+                        'price' => 1199,
+                        'mrp' => 1999,
+                        'stock' => 12,
+                        'weight_kg' => 0.35,
+                        'images' => ['https://dhansree.in/media/test-pure.jpg'],
+                    ]],
+                    'images' => ['https://dhansree.in/media/test-pure.jpg'],
+                ]],
+            ]);
+
+            $origZip = new \ZipArchive();
+            $this->assertTrue($origZip->open(storage_path('app/marketplace/amazon_salwar_suit_template.xlsm')) === true);
+            $origCount = $origZip->numFiles;
+            $origZip->close();
+
+            $amzZip = new \ZipArchive();
+            $this->assertTrue($amzZip->open($amzTmp) === true);
+            $this->assertSame($origCount, $amzZip->numFiles);
+            $this->assertNotFalse($amzZip->locateName('xl/drawings/drawing1.xml'));
+            $amzZip->close();
+
+            $amzWb = $helper->open($amzTmp);
+            $amzSheet = $helper->findSheetTarget($amzWb, fn (string $n) => strtolower($n) === 'template');
+            $this->assertNotNull($amzSheet);
+            $amzRows = $helper->readWorksheetRows($amzWb, $amzSheet['target'], 8);
+            $this->assertSame('DS-PURE-M', $amzRows[7][array_search('contribution_sku#1.value', $amzRows[5], true)] ?? null);
+
+            $mshService = new \App\Services\Marketplace\MeeshoXlsxPopulatorService($helper);
+            $detected = $mshService->populate($mshTmp, [
+                'template_kind' => 'kurti',
+                'seller' => [
+                    'company_name' => 'Dhansree',
+                    'address' => 'Jaipur, Rajasthan',
+                    'pincode' => '302039',
+                ],
+                'products' => [[
+                    'product' => [
+                        'id' => 999,
+                        'name' => 'Dhansree Cotton Anarkali Kurta Set',
+                        'brand' => 'Dhansree',
+                        'color' => 'Rani Pink',
+                        'style_code' => 'DS-MSH-1',
+                        'hsn' => '6204',
+                        'gst_percent' => 5,
+                        'description' => 'Breathable Jaipuri cotton suit set.',
+                    ],
+                    'attributes' => (object) [
+                        'fabric' => 'Jaipuri Cotton',
+                        'bottom type' => 'Pants',
+                        'sleeves' => '3/4th Sleeves',
+                    ],
+                    'variants' => [[
+                        'sku' => 'DS-MSH-1-L',
+                        'size' => 'L',
+                        'color' => 'Rani Pink',
+                        'style_code' => 'DS-MSH-1',
+                        'price' => 1099,
+                        'mrp' => 1799,
+                        'weight_grams' => 380,
+                        'stock' => 8,
+                        'images' => ['https://dhansree.in/media/msh1.jpg'],
+                    ]],
+                    'images' => ['https://dhansree.in/media/msh1.jpg'],
+                ]],
+            ]);
+            $this->assertSame('kurti', $detected);
+
+            $mshWb = $helper->open($mshTmp);
+            $mshSheet = $helper->findSheetTarget($mshWb, fn (string $n) => str_contains(strtolower($n), 'fill this'));
+            $this->assertNotNull($mshSheet);
+            $mshXml = $mshWb['entries'][$mshSheet['target']] ?? '';
+            $this->assertStringContainsString('<dataValidations', $mshXml);
+            $mshRows = $helper->readWorksheetRows($mshWb, $mshSheet['target'], 6);
+            $this->assertNotEmpty($mshRows[5] ?? []);
+            $this->assertContains('DS-MSH-1-L', $mshRows[5]);
+            $this->assertContains('Group 01', $mshRows[5]);
+
+            // Build minimal Flipkart .xlsx workbook and parse natively via FlipkartInventorySyncService
+            $this->createMinimalFlipkartXlsx($fkTmp, [
+                ['Product Title', 'Seller SKU Id', 'Sub-category', 'Flipkart Serial Number', 'Listing ID', 'Listing Status', 'MRP', 'Your Selling Price', 'System Stock count', 'Package Weight - Weight of the package in Kgs', 'Harmonized System Nomenclature - HSN'],
+                ['Title of your product as on flipkart.com', 'Your identifier for a product', '', '', '', 'Status of your product', '', '', '', '', ''],
+                ['Dhansree Cotton Suit Maroon M', 'DS-FK-MAROON-M', 'kurta_set', 'FSNFK123', 'LSTFK123', 'ACTIVE', 1899, 1099, 6, 0.35, '62041200'],
+            ]);
+
+            $syncService = app(\App\Services\Marketplace\FlipkartInventorySyncService::class);
+            $parsedFk = $syncService->parseFile($fkTmp);
+            $this->assertCount(1, $parsedFk);
+            $this->assertSame('DS-FK-MAROON-M', $parsedFk[0]['sku']);
+            $this->assertSame(1099, $parsedFk[0]['selling_price']);
+            $this->assertSame(1899, $parsedFk[0]['mrp']);
+            $this->assertSame('FSNFK123', $parsedFk[0]['fsn']);
+        } finally {
+            @unlink($amzTmp);
+            @unlink($mshTmp);
+            @unlink($fkTmp);
+        }
+    }
+
+    /**
+     * @param  array<int, array<int, string|int|float>>  $rows
+     */
+    private function createMinimalFlipkartXlsx(string $path, array $rows): void
+    {
+        $helper = new \App\Services\Marketplace\OpenXmlWorkbookHelper();
+        $sheetRowsXml = '';
+        foreach ($rows as $rIdx => $cols) {
+            $rNum = $rIdx + 1;
+            $sheetRowsXml .= '<row r="' . $rNum . '">';
+            foreach ($cols as $cIdx => $val) {
+                $colRef = $helper->colIndexToLetters($cIdx + 1) . $rNum;
+                if (is_int($val) || is_float($val)) {
+                    $sheetRowsXml .= '<c r="' . $colRef . '"><v>' . $val . '</v></c>';
+                } else {
+                    $escaped = htmlspecialchars((string) $val, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+                    $sheetRowsXml .= '<c r="' . $colRef . '" t="inlineStr"><is><t>' . $escaped . '</t></is></c>';
+                }
+            }
+            $sheetRowsXml .= '</row>';
+        }
+
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Listings" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' . $sheetRowsXml . '</sheetData></worksheet>');
+        $zip->close();
+    }
 }
